@@ -92,7 +92,7 @@ source_documents/*
 !source_documents/build_crosswalk.py
 !source_documents/crosswalks/
 source_documents/crosswalks/*
-!source_documents/crosswalks/*.json
+!source_documents/crosswalks/example.json
 # structured/ package: only code + README are tracked. Anything else written
 # inside it (e.g. downloads via -o source_documents/structured/...) stays ignored.
 !source_documents/structured/

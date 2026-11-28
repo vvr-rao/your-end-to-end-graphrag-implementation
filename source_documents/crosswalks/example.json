@@ -1,0 +1,105 @@
+{
+  "corpus": "source_documents/<your-corpus>",
+  "structured": "source_documents/<your-structured-bundle>",
+  "output": "derived/crosswalk",
+  "dataset": "crosswalk",
+  "description": "Example spec showing the format. Copy it, point corpus/structured at your dataset and list your own entities. Real dataset specs are kept with their data (Hugging Face dataset repos), not in this repo.",
+  "warnings": [
+    "Example rows only; identifiers are real but the list is not a complete dataset."
+  ],
+  "tables": [
+    {
+      "name": "companies",
+      "case_sensitive": true,
+      "columns": [
+        "company",
+        "role",
+        "industry",
+        "sec_cik",
+        "sec_ticker",
+        "lei"
+      ],
+      "enrich": [
+        "sec_xbrl_facts",
+        "lei_status"
+      ],
+      "rows": [
+        {
+          "company": "BHP Group Limited",
+          "role": "subject",
+          "industry": "Mining (copper, iron ore, coal, potash, nickel)",
+          "sec_cik": "811809",
+          "sec_ticker": "BHP",
+          "lei": "WZE1WSENV6JSZFK0JC28",
+          "pattern": "\\bBHP\\b"
+        },
+        {
+          "company": "ICL Group Ltd",
+          "role": "subject",
+          "industry": "Fertilizers & specialty chemicals (potash, bromine, phosphate)",
+          "sec_cik": "941221",
+          "sec_ticker": "ICL",
+          "lei": "529900FQVQD88SHIGM04",
+          "pattern": "\\bICL\\b|Israel Chemicals"
+        },
+        {
+          "company": "Geely Automobile Holdings Limited",
+          "role": "subject",
+          "industry": "Automobiles / EVs",
+          "sec_cik": "",
+          "sec_ticker": "GELYF (unsponsored ADR; no XBRL)",
+          "lei": "549300YS3T1KVQ2SNI84",
+          "pattern": "\\bGeely Automobile\\b|\\bGeely Auto\\b"
+        }
+      ]
+    },
+    {
+      "name": "drugs",
+      "case_sensitive": false,
+      "columns": [
+        "drug",
+        "brands",
+        "drug_class",
+        "role",
+        "chembl_id",
+        "primary_targets"
+      ],
+      "enrich": [
+        "rxnorm_rxcui",
+        "opentargets_indications",
+        "ctgov_trials",
+        "cms_partd_rows",
+        "faers_reports"
+      ],
+      "rows": [
+        {
+          "drug": "semaglutide",
+          "brands": "Ozempic; Wegovy; Rybelsus",
+          "drug_class": "GLP-1 receptor agonist",
+          "role": "label in corpus",
+          "chembl_id": "CHEMBL2108724",
+          "primary_targets": "GLP1R",
+          "aliases": [
+            "semaglutide",
+            "Ozempic",
+            "Wegovy",
+            "Rybelsus"
+          ]
+        },
+        {
+          "drug": "tirzepatide",
+          "brands": "Mounjaro; Zepbound",
+          "drug_class": "GIP/GLP-1 receptor agonist",
+          "role": "label in corpus",
+          "chembl_id": "CHEMBL4297839",
+          "primary_targets": "GIPR; GLP1R",
+          "aliases": [
+            "tirzepatide",
+            "Mounjaro",
+            "Zepbound"
+          ]
+        }
+      ]
+    }
+  ]
+}

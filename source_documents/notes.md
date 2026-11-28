@@ -55,7 +55,8 @@ uv run python source_documents/supplementary_download.py cms-partd --drugs semag
 ```
 
 `build_crosswalk.py <spec.json>` links a corpus's companies / drugs to their
-identifiers and to the structured snapshots (specs in `crosswalks/`).
+identifiers and to the structured snapshots (`crosswalks/example.json` shows the spec format;
+dataset specs live in the dataset's Hugging Face repo and `pull` restores them to `crosswalks/`).
 
 ## Save to / load from Hugging Face (optional)
 

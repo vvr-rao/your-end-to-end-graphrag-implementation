@@ -1488,11 +1488,13 @@ needs openpyxl (`uv sync --extra structured`).
 structured bundle: one row per company or drug with hand-curated identifiers (SEC
 CIK, LEI, ChEMBL id, ...) from a JSON spec, how often the documents mention it, and
 coverage counts looked up in the bundle's snapshots (SEC facts, LEI status, trials,
-Part D rows, FAERS reports, ...). Specs for the two test datasets are in
-`source_documents/crosswalks/`.
+Part D rows, FAERS reports, ...). The repo ships one example spec,
+`source_documents/crosswalks/example.json`; a dataset's own spec is stored in its
+Hugging Face dataset repo and `hf_dataset.py pull` restores it to
+`source_documents/crosswalks/<dataset>.json`.
 
 ```bash
-uv run python source_documents/build_crosswalk.py source_documents/crosswalks/pharma30.json --dry-run
+uv run python source_documents/build_crosswalk.py source_documents/crosswalks/<dataset>.json --dry-run
 ```
 
 ### Saving datasets to Hugging Face (optional)
