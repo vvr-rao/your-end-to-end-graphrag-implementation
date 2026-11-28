@@ -14,10 +14,12 @@ uploads it with the rest of the bundle:
 
     <structured>/<output>/<UTC timestamp>/normalized/<table>.csv + manifest.json
 
-Specs for the two test datasets live in source_documents/crosswalks/:
+The repo ships one example spec, source_documents/crosswalks/example.json.
+Real dataset specs travel with their data: hf_dataset.py pushes them to the
+dataset's Hugging Face repo and `pull` restores them into crosswalks/:
 
-    uv run python source_documents/build_crosswalk.py source_documents/crosswalks/fin-longdoc.json
-    uv run python source_documents/build_crosswalk.py source_documents/crosswalks/pharma30.json --dry-run
+    uv run python source_documents/build_crosswalk.py source_documents/crosswalks/<dataset>.json
+    uv run python source_documents/build_crosswalk.py source_documents/crosswalks/<dataset>.json --dry-run
 
 Spec format (JSON):
 
