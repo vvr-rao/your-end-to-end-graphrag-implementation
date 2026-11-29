@@ -632,3 +632,153 @@ def test_fetch_url_refuses_oversized_downloads(tmp_path, monkeypatch):
     assert seen["ua"] == hf_dataset.LINK_USER_AGENT
     with pytest.raises(hf_dataset.UsageError):
         hf_dataset.fetch_url("file:///etc/passwd", tmp_path / "h", max_bytes=10)
+
+
+# ------------------------------------------------------- rebuilt web text (link-only)
+
+ART_URL = "https://news.example/battery-article"
+ART_HEADER = (f"URL: {ART_URL}\nTitle: Battery news | Example\n"
+              "Fetched: 2026-06-14T15:00:12+00:00\nSnippet: A short search snippet.\n---\n\n")
+ART_BODY = "Battery news | Example\nCATL shipped 550 GWh\nof storage batteries in 2025.\nMore text."
+ART_HTML = (b"<html><head><title>Battery news</title><script>var x=1;</script></head><body>"
+            b"<p>Battery news | Example</p><p>CATL shipped 550 GWh</p>"
+            b"<p>of storage batteries in 2025.</p><p>More text.</p></body></html>")
+ANCHOR = "CATL shipped 550 GWh of storage batteries in 2025."
+
+
+@pytest.fixture
+def web(tmp_path):
+    corpus = tmp_path / "ev-web"
+    corpus.mkdir()
+    (corpus / "article.txt").write_text(ART_HEADER + ART_BODY, encoding="utf-8")
+    (corpus / "keep.txt").write_text("uploaded as usual")
+    (corpus / "sources.json").write_text(json.dumps({
+        "format": "yegi-sources/1",
+        "files": {"article.txt": {"url": ART_URL, "link_only": True, "rebuild": "web-text",
+                                  "anchors": [ANCHOR], "publisher": "Example News"}}}))
+    return corpus
+
+
+def fake_page(served: dict[str, tuple[bytes, str]], calls: list[str]):
+    def fetch(url, *, max_bytes=hf_dataset.WEB_MAX_BYTES):
+        calls.append(url)
+        if url not in served:
+            raise OSError("HTTP Error 403: Forbidden")
+        return served[url]
+    return fetch
+
+
+def _pull(hub, root, *extra):
+    return hf_dataset.main(["pull", "--repo", "alice/yegi-test", "--root", str(root), *extra],
+                           api_factory=hub)
+
+
+def test_web_text_rebuild_is_recorded_with_anchors_and_header(tmp_path, web, capsys):
+    hub = FakeHub(tmp_path)
+    assert push_linked(hub, web) == 0
+    files = hub.repos["alice/yegi-test"]
+    assert "unstructured/ev-web/article.txt" not in files
+    assert "unstructured/ev-web/keep.txt" in files
+    m = json.loads(files["yegi_manifest.json"])
+    art = next(f for f in m["items"][0]["files"] if f["path"] == "article.txt")
+    assert art["link_only"] is True and art["url"] == ART_URL
+    assert art["rebuild"] == {"method": "web-text", "anchors": [ANCHOR],
+                              "title": "Battery news | Example", "snippet": "A short search snippet."}
+    assert "text rebuilt, 1 anchors" in files["README.md"].decode()
+
+
+@pytest.mark.parametrize("change, message", [
+    ({"anchors": ["not in the file at all"]}, "anchor(s) are not in the local file"),
+    ({"anchors": []}, "needs \"anchors\""),
+    ({"link_only": False}, "needs link_only and a url"),
+    ({"rebuild": "html-zip"}, "unknown rebuild"),
+])
+def test_bad_rebuild_spec_is_refused_at_push(tmp_path, web, change, message, capsys):
+    spec = json.loads((web / "sources.json").read_text())
+    spec["files"]["article.txt"].update(change)
+    (web / "sources.json").write_text(json.dumps(spec))
+    assert push_linked(FakeHub(tmp_path), web, "--dry-run") == 2
+    assert message in capsys.readouterr().err
+
+
+def test_pull_rebuilds_web_text_from_the_page(tmp_path, web, monkeypatch, capsys):
+    hub = FakeHub(tmp_path)
+    assert push_linked(hub, web) == 0
+    calls: list[str] = []
+    monkeypatch.setattr(hf_dataset, "fetch_page",
+                        fake_page({ART_URL: (ART_HTML, "text/html; charset=utf-8")}, calls))
+    root = tmp_path / "checkout"
+    root.mkdir()
+    assert _pull(hub, root) == 0
+    got = (root / "source_documents/ev-web/article.txt").read_text(encoding="utf-8")
+    assert got.startswith(f"URL: {ART_URL}\nTitle: Battery news | Example\nFetched: ")
+    assert "\nSnippet: A short search snippet.\n---\n\n" in got
+    assert "var x" not in got and not hf_dataset.missing_anchors(got, [ANCHOR])
+    assert calls == [ART_URL]
+    assert "1 web article(s) rebuilt from their page (anchors verified)" in capsys.readouterr().out
+    # bytes differ from the recorded file (new Fetched time), but the next pull accepts it
+    assert _pull(hub, root) == 0
+    assert "everything already present" in capsys.readouterr().out and calls == [ART_URL]
+
+
+@pytest.mark.parametrize("served, reason", [
+    ({ART_URL: (b"<html><body><p>Page redesigned.</p></body></html>", "text/html")},
+     "1 of 1 anchor passage(s) missing"),
+    ({ART_URL: (b"%PDF-1.7 something", "application/pdf")}, "serves a PDF"),
+    ({}, "rebuild failed: OSError"),
+])
+def test_pull_rebuild_failures_go_to_the_manual_list(tmp_path, web, monkeypatch, capsys,
+                                                     served, reason):
+    hub = FakeHub(tmp_path)
+    assert push_linked(hub, web) == 0
+    monkeypatch.setattr(hf_dataset, "fetch_page", fake_page(served, []))
+    root = tmp_path / "checkout"
+    root.mkdir()
+    assert _pull(hub, root) == 0
+    assert not (root / "source_documents/ev-web/article.txt").exists()
+    assert (root / "source_documents/ev-web/keep.txt").exists()           # rest still installed
+    out = capsys.readouterr().out
+    assert "1 link-only file(s) need a manual download" in out and reason in out
+    assert "must contain the 1 anchor passage(s)" in out
+
+
+def test_skip_links_does_not_fetch_pages(tmp_path, web, monkeypatch, capsys):
+    hub = FakeHub(tmp_path)
+    assert push_linked(hub, web) == 0
+    calls: list[str] = []
+    monkeypatch.setattr(hf_dataset, "fetch_page", fake_page({}, calls))
+    root = tmp_path / "checkout"
+    root.mkdir()
+    assert _pull(hub, root, "--skip-links") == 0
+    assert calls == [] and "--skip-links" in capsys.readouterr().out
+
+
+def test_unknown_rebuild_method_in_remote_manifest_falls_back_to_checksum(tmp_path, monkeypatch,
+                                                                          capsys):
+    hub = FakeHub(tmp_path)
+    body = b"exact bytes"
+    hub.repos["alice/x"] = {"yegi_manifest.json": json.dumps({
+        "format": hf_dataset.FORMAT, "repo_id": "alice/x", "items": [{
+            "kind": "unstructured", "name": "c", "repo_prefix": "unstructured/c",
+            "restore_to": "source_documents/c", "files": [
+                {"path": "a.txt", "bytes": len(body), "sha256": hf_dataset.hashlib.sha256(
+                    body).hexdigest(), "link_only": True, "url": ART_URL,
+                 "rebuild": {"method": "from-the-future", "anchors": ["x"]}}]}]}).encode()}
+    hub.private["alice/x"] = True
+    page_calls: list[str] = []
+    monkeypatch.setattr(hf_dataset, "fetch_page", fake_page({}, page_calls))
+    monkeypatch.setattr(hf_dataset, "fetch_url", fake_fetch({ART_URL: body}, []))
+    root = tmp_path / "checkout"
+    root.mkdir()
+    assert hf_dataset.main(["pull", "--repo", "alice/x", "--root", str(root)], api_factory=hub) == 0
+    assert (root / "source_documents/c/a.txt").read_bytes() == body and page_calls == []
+
+
+def test_gzipped_page_is_inflated_and_capped():
+    import gzip
+    page = b"<html><body><p>hello</p></body></html>"
+    assert hf_dataset._decompress(gzip.compress(page), "", 1000) == page        # by magic bytes
+    assert hf_dataset._decompress(gzip.compress(page), "gzip", 1000) == page
+    assert hf_dataset._decompress(page, "", 1000) == page                       # plain: untouched
+    with pytest.raises(ValueError, match="once decompressed"):
+        hf_dataset._decompress(gzip.compress(b"x" * 5000), "gzip", 1000)

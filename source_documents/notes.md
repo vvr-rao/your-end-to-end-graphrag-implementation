@@ -73,8 +73,10 @@ uv run python source_documents/hf_dataset.py pull --repo <user>/yegi-pharma
 
 Copyrighted documents can be recorded **link-only** (path + SHA-256 + source URL, no
 upload) with `push --link-only "<glob>"` or a `sources.json` sidecar; `pull` fetches
-them from the URL and verifies the SHA-256, or prints a manual-download list. See the
-README section for the `sources.json` format.
+them from the URL and verifies the SHA-256, or prints a manual-download list. Web
+articles saved by `websearch_download.py` can instead be rebuilt from their page
+(`"rebuild": "web-text"` plus `"anchors"`, passages the rebuilt text must contain). See
+the README section for the `sources.json` format.
 
 Other useful sources of information
 - HKEX for Hong Kong listed securities. No API Available that I know of but you can go to their site and do a keyword search (e.g. "Annual Report") - https://www1.hkexnews.hk/search/titlesearch.xhtml?category=0&lang=EN&market=SEHK&stockId=130186

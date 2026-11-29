@@ -1550,6 +1550,24 @@ uv run python source_documents/hf_dataset.py pull --repo <user>/yegi-pharma [--k
   without downloading). Switching an already-uploaded file to link-only deletes its
   copy from the repo on the next push. The card lists every link-only file. Items
   without `sources.json` or `--link-only` work exactly as before.
+- **Rebuilt web articles** (optional). A `.txt` saved from a web page by
+  `websearch_download.py` never matches a checksum when downloaded again, because
+  the page changes and its header records the fetch time. Mark it link-only with
+  `"rebuild": "web-text"` and `"anchors"`, short passages it must contain (for
+  example the test-set quotes that cite it):
+
+  ```json
+  "article.txt": {"url": "https://news.example/a", "link_only": true,
+                  "rebuild": "web-text", "anchors": ["a sentence the file must contain"]}
+  ```
+
+  `push` checks every anchor is in your local file and records the anchors and the
+  file's title and snippet. `pull` fetches the page, extracts its text with the same
+  extractor, writes the same `URL/Title/Fetched/Snippet` header, and installs the
+  file only if every anchor is present (whitespace-insensitive). If the page has
+  changed or is unreachable, the file goes to the manual-download list. A rebuilt
+  file that is already present is accepted on later pulls if it still has every
+  anchor.
 
 You can also download standard ontologies into `source_ontologies/`:
 
