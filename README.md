@@ -1530,6 +1530,26 @@ uv run python source_documents/hf_dataset.py pull --repo <user>/yegi-pharma [--k
 - The repo card lists each item, and the attribution and terms of any structured
   source. Third-party data keeps its original licence, so keep these repos private
   unless every source allows redistribution.
+- **Link-only files** (optional), for documents whose licence does not allow
+  re-upload. The repo stores only their path, size, SHA-256 and source URL. Mark
+  them with `push --link-only "<glob>"` and/or a `sources.json` next to the files:
+
+  ```json
+  {"format": "yegi-sources/1",
+   "files": {"report.pdf": {"url": "https://publisher.example/report.pdf",
+                            "link_only": true, "publisher": "...", "license": "..."}}}
+  ```
+
+  Put `sources.json` at the root of a `--corpus` folder (keys are paths inside it)
+  or next to a single `--corpus` file (key is the file name). A `url` without
+  `link_only` is only recorded; that file is still uploaded. `pull` downloads each
+  link-only file from its URL and installs it only if the SHA-256 matches. If the
+  download fails, or the publisher now serves different bytes, `pull` installs
+  everything else and prints the path, URL and SHA-256 for a manual download;
+  re-running `pull` then verifies the file you placed (`--skip-links` lists them
+  without downloading). Switching an already-uploaded file to link-only deletes its
+  copy from the repo on the next push. The card lists every link-only file. Items
+  without `sources.json` or `--link-only` work exactly as before.
 
 You can also download standard ontologies into `source_ontologies/`:
 
