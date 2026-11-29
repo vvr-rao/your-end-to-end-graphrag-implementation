@@ -396,3 +396,239 @@ def test_prefer_ipv4_orders_addresses_and_restores(monkeypatch):
     monkeypatch.setenv("HF_PREFER_IPV6", "1")
     with hf_dataset.prefer_ipv4():
         assert socket.getaddrinfo("h", 443)[0][0] == socket.AF_INET6
+
+
+# ------------------------------------------------------------- link-only files
+
+PAPER = b"%PDF-1.7 copyrighted paper"
+PAPER_URL = "https://publisher.example/paper.pdf"
+
+
+@pytest.fixture
+def linked(tmp_path):
+    corpus = tmp_path / "ev-mini"
+    corpus.mkdir()
+    (corpus / "open.txt").write_text("public article")
+    (corpus / "paper.pdf").write_bytes(PAPER)
+    (corpus / "nourl.pdf").write_bytes(b"%PDF no url")
+    (corpus / "sources.json").write_text(json.dumps({
+        "format": "yegi-sources/1",
+        "files": {"paper.pdf": {"url": PAPER_URL, "link_only": True,
+                                "publisher": "Example Institute", "license": "copyright"},
+                  "open.txt": {"url": "https://news.example/article"}}}))
+    return corpus
+
+
+def push_linked(hub, corpus, *extra):
+    return hf_dataset.main(["push", "--repo", "yegi-test", "--corpus", str(corpus), *extra],
+                           api_factory=hub)
+
+
+def fake_fetch(served: dict[str, bytes], calls: list[str]):
+    def fetch(url, dest, *, max_bytes):
+        calls.append(url)
+        if url not in served:
+            raise OSError("HTTP Error 404")
+        dest.write_bytes(served[url])
+    return fetch
+
+
+def test_link_only_files_are_recorded_not_uploaded(tmp_path, linked, capsys):
+    hub = FakeHub(tmp_path)
+    assert push_linked(hub, linked, "--link-only", "nourl.*") == 0
+    files = hub.repos["alice/yegi-test"]
+    assert "unstructured/ev-mini/paper.pdf" not in files
+    assert "unstructured/ev-mini/nourl.pdf" not in files
+    assert "unstructured/ev-mini/open.txt" in files and "unstructured/ev-mini/sources.json" in files
+    m = json.loads(files["yegi_manifest.json"])
+    by = {f["path"]: f for f in m["items"][0]["files"]}
+    assert by["paper.pdf"]["link_only"] is True and by["paper.pdf"]["url"] == PAPER_URL
+    assert by["paper.pdf"]["source"] == {"publisher": "Example Institute", "license": "copyright"}
+    assert by["nourl.pdf"]["link_only"] is True and "url" not in by["nourl.pdf"]
+    assert by["open.txt"]["url"] == "https://news.example/article" and "link_only" not in by["open.txt"]
+    card = files["README.md"].decode()
+    assert "## Link-only files" in card and PAPER_URL in card and "(no URL recorded)" in card
+    out = capsys.readouterr().out
+    assert "2 link-only (not uploaded)" in out and "nourl.pdf is link-only but has no URL" in out
+
+
+def test_items_without_links_keep_the_old_manifest_shape(tmp_path, data):
+    hub = FakeHub(tmp_path)
+    assert push(hub, data) == 0
+    m = json.loads(hub.repos["alice/yegi-test"]["yegi_manifest.json"])
+    for d in m["items"]:
+        for f in d["files"]:
+            assert set(f) == {"path", "bytes", "sha256"}
+    assert "Link-only" not in hub.repos["alice/yegi-test"]["README.md"].decode()
+
+
+def test_pull_fetches_link_only_from_source_and_verifies(tmp_path, linked, monkeypatch, capsys):
+    hub = FakeHub(tmp_path)
+    assert push_linked(hub, linked, "--link-only", "nourl.pdf") == 0
+    calls: list[str] = []
+    monkeypatch.setattr(hf_dataset, "fetch_url", fake_fetch({PAPER_URL: PAPER}, calls))
+    root = tmp_path / "checkout"
+    root.mkdir()
+    assert hf_dataset.main(["pull", "--repo", "alice/yegi-test", "--root", str(root)],
+                           api_factory=hub) == 0
+    base = root / "source_documents/ev-mini"
+    assert (base / "open.txt").read_text() == "public article"
+    assert (base / "paper.pdf").read_bytes() == PAPER
+    assert not (base / "nourl.pdf").exists()
+    assert calls == [PAPER_URL]
+    out = capsys.readouterr().out
+    assert "1 link-only file(s) fetched from source" in out
+    assert "1 link-only file(s) need a manual download" in out and "no URL recorded" in out
+    assert not (root / ".hf_staging").exists()
+    # the user places the missing file by hand; the next pull verifies it, nothing else
+    (base / "nourl.pdf").write_bytes(b"%PDF no url")
+    assert hf_dataset.main(["pull", "--repo", "alice/yegi-test", "--root", str(root)],
+                           api_factory=hub) == 0
+    assert "everything already present" in capsys.readouterr().out
+
+
+def test_pull_link_failures_fall_back_to_manual_and_never_install_wrong_bytes(
+        tmp_path, linked, monkeypatch, capsys):
+    hub = FakeHub(tmp_path)
+    assert push_linked(hub, linked) == 0
+    root = tmp_path / "checkout"
+    root.mkdir()
+    # the publisher now serves something else (e.g. a landing page)
+    monkeypatch.setattr(hf_dataset, "fetch_url", fake_fetch({PAPER_URL: b"<html>"}, []))
+    assert hf_dataset.main(["pull", "--repo", "alice/yegi-test", "--root", str(root)],
+                           api_factory=hub) == 0
+    assert not (root / "source_documents/ev-mini/paper.pdf").exists()
+    assert (root / "source_documents/ev-mini/open.txt").exists()       # rest still installed
+    out = capsys.readouterr().out
+    assert "SHA-256 mismatch" in out and PAPER_URL in out and hf_dataset.sha256_file(
+        linked / "paper.pdf") in out
+    # network failure
+    monkeypatch.setattr(hf_dataset, "fetch_url", fake_fetch({}, []))
+    assert hf_dataset.main(["pull", "--repo", "alice/yegi-test", "--root", str(root)],
+                           api_factory=hub) == 0
+    assert "download failed: OSError" in capsys.readouterr().out
+
+
+def test_pull_skip_links_and_dry_run_list_sources(tmp_path, linked, monkeypatch, capsys):
+    hub = FakeHub(tmp_path)
+    assert push_linked(hub, linked) == 0
+    calls: list[str] = []
+    monkeypatch.setattr(hf_dataset, "fetch_url", fake_fetch({PAPER_URL: PAPER}, calls))
+    root = tmp_path / "checkout"
+    root.mkdir()
+    assert hf_dataset.main(["pull", "--repo", "alice/yegi-test", "--root", str(root),
+                            "--dry-run"], api_factory=hub) == 0
+    out = capsys.readouterr().out
+    assert f"link-only: {root / 'source_documents/ev-mini/paper.pdf'}  <-  {PAPER_URL}" in out
+    assert hf_dataset.main(["pull", "--repo", "alice/yegi-test", "--root", str(root),
+                            "--skip-links"], api_factory=hub) == 0
+    assert calls == [] and "--skip-links" in capsys.readouterr().out
+
+
+def test_local_link_only_copy_that_differs_is_kept_not_a_conflict(tmp_path, linked, monkeypatch,
+                                                                  capsys):
+    hub = FakeHub(tmp_path)
+    assert push_linked(hub, linked) == 0
+    monkeypatch.setattr(hf_dataset, "fetch_url", fake_fetch({}, []))
+    root = tmp_path / "checkout"
+    (root / "source_documents/ev-mini").mkdir(parents=True)
+    (root / "source_documents/ev-mini/paper.pdf").write_bytes(b"newer edition")
+    assert hf_dataset.main(["pull", "--repo", "alice/yegi-test", "--root", str(root)],
+                           api_factory=hub) == 0
+    assert (root / "source_documents/ev-mini/paper.pdf").read_bytes() == b"newer edition"
+    assert (root / "source_documents/ev-mini/open.txt").exists()
+    assert "local copy kept" in capsys.readouterr().out
+
+
+def test_switching_to_link_only_withdraws_the_uploaded_copy(tmp_path, data, capsys):
+    hub = FakeHub(tmp_path)
+    assert push(hub, data) == 0
+    assert "unstructured/pharma-mini/sub/b.pdf" in hub.repos["alice/yegi-test"]
+    assert push(hub, data, "--link-only", "*.pdf") == 0
+    files = hub.repos["alice/yegi-test"]
+    assert "unstructured/pharma-mini/sub/b.pdf" not in files
+    m = json.loads(files["yegi_manifest.json"])
+    pdf = next(f for d in m["items"] for f in d["files"] if f["path"] == "sub/b.pdf")
+    assert pdf["link_only"] is True
+    assert "will be deleted from the repo" in capsys.readouterr().out
+    # back to uploaded: the file is uploaded again
+    assert push(hub, data) == 0
+    assert "unstructured/pharma-mini/sub/b.pdf" in hub.repos["alice/yegi-test"]
+
+
+def test_url_only_change_still_updates_the_manifest(tmp_path, linked, capsys):
+    hub = FakeHub(tmp_path)
+    assert push_linked(hub, linked) == 0
+    spec = json.loads((linked / "sources.json").read_text())
+    spec["files"]["paper.pdf"]["url"] = "https://mirror.example/paper.pdf"
+    (linked / "sources.json").write_text(json.dumps(spec))
+    assert push_linked(hub, linked) == 0
+    m = json.loads(hub.repos["alice/yegi-test"]["yegi_manifest.json"])
+    by = {f["path"]: f for f in m["items"][0]["files"]}
+    assert by["paper.pdf"]["url"] == "https://mirror.example/paper.pdf"
+    assert push_linked(hub, linked) == 0
+    assert "remote already up to date" in capsys.readouterr().out
+
+
+def test_single_file_item_uses_sidecar_next_to_it(tmp_path, linked):
+    hub = FakeHub(tmp_path)
+    assert hf_dataset.main(["push", "--repo", "yegi-test", "--corpus", str(linked / "paper.pdf")],
+                           api_factory=hub) == 0
+    files = hub.repos["alice/yegi-test"]
+    assert "unstructured/paper.pdf" not in files
+    m = json.loads(files["yegi_manifest.json"])
+    assert m["items"][0]["files"][0]["link_only"] is True
+
+
+@pytest.mark.parametrize("bad", [
+    {"files": {}},                                              # no format
+    {"format": "yegi-sources/1", "files": {"paper.pdf": {"url": "ftp://x/y"}}},
+    {"format": "yegi-sources/1", "files": {"paper.pdf": "https://x"}},
+])
+def test_bad_sources_json_is_a_clear_error(tmp_path, linked, bad, capsys):
+    (linked / "sources.json").write_text(json.dumps(bad))
+    assert push_linked(FakeHub(tmp_path), linked, "--dry-run") == 2
+    assert "sources.json" in capsys.readouterr().err
+
+
+def test_remote_manifest_with_non_http_url_is_rejected(tmp_path, capsys):
+    hub = FakeHub(tmp_path)
+    hub.repos["alice/x"] = {"yegi_manifest.json": json.dumps({
+        "format": hf_dataset.FORMAT, "repo_id": "alice/x", "items": [{
+            "kind": "unstructured", "name": "c", "repo_prefix": "unstructured/c",
+            "restore_to": "source_documents/c", "files": [
+                {"path": "a.pdf", "bytes": 1, "sha256": "0" * 64, "link_only": True,
+                 "url": "file:///etc/passwd"}]}]}).encode()}
+    hub.private["alice/x"] = True
+    root = tmp_path / "checkout"
+    root.mkdir()
+    assert hf_dataset.main(["pull", "--repo", "alice/x", "--root", str(root)],
+                           api_factory=hub) == 2
+    assert "http(s) URL" in capsys.readouterr().err
+
+
+def test_fetch_url_refuses_oversized_downloads(tmp_path, monkeypatch):
+    import io
+    import urllib.request
+
+    class Resp(io.BytesIO):
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    seen = {}
+
+    def urlopen(req, timeout=None):
+        seen["ua"] = req.get_header("User-agent")
+        return Resp(b"x" * 10)
+
+    monkeypatch.setattr(urllib.request, "urlopen", urlopen)
+    with pytest.raises(ValueError, match="larger than"):
+        hf_dataset.fetch_url("https://a.example/f", tmp_path / "f", max_bytes=5)
+    hf_dataset.fetch_url("https://a.example/f", tmp_path / "g", max_bytes=10)
+    assert (tmp_path / "g").read_bytes() == b"x" * 10
+    assert seen["ua"] == hf_dataset.LINK_USER_AGENT
+    with pytest.raises(hf_dataset.UsageError):
+        hf_dataset.fetch_url("file:///etc/passwd", tmp_path / "h", max_bytes=10)
