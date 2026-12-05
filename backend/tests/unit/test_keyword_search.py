@@ -233,10 +233,10 @@ async def test_a_database_without_the_column_is_reported_not_crashed(db):
         await s.rollback()
 
 
-def test_the_route_is_off_by_default():
+def test_the_route_is_on_by_default():
     import yaml
     with open("config/config.example.yaml", encoding="utf-8") as fh:
-        assert yaml.safe_load(fh)["qa"]["keyword_search"] is False
+        assert yaml.safe_load(fh)["qa"]["keyword_search"] is True
 
 
 # ---- through the real retrieval function -------------------------------------------
@@ -378,9 +378,9 @@ def test_a_source_already_in_the_list_stays_and_the_cap_goes_to_the_best_summari
     assert out == [(a, 3.0), (b, 2.0), (x, 2.0), (c, 1.0)] and added == [x]
 
 
-def test_the_source_route_is_off_by_default():
+def test_the_source_route_is_on_by_default():
     import yaml
     with open("config/config.example.yaml", encoding="utf-8") as fh:
         qa = yaml.safe_load(fh)["qa"]
-    assert qa["keyword_bridge"] is False
+    assert qa["keyword_bridge"] is True
     assert (qa["keyword_bridge_per_summary"], qa["keyword_bridge_pool"], qa["keyword_bridge_max_added"]) == (1, 6, 8)

@@ -22,9 +22,10 @@ Relay it plainly: the recent steps, the **last operation** (and its artifact
 path), and the **suggested next step**. Then offer to continue from there.
 
 Example: if the last operation is `merge` with `path=output_ontologies/v..-merge/`,
-tell the user the merge is done and where it landed, and offer to run prune-expand
-against a document corpus next (hand off to **run-prune-expand**, whose `--input`
-is that merge folder).
+tell the user the merge is done and where it landed, and offer to build the
+ontology from a document corpus next — prune-expand or expand-only (hand off to
+**run-prune-expand**, which asks which one in Step 1f; its `--input` is that merge
+folder). A `prune-expand` record with `op=expand-only` means expand-only ran.
 
 ## Continue
 Based on the suggested next step, hand off to the right skill:

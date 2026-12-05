@@ -1107,9 +1107,10 @@ qa:
   # ---- Keyword (BM25) route: passages whose WORDS match the question, searched
   # over every chunk, as extra candidates plus one vote per probe. Finds a fact
   # in one line of a chunk about something else. Needs migration 0016
-  # (db-migrate; fills existing chunks, no re-ingest, no model calls). Off until
-  # it shows a net gain on the question sets.
-  keyword_search: false
+  # (db-migrate; fills existing chunks, no re-ingest, no model calls); on a
+  # database without it the route is skipped. On by default since 2026-12-05
+  # (EV 72-question test: more gold documents found, answers ranked higher).
+  keyword_search: true
   keyword_top_k: 30
   rrf_weight_keyword: 1.0
   # Full-text SOURCE of each summary chunk found (step 10c): every summary chunk
@@ -1118,8 +1119,8 @@ qa:
   # among the best keyword_bridge_pool, the question's words (other names
   # included) break ties. Placed right after the summary with its score; at most
   # keyword_bridge_max_added extra evidence items. Independent of keyword_search.
-  # Needs migration 0016.
-  keyword_bridge: false
+  # Needs migration 0016 (skipped without it). On by default since 2026-12-05.
+  keyword_bridge: true
   keyword_bridge_per_summary: 1
   keyword_bridge_pool: 6
   keyword_bridge_max_added: 8

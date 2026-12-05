@@ -52,7 +52,9 @@ def main(argv: list[str]) -> int:
         print("[pe] cost report:", json.dumps(cost, indent=2))
     except Exception:
         pass
-    build_state.record_step("prune-expand", {"path": str(pe)})
+    # One tracker step for both (same place in the build order); `op` says which ran.
+    op = "expand-only" if "expand-only" in pe.name else "prune-expand"
+    build_state.record_step("prune-expand", {"path": str(pe), "op": op})
     print(pe)  # LAST line
     return 0
 

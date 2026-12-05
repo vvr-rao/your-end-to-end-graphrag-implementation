@@ -8,6 +8,7 @@
         [--op prune-expand|expand-only] [--structured-data <tables dir>]
         [--testset eval_questions/testsets/<set>.json]   # + eval-corpus / eval-questions
         [--extra-testset <set>.json]   # one more eval-questions step (its own use_structured_data)
+        [--text-only]   # no PDF table extraction (prune-expand / register-documents run without --tables)
 
 --op expand-only builds with expand-only (keeps every source class); its
 database and output folder get a `-eo` suffix so both ops of one arm+corpus
@@ -270,8 +271,9 @@ def main(argv: list[str]) -> int:
     if extra_testset:
         plan += [f"eval-questions({Path(extra_testset).stem})"]
     table_mining = ["--table-mining"] if "--table-mining" in argv else []
+    pdf_tables = [] if "--text-only" in argv else ["--tables"]
     print(f"arm={arm} op={op} corpus={corpus} docs={docs} limit={limit or 'ALL'} cap=${cap}/step"
-          f" structured={structured or '-'} testset={testset or '-'}\n"
+          f" structured={structured or '-'} testset={testset or '-'} pdf-tables={'yes' if pdf_tables else 'no'}\n"
           f"{' table-mining' if table_mining else ''} app-config={_arg(argv, '--app-config') or 'default'}\n"
           f"steps: {' -> '.join(plan)}\nout: {out}")
     if "--go" not in argv:
@@ -301,7 +303,7 @@ def main(argv: list[str]) -> int:
         pe_parent = out / "prune_expand"
         pe_parent.mkdir(exist_ok=True)
         rows.append(step(op, [op, "--input", merge, "--documents", docs,
-                              "--max-cost-usd", cap, "--tables", *table_mining, *sd_args,
+                              "--max-cost-usd", cap, *pdf_tables, *table_mining, *sd_args,
                               "--output-dir", str(pe_parent)],
                          env, out / "logs", 4 * 3600))
         made = sorted(d for d in pe_parent.glob(f"v*-{op}") if (d / "merged.json").exists())
@@ -312,7 +314,7 @@ def main(argv: list[str]) -> int:
         (out / "prune_expand_dir.txt").write_text(pe_dir)
     later = [
         ("db-init", ["db-init", "--input", pe_dir, "--mode", "replace", "--yes"], 3600),
-        ("register-documents", ["register-documents", "--input", docs, "--tables"], 4 * 3600),
+        ("register-documents", ["register-documents", "--input", docs, *pdf_tables], 4 * 3600),
         ("extract-entities", ["extract-entities", "--max-cost-usd", cap, *sd_args], 4 * 3600),
         ("enrich-time", ["enrich-time"], 3600),
         # Step 4b of the ingest-corpus skill: place containment edges, then the

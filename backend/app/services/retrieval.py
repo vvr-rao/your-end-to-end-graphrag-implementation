@@ -1474,7 +1474,7 @@ async def retrieve_and_answer(
     # each list is its own vote below. Runs on the probes as written: other
     # names join a word's group (see keyword_search) instead of the probe text.
     keyword_rankings: list[list[uuid.UUID]] = []
-    if _qa_flag("keyword_search", False) and mode != "artifact_only":
+    if _qa_flag("keyword_search", True) and mode != "artifact_only":
         async with session_scope() as session:
             if await keyword_search.available(session):
                 _names = await keyword_search.entity_names(
@@ -1707,7 +1707,7 @@ async def retrieve_and_answer(
         # numbers, codes), the question's words breaking ties among them.
         # A source goes right after its summary, with its score; at most
         # `keyword_bridge_max_added` sources are added on top of top_k.
-        if _qa_flag("keyword_bridge", False) and fused_chunks:
+        if _qa_flag("keyword_bridge", True) and fused_chunks:
             async with session_scope() as session:
                 if await keyword_search.available(session):
                     _kb_names = await keyword_search.entity_names(

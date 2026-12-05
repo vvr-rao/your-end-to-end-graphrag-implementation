@@ -38,7 +38,7 @@ ORDER: list[tuple[str, str]] = [
     # / --set). Every later stage's wall time depends on it.
     ("sizing", "size concurrency from rate limits + database (tpm_check.py)"),
     ("merge", "merge the ontologies"),
-    ("prune-expand", "build the ontology from documents (prune-expand)"),
+    ("prune-expand", "build the ontology from documents (prune-expand or expand-only)"),
     ("db-init", "load the ontology into the database"),
     ("register-documents", "chunk + embed the corpus"),
     ("extract-entities", "extract entities + relationships"),
