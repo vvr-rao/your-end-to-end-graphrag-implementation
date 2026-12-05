@@ -123,8 +123,15 @@ def idf(n: int, df: int) -> float:
 
 
 async def search(session: AsyncSession, query: str, *, names: list[Name] | None = None,
-                 limit: int = 30) -> list[tuple[uuid.UUID, float]]:
-    """Active chunks best matching the query's words: [(chunk id, score)], best first."""
+                 limit: int | None = 30, documents: list[uuid.UUID] | None = None,
+                 kind: str | None = None) -> list[tuple[uuid.UUID, float]]:
+    """Active chunks best matching the query's words: [(chunk id, score)], best first.
+
+    `documents` / `kind` restrict which chunks may be hits (the full-text
+    bridge searches only the passages of the documents the graph reached).
+    Word rarity and average length stay measured over every active chunk of
+    the kind, so a score means the same inside and outside a restriction.
+    `limit=None` returns every hit."""
     members = await query_members(session, query, names or [])
     if not members:
         return []
@@ -143,6 +150,18 @@ async def search(session: AsyncSession, query: str, *, names: list[Name] | None 
             "WHERE c.status = 'ACTIVE' AND NOT c.is_deleted GROUP BY 1, 2"), {"g": gs, "m": ms})).all()}
     total = sum(n for n, _ in stats.values())
     used = {g: sum(df.get((g, k), 0) for k in stats) for g in groups}
+    if documents is not None or kind is not None:
+        # Only words that occur where the search may look can make a hit.
+        inside = {int(g) for (g,) in (await session.execute(sql_text(
+            "SELECT DISTINCT q.g FROM (SELECT g, string_agg('(' || m || ')', ' | ')::tsquery AS tq "
+            "  FROM unnest(CAST(:g AS int[]), CAST(:m AS text[])) AS x(g, m) GROUP BY g) q "
+            "JOIN graphrag.chunks c ON c.keywords @@ q.tq "
+            "WHERE c.status = 'ACTIVE' AND NOT c.is_deleted "
+            "  AND (CAST(:docs AS uuid[]) IS NULL OR c.document_id = ANY(CAST(:docs AS uuid[]))) "
+            "  AND (CAST(:kind AS text) IS NULL OR c.kind = CAST(:kind AS text))"),
+            {"g": gs, "m": ms, "kind": kind,
+             "docs": [str(d) for d in documents] if documents is not None else None})).all()}
+        used = {g: (n if g in inside else 0) for g, n in used.items()}
     rare = {g for g in groups if 0 < used[g] <= COMMON * total}
     pick = [m.match for m in members if m.group in rare] or [m.match for m in members if used[m.group]]
     if not pick:
@@ -155,7 +174,9 @@ async def search(session: AsyncSession, query: str, *, names: list[Name] | None 
               FROM graphrag.chunks c
              WHERE c.keywords @@ (SELECT string_agg('(' || p || ')', ' | ')::tsquery
                                     FROM unnest(CAST(:pick AS text[])) AS p)
-               AND c.status = 'ACTIVE' AND NOT c.is_deleted),
+               AND c.status = 'ACTIVE' AND NOT c.is_deleted
+               AND (CAST(:docs AS uuid[]) IS NULL OR c.document_id = ANY(CAST(:docs AS uuid[])))
+               AND (CAST(:kind AS text) IS NULL OR c.kind = CAST(:kind AS text))),
         mem AS MATERIALIZED (
             SELECT i, g, m::tsquery AS tq, w,
                    ARRAY(SELECT lx FROM unnest(CAST(:li AS int[]), CAST(:lx AS text[])) AS y(li, lx)
@@ -182,7 +203,8 @@ async def search(session: AsyncSession, query: str, *, names: list[Name] | None 
          ORDER BY score DESC, tf.id
          LIMIT :limit
         """), {
-        "pick": pick, "limit": limit, "k1": K1, "b": B,
+        "pick": pick, "limit": limit,
+        "docs": [str(d) for d in documents] if documents is not None else None, "kind": kind, "k1": K1, "b": B,
         "i": list(range(len(members))), "g": gs, "m": ms, "w": [m.weight for m in members],
         "li": [i for i, m in enumerate(members) for _ in m.lexemes],
         "lx": [x for m in members for x in m.lexemes],
@@ -190,3 +212,84 @@ async def search(session: AsyncSession, query: str, *, names: list[Name] | None 
         "si": [idf(stats[k][0], df.get((g, k), 0)) for g, k in ks],
         "sa": [max(stats[k][1], 1.0) for _, k in ks]})
     return [(cid, float(x)) for cid, x in rows.all()]
+
+
+async def source_passages(session: AsyncSession, chunk_ids: list[uuid.UUID], *, question: str = "",
+                          names: list[Name] | None = None, per_summary: int = 1, pool: int = 6,
+                          ) -> dict[uuid.UUID, list[uuid.UUID]]:
+    """For each SUMMARY chunk in `chunk_ids`: the full-text passages of its own
+    document it was most likely written from, best first.
+
+    BM25 with the summary's words as the query, measured INSIDE the document:
+    a word in few of the document's passages (a name, a number, a code -- what
+    a summary copies from its source) counts much; a word in most of them
+    counts almost nothing. Of the best `pool` passages, those matching the
+    QUESTION's words (other names included, see `search`) come first; ties keep
+    the summary order. Full-text and unknown chunks map to nothing."""
+    if per_summary <= 0 or not chunk_ids:
+        return {}
+    rows = (await session.execute(sql_text("""
+        WITH s AS (SELECT id, document_id, keywords FROM graphrag.chunks
+                    WHERE id = ANY(CAST(:ids AS uuid[])) AND kind = 'summary'
+                      AND status = 'ACTIVE' AND NOT is_deleted),
+        p AS (SELECT c.id, c.document_id, c.token_count, c.keywords FROM graphrag.chunks c
+               WHERE c.document_id IN (SELECT document_id FROM s) AND c.kind = 'fulltext'
+                 AND c.status = 'ACTIVE' AND NOT c.is_deleted),
+        pl AS (SELECT p.id, p.document_id, p.token_count, t.lexeme,
+                      coalesce(array_length(t.positions, 1), 1) AS n
+                 FROM p CROSS JOIN LATERAL unnest(p.keywords) AS t(lexeme, positions, weights)),
+        nd AS (SELECT document_id, count(*) AS n, greatest(avg(token_count), 1) AS a FROM p GROUP BY 1),
+        dfd AS (SELECT document_id, lexeme, count(*) AS df FROM pl GROUP BY 1, 2),
+        sl AS (SELECT DISTINCT s.id, s.document_id, t.lexeme
+                 FROM s CROSS JOIN LATERAL unnest(s.keywords) AS t(lexeme, positions, weights))
+        SELECT sl.id, pl.id,
+               sum(ln(1 + (nd.n - dfd.df + 0.5) / (dfd.df + 0.5))
+                   * pl.n * (CAST(:k1 AS float8) + 1)
+                   / (pl.n + CAST(:k1 AS float8) * (1 - CAST(:b AS float8)
+                      + CAST(:b AS float8) * pl.token_count / nd.a))) AS score
+          FROM sl
+          JOIN pl ON pl.document_id = sl.document_id AND pl.lexeme = sl.lexeme
+          JOIN nd ON nd.document_id = sl.document_id
+          JOIN dfd ON dfd.document_id = sl.document_id AND dfd.lexeme = sl.lexeme
+         GROUP BY 1, 2
+        """), {"ids": [str(c) for c in chunk_ids], "k1": K1, "b": B})).all()
+    ranked: dict[uuid.UUID, list[tuple[float, uuid.UUID]]] = {}
+    for sid, pid, score in rows:
+        ranked.setdefault(sid, []).append((float(score), pid))
+    if not ranked:
+        return {}
+    doc_of = dict((await session.execute(sql_text(
+        "SELECT id, document_id FROM graphrag.chunks WHERE id = ANY(CAST(:ids AS uuid[]))"),
+        {"ids": [str(c) for c in ranked]})).all())
+    by_question: dict[uuid.UUID, dict[uuid.UUID, float]] = {}
+    out: dict[uuid.UUID, list[uuid.UUID]] = {}
+    for sid in sorted(ranked, key=lambda c: chunk_ids.index(c)):
+        cands = [pid for _, pid in sorted(ranked[sid], key=lambda t: (-t[0], str(t[1])))][:max(pool, per_summary)]
+        doc = doc_of[sid]
+        if question:
+            if doc not in by_question:
+                by_question[doc] = dict(await search(session, question, names=names, limit=None,
+                                                     documents=[doc], kind="fulltext"))
+            qs = by_question[doc]
+            cands = [c for _, c in sorted(enumerate(cands), key=lambda t: (-qs.get(t[1], 0.0), t[0]))]
+        out[sid] = cands[:per_summary]
+    return out
+
+
+def place_sources(ranked: list[tuple[uuid.UUID, float]], sources: dict[uuid.UUID, list[uuid.UUID]], *,
+                  max_added: int = 8) -> tuple[list[tuple[uuid.UUID, float]], list[uuid.UUID]]:
+    """Each summary's sources right after it, with its score; a source already
+    in the list stays where it is; at most `max_added` new entries, given to
+    the best-ranked summaries first. Returns (new list, added ids)."""
+    present = {c for c, _ in ranked}
+    out: list[tuple[uuid.UUID, float]] = []
+    added: list[uuid.UUID] = []
+    for cid, score in ranked:
+        out.append((cid, score))
+        for src in sources.get(cid, []):
+            if src in present or len(added) >= max_added:
+                continue
+            present.add(src)
+            added.append(src)
+            out.append((src, score))
+    return out, added

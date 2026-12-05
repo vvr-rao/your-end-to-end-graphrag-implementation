@@ -1111,6 +1111,17 @@ qa:
   keyword_search: false
   keyword_top_k: 30
   rrf_weight_keyword: 1.0
+  # Full-text SOURCE of each summary chunk found (step 10c): every summary chunk
+  # in the final list brings the full-text passage(s) it was written from --
+  # passages of its document sharing its rarest words (names, numbers, codes);
+  # among the best keyword_bridge_pool, the question's words (other names
+  # included) break ties. Placed right after the summary with its score; at most
+  # keyword_bridge_max_added extra evidence items. Independent of keyword_search.
+  # Needs migration 0016.
+  keyword_bridge: false
+  keyword_bridge_per_summary: 1
+  keyword_bridge_pool: 6
+  keyword_bridge_max_added: 8
   # Search ALL artifacts by vector on every query (not only artifact_only mode)
   # and add them as candidates alongside the entity-linked ones. Candidates
   # only -- never graph seeds; they share the existing artifact evidence slots.

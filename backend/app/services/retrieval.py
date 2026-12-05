@@ -1698,6 +1698,37 @@ async def retrieve_and_answer(
                 relevance_ratio=float(_qa_cfg("diversity_relevance_ratio", 0.0)),
             )
         fused_chunks = _fused_all[:top_k]
+        # -------- step 10c: full-text source of each summary chunk found --------
+        # A summary chunk the retrieval found may have lost the link the
+        # question needs (a summary lists "Companies: X" and "Locations: Y"
+        # apart; the source line says "made by X, Y"). Each summary chunk in
+        # the final list brings the full-text passage(s) it was written from:
+        # the passages of its document sharing its rarest words (names,
+        # numbers, codes), the question's words breaking ties among them.
+        # A source goes right after its summary, with its score; at most
+        # `keyword_bridge_max_added` sources are added on top of top_k.
+        if _qa_flag("keyword_bridge", False) and fused_chunks:
+            async with session_scope() as session:
+                if await keyword_search.available(session):
+                    _kb_names = await keyword_search.entity_names(
+                        session, parsed.get("entities") or [])
+                    _kb_names += [keyword_search.Name(t, x, keyword_search.ALIAS_WEIGHT)
+                                  for t, xs in (aliases or {}).items() for x in xs]
+                    _src = await keyword_search.source_passages(
+                        session, [c for c, _ in fused_chunks], question=resolved_query,
+                        names=_kb_names,
+                        per_summary=int(_qa_cfg("keyword_bridge_per_summary", 1)),
+                        pool=int(_qa_cfg("keyword_bridge_pool", 6)))
+                    fused_chunks, _kb_added = keyword_search.place_sources(
+                        fused_chunks, _src,
+                        max_added=int(_qa_cfg("keyword_bridge_max_added", 8)))
+                    _trace["keyword_bridge"] = {
+                        "summaries": len(_src),
+                        "sources_found": sum(len(v) for v in _src.values()),
+                        "added": len(_kb_added),
+                    }
+                    if verbose:
+                        print(f"[query] keyword bridge: {_trace['keyword_bridge']}")
     # artifact_only packs a full artifact context (not top_k//2).
     _art_k = top_k if mode == "artifact_only" else top_k // 2
     fused_artifacts = rrf_fuse(artifact_rankings)[:_art_k]

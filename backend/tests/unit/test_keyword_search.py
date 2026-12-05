@@ -291,3 +291,96 @@ async def test_retrieval_uses_the_route_only_when_it_is_on(db, monkeypatch, mode
     assert (ids["quelith carried by velmar"] in got) is mode_on
     trace = res.parsed["eval_trace"].get("keyword_search")
     assert (trace is None) if not mode_on else trace == {"lists": 1, "chunks": 1, "new_candidates": 1}
+
+
+# ---- full-text source of a summary chunk ----------------------------------------------
+
+async def doc_of(scope):
+    from sqlalchemy import text
+    async with scope() as s:
+        return dict((await s.execute(text("SELECT id, document_id FROM graphrag.chunks"))).all())
+
+
+S = "summary"
+
+
+def summ(body):
+    return (body, S, "ACTIVE", False)
+
+
+async def test_a_summary_finds_the_passage_it_was_written_from(db):
+    """The summary lists the company and the city apart; its source passage
+    shares its rare words (name, code, number), the other passages do not."""
+    ids = await load(db, [
+        "open the tray and turn the dial until it clicks then wait ten seconds",
+        "store the tray cold keep away from light and from children",
+        "made by Quorvane Works Brelton 40417 call 555-0199 for help",
+        "the dial shows a number when the dose is ready",
+        summ("Companies: Quorvane Works. Locations: Brelton 40417. Contact 555-0199. Storage: keep cold."),
+    ])
+    async with db() as s:
+        got = await ks.source_passages(s, [ids["Companies: Quorvane Works. Locations: Brelton 40417. "
+                                                "Contact 555-0199. Storage: keep cold."]])
+    assert list(got.values()) == [[ids["made by Quorvane Works Brelton 40417 call 555-0199 for help"]]]
+
+
+async def test_sources_come_only_from_the_summarys_own_document_and_full_text(db):
+    a = await load(db, ["filler about trays", summ("Plenkor tablets made by Vostrel")])
+    b = await load(db, ["Plenkor tablets made by Vostrel in another document",
+                        summ("Plenkor tablets made by Vostrel summary twin")])
+    docs = await doc_of(db)
+    sid = a["Plenkor tablets made by Vostrel"]
+    async with db() as s:
+        got = await ks.source_passages(s, [sid], per_summary=3)
+    assert all(docs[c] == docs[sid] for c in got.get(sid, []))
+    assert b["Plenkor tablets made by Vostrel in another document"] not in got.get(sid, [])
+    assert all(c != b["Plenkor tablets made by Vostrel summary twin"] for c in got.get(sid, []))
+
+
+async def test_full_text_and_unknown_chunks_map_to_nothing(db):
+    ids = await load(db, ["glarm passage", "glarm other passage"])
+    async with db() as s:
+        assert await ks.source_passages(s, [ids["glarm passage"], uuid.uuid4()]) == {}
+        assert await ks.source_passages(s, [], per_summary=1) == {}
+        assert await ks.source_passages(s, [ids["glarm passage"]], per_summary=0) == {}
+
+
+async def test_the_question_breaks_ties_among_the_summarys_passages(db):
+    """Two passages share the summary's rare words equally; the one holding
+    the question's words (under the entity's other name) comes first."""
+    ids = await load(db, [
+        "Trellic overview: dosing chart for Trellic adults",
+        "Trellic overview: made by Dornel Labs",
+        summ("Trellic overview"),
+    ])
+    await entity(db, "Plavic", ["Dornel Labs"])
+    sid = ids["Trellic overview"]
+    async with db() as s:
+        plain = await ks.source_passages(s, [sid], per_summary=2)
+        names = await ks.entity_names(s, ["Plavic"])
+        asked = await ks.source_passages(s, [sid], question="Who makes Plavic?", names=names, per_summary=1)
+    assert set(plain[sid]) == {ids["Trellic overview: dosing chart for Trellic adults"],
+                               ids["Trellic overview: made by Dornel Labs"]}
+    assert asked[sid] == [ids["Trellic overview: made by Dornel Labs"]]
+
+
+def test_sources_are_placed_right_after_their_summary_with_its_score():
+    a, b, c, x, y, z = (uuid.uuid4() for _ in range(6))
+    ranked = [(a, 0.9), (b, 0.8), (c, 0.7)]
+    out, added = ks.place_sources(ranked, {a: [x], c: [y, z]}, max_added=8)
+    assert out == [(a, 0.9), (x, 0.9), (b, 0.8), (c, 0.7), (y, 0.7), (z, 0.7)]
+    assert added == [x, y, z]
+
+
+def test_a_source_already_in_the_list_stays_and_the_cap_goes_to_the_best_summaries():
+    a, b, c, x, y = (uuid.uuid4() for _ in range(5))
+    out, added = ks.place_sources([(a, 3.0), (b, 2.0), (c, 1.0)], {a: [b], b: [x], c: [y]}, max_added=1)
+    assert out == [(a, 3.0), (b, 2.0), (x, 2.0), (c, 1.0)] and added == [x]
+
+
+def test_the_source_route_is_off_by_default():
+    import yaml
+    with open("config/config.example.yaml", encoding="utf-8") as fh:
+        qa = yaml.safe_load(fh)["qa"]
+    assert qa["keyword_bridge"] is False
+    assert (qa["keyword_bridge_per_summary"], qa["keyword_bridge_pool"], qa["keyword_bridge_max_added"]) == (1, 6, 8)
