@@ -269,6 +269,7 @@ uv run python -m backend.app.cli eval-questions --run-ids <id> <id> ...
 | `--use-structured-data` | answer from the loaded tables too (a test set with `"use_structured_data": true` does this without the flag) |
 | `--dataset NAME` | read the test set from LangSmith instead of a file |
 | `--batch-size N`, `--traces-dir DIR` | long sets run `evals.batch_size` (25) questions per child process; re-running with the same `--traces-dir` skips finished batches. `--batch-size 0` runs everything in one process |
+| `--concurrency N` | questions traced at once; unset = `concurrency.evaluation` (size it for your key with `scripts/tpm_check.py`; capped to the database pool). Wall time only -- cost is unchanged |
 
 #### Test set format
 
@@ -770,7 +771,7 @@ concurrency:
   entity_extraction: 32    # extract-entities
   artifact_generation: 32  # generate-artifacts, regenerate-stale-artifacts
   table_mining: 32         # prune-expand --tables (one LLM call per table)
-  evaluation: 8            # evaluate-queries
+  evaluation: 8            # evaluate-queries, eval-questions (questions at once)
 
 expansion:
   max_concurrent_llm_calls: 4   # Stage 1/2 of prune-expand — LEAVE LOW (see below)
@@ -804,7 +805,7 @@ Both print what they resolved, so the value is never a mystery mid-run:
 | Command | Flags |
 |---|---|
 | `prune-expand`, `build` | `--summarization-concurrency`, `--table-mining-concurrency`, `--expansion-concurrency` |
-| `register-documents`, `extract-entities`, `generate-artifacts`, `regenerate-stale-artifacts`, `evaluate-queries` | `--concurrency` |
+| `register-documents`, `extract-entities`, `generate-artifacts`, `regenerate-stale-artifacts`, `evaluate-queries`, `eval-questions` | `--concurrency` |
 | `merge`, `enrich-time`, `query` | none needed (no LLM fan-out) |
 
 Wall time scales close to linearly with these. A 1.6M-token corpus took **~4

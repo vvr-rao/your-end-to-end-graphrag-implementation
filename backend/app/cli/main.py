@@ -921,6 +921,10 @@ def build_parser() -> argparse.ArgumentParser:
                       help="Where batches save their traces. Re-run with the same "
                            "directory to resume after a crash (finished batches are "
                            "skipped). Default: a new folder under .build/evals/<db>/.")
+    p_eq.add_argument("--concurrency", type=int, default=None,
+                      help="Questions traced at once. Unset => concurrency.evaluation in "
+                           "config.yaml (size it for your key with scripts/tpm_check.py). "
+                           "Capped to the database pool.")
     p_eq.add_argument("--batch-questions", type=Path, default=None, help=argparse.SUPPRESS)
     p_eq.add_argument("--batch-out", type=Path, default=None, help=argparse.SUPPRESS)
     p_eq.set_defaults(func=_cmd_eval_questions)
@@ -2534,7 +2538,8 @@ def _cmd_eval_questions(args: argparse.Namespace) -> int:
 
         asyncio.run(run_batch_file(args.batch_questions, args.batch_out,
                                    mode=args.mode, answer=args.answer,
-                                   structured=args.use_structured_data))
+                                   structured=args.use_structured_data,
+                                   concurrency=args.concurrency or 1))
         return 0
 
     runs = [(r, "") for r in (args.run_ids or [])]
@@ -2561,6 +2566,11 @@ def _cmd_eval_questions(args: argparse.Namespace) -> int:
     from backend.app.evals.question_eval import traces_in_batches
 
     batch_size = args.batch_size if args.batch_size is not None else configured_batch_size()
+    # Same knob as evaluate-queries: concurrency.evaluation, sized from the
+    # key's own TPM/RPM by scripts/tpm_check.py and capped to the DB pool.
+    concurrency = 1 if runs else _resolve_concurrency(args, "evaluation")
+    if not runs:
+        print(f"[eval-questions] concurrency = {concurrency} (questions at once)")
     structured = bool(args.use_structured_data or (testset and testset.use_structured_data))
     questions = [] if runs else [q.question for q in testset.questions]
     batched = bool(questions) and batch_size > 0 and len(questions) > batch_size
@@ -2574,7 +2584,7 @@ def _cmd_eval_questions(args: argparse.Namespace) -> int:
         try:
             pre = traces_in_batches(questions, mode=args.mode, answer=args.answer,
                                     batch_size=batch_size, traces_dir=traces_dir,
-                                    structured=structured)
+                                    structured=structured, concurrency=concurrency)
         except (RuntimeError, ValueError) as exc:
             print(f"eval-questions: {exc}", file=sys.stderr)
             return 1
@@ -2587,7 +2597,8 @@ def _cmd_eval_questions(args: argparse.Namespace) -> int:
             traces = await traces_from_runs(runs)
         else:
             traces, cost = await traces_by_retrieval(
-                questions, mode=args.mode, answer=args.answer, structured=structured)
+                questions, mode=args.mode, answer=args.answer, structured=structured,
+                concurrency=concurrency)
         report = await describe(traces, testset, args.k)
         report["summary"]["cost_usd"] = round(cost, 4)
         return report

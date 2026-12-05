@@ -740,6 +740,15 @@ parse; `--answer` adds a paid answer call per question (needed for
 uv run python -m backend.app.cli eval-questions eval_questions/testsets/<name>.json
 uv run python -m backend.app.cli eval-questions eval_questions/testsets/<name>.json --answer
 ```
+Questions run several at once: `concurrency.evaluation` in config.yaml (the
+same knob as `evaluate-queries`; `--concurrency N` overrides it for one run).
+Never pick a number yourself -- it depends on the user's own key. If the
+sizing step has not run this session, run `uv run python scripts/tpm_check.py`
+(add `--structured` when tables are in use): it reads the key's TPM/RPM and
+suggests `evaluation` per WHOLE question, and it is capped to the database
+pool at run time. Show the user the suggestion and ask before writing it with
+`--set evaluation=N`. A higher value cuts wall time, not cost.
+
 Report recall@K, precision@K, mrr@K and the answer scores with the coverage
 numbers. With LangSmith configured, the run is uploaded as an experiment on the
 dataset `graphrag-<name>` (no chunk text is sent).
