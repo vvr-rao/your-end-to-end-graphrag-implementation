@@ -94,7 +94,12 @@ export const api = {
 
   conversationTurn: (
     iri: string,
-    body: { question: string; mode?: string; max_cost_usd?: number },
+    body: {
+      question: string;
+      mode?: string;
+      max_cost_usd?: number;
+      use_structured_data?: boolean | null;
+    },
   ) =>
     request<TurnResponse>(
       `/conversations/${encodeURIComponent(iri)}/turns`,

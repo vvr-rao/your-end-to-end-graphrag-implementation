@@ -127,7 +127,11 @@ class QAResponse(BaseModel):
         "citations back to source documents. Stateless -- for multi-turn "
         "follow-ups use conversation_start then conversation_turn. Modes: "
         "'deep_research' (structured 7-section answer) or 'simple_qa' (a tight "
-        "1-3 sentence answer)."
+        "1-3 sentence answer). Set use_structured_data=true for questions about "
+        "figures held in the loaded data tables (counts, totals, rankings, "
+        "values by year or by item): the answer then also runs the tables' "
+        "stored queries and cites the rows as SqlResult evidence. Leave it "
+        "unset for questions the documents answer."
     ),
 )
 async def qa_ask(req: QARequest) -> QAResponse:

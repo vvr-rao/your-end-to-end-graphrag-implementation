@@ -19,6 +19,8 @@ export interface AskRequest {
   top_k?: number | null;
   hops?: number;
   max_cost_usd?: number;
+  // Also answer from the loaded data tables; null/absent = server default.
+  use_structured_data?: boolean | null;
 }
 
 export interface AskResponse {

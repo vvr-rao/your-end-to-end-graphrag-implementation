@@ -139,7 +139,10 @@ async def conversation_start(req: StartRequest) -> StartResponse:
         "are resolved against the conversation's history, so pronouns and "
         "elliptical questions ('what about 2024?') work. `iri` is the FULL "
         "conversation IRI including its '#' fragment, from conversation_start "
-        "or conversation_list. `question` is required."
+        "or conversation_list. `question` is required. Set "
+        "use_structured_data=true for questions about figures held in the "
+        "loaded data tables (counts, totals, rankings, values by year or by "
+        "item), as for qa_ask."
     ),
 )
 async def conversation_turn(

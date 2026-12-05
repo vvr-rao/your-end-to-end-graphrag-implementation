@@ -372,7 +372,7 @@ def apply_concurrency(path: Path, values: dict[str, int]) -> list[str]:
     record measurements, and a dump would erase them. Missing keys are added at
     the end of the block. Returns a line per change.
     """
-    lines = path.read_text().splitlines(keepends=True)
+    lines = path.read_text(encoding="utf-8").splitlines(keepends=True)
     try:
         start = next(i for i, ln in enumerate(lines) if ln.rstrip() == "concurrency:")
     except StopIteration:
@@ -399,7 +399,7 @@ def apply_concurrency(path: Path, values: dict[str, int]) -> list[str]:
         lines.insert(insert_at, f"  {k}: {v}\n")
         insert_at += 1
         changes.append(f"concurrency.{k}: (unset) -> {v}")
-    path.write_text("".join(lines))
+    path.write_text("".join(lines), encoding="utf-8")
     return changes
 
 

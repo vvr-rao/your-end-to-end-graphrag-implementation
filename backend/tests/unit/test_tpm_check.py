@@ -217,6 +217,18 @@ def test_apply_updates_in_place_and_keeps_comments(tmp_path):
     assert yaml.safe_load(out)["database"] == {"pool_size": 10}
 
 
+def test_apply_keeps_non_ascii_comments_byte_for_byte(tmp_path):
+    """config.yaml comments carry dashes, arrows and accents; the edit reads and
+    writes UTF-8 whatever the machine's locale (Windows defaults to cp1252)."""
+    f = tmp_path / "config.yaml"
+    text = _CFG.replace("measured ok", "measured ok \u2014 \u2192 \u2265 caf\u00e9 \u0101")
+    f.write_bytes(text.encode("utf-8"))
+    tpm.apply_concurrency(f, {"entity_extraction": 64})
+    out = f.read_bytes().decode("utf-8")
+    assert "measured ok \u2014 \u2192 \u2265 caf\u00e9 \u0101" in out
+    assert "  entity_extraction: 64\n" in out
+
+
 def test_apply_adds_missing_keys_inside_the_block(tmp_path):
     f = tmp_path / "config.yaml"
     f.write_text(_CFG)

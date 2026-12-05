@@ -49,6 +49,20 @@ Supabase Session Pooler URL) in `.env`; and if the ontology/corpus was built
 against the local DB, the pipeline must be re-run against the cloud DB before
 deploying (see **setup-database**).
 
+**(b1) Database at the latest migration.** The deployed backend expects the
+schema the code was written for; it never migrates the database itself. With
+`DATABASE_URL` pointing at the cloud database:
+```bash
+uv run python -m backend.app.cli db-status
+```
+If the revision is not at head, run `uv run python -m backend.app.cli db-migrate`
+(with the user's OK -- it changes the live database). Migration
+`0016_chunk_keywords` matters most: the two BM25 keyword routes (corpus-wide
+search and the summary -> full-text source bridge, `qa.keyword_search` /
+`qa.keyword_bridge`, ON by default) are silently skipped on a database without
+it. It fills the keyword column for existing chunks itself: no re-ingest, no
+model calls.
+
 **(b2) Alias table judged.** If the cloud database was built before migration
 0013, its `term_aliases` holds unjudged pairs (on the web-search build ~70%
 were false) and the deployed app will expand queries with them. Check with
@@ -66,6 +80,14 @@ In **DeepInfra mode** check `DEEPINFRA_API_KEY` instead of `OPENAI_API_KEY`:
 uv run python scripts/check_env.py DATABASE_URL DEEPINFRA_API_KEY BEARER_TOKEN RENDER_API_KEY
 ```
 
+**(c2) The LLM mode the database was built in.** `render-init` deploys the mode
+recorded by `select_llm_mode.py` (or `--llm-mode groq-openai|openai|anthropic|deepinfra`)
+and sends the backend's COMPLETE env-var set, so switching mode on an existing
+service (e.g. from DeepInfra back to OpenAI) also removes the old mode's
+`MODELS_CONFIG_PATH` and keys. The mode must match how the database was built:
+its stored vectors come from that mode's embedder, and the embedding guard
+refuses queries from a different one.
+
 **(d) DeepInfra mode only — the backend needs two more env vars.** The image
 ships every preset but no `config/models.yaml`, so set on the backend service:
 `MODELS_CONFIG_PATH=config/models.deepinfra.example.yaml` and `DEEPINFRA_API_KEY`
@@ -78,16 +100,17 @@ OpenAI-embedded database, so every query fails loudly until they match.
 **(e) Structured data tables (only if the build loaded them).** If
 `uv run python scripts/build_state.py show` lists `structured-data` /
 `structured-tables`, the tables are already in the database the app uses (they
-live in its `graphrag` schema), but the deployed backend runs
-`config/config.example.yaml` (the image has no `config/config.yaml`), where
-`qa.use_structured_data` is `false`, and the UI does not send the per-request
-`use_structured_data` field. Ask the user whether the deployed app should
-answer from the tables; if yes, set `qa.use_structured_data: true` (and any
-tuned `qa.structured_*` values) in `config/config.example.yaml`. That file is
-tracked, so the change must be committed and pushed to their fork before
-`render-init` / `render-deploy` — get their explicit OK for the commit and the
-push. API and MCP callers can also pass `use_structured_data: true` per request
-without the config change.
+live in its `graphrag` schema). Each question chooses whether to read them:
+- **UI:** the **Use data tables** checkbox next to the mode selector (Ask page and
+  conversation page). It is remembered per browser and sent with every question.
+- **MCP / REST:** `use_structured_data: true` on `qa_ask` / `conversation_turn`
+  (and `POST /qa`, `POST /conversations/{iri}/turns`).
+- When a caller leaves it unset, `qa.use_structured_data` in
+  `config/config.example.yaml` decides (the image has no `config/config.yaml`);
+  it is `false`. Only if the user wants tables on for every question by default,
+  set it to `true` there -- a tracked file, so commit + push to their fork before
+  `render-init` / `render-deploy`, with their explicit OK. Table questions cost
+  more (the table step makes extra model calls).
 
 ## Step 1 — BEARER_TOKEN (the app's own API auth)
 This token protects the deployed REST/MCP API and is later pasted into the UI. If
@@ -143,6 +166,25 @@ uv run python scripts/build_state.py record deploy backend=<backend-url> fronten
 ```
 Report both URLs and note the backend serves REST at `/`, MCP at `/mcp`, and a
 health check at `/health`, and that the UI needs the bearer token pasted (Step 5).
+
+## Step 7 — Check the live app (REST + MCP)
+Once the backend is live, run the smoke check against it. The bearer token is
+read from `.env` and never printed. The free part first (health + MCP tools):
+```bash
+uv run python scripts/deploy_smoke.py --backend <backend-url> --list-only
+```
+Then, with the user's OK (a few cents to under a dollar per question, depending
+on the mode), one question the documents answer and one the data tables answer
+-- take them from the corpus's test set if there is one:
+```bash
+uv run python scripts/deploy_smoke.py --backend <backend-url> --doc-question "<document question>" --table-question "<table question>"
+```
+It checks the document answer cites document passages, and that the table
+question returns table rows (`sql_result` evidence) over REST and over MCP
+`qa_ask`. Skip `--table-question` checks only when the build loaded no tables
+(use `--list-only` plus a UI question then). Finally ask the user to try both
+questions in the UI, ticking **Use data tables** for the table question; the
+evidence list shows the table, the stored query and the rows.
 
 ## Managing a running deployment
 - `render-status` — current state of both services.

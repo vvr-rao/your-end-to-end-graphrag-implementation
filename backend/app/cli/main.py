@@ -3853,7 +3853,7 @@ def _read_env_file(path: str = ".env") -> dict[str, str]:
     p = Path(path)
     if not p.exists():
         return out
-    for line in p.read_text().splitlines():
+    for line in p.read_text(encoding="utf-8").splitlines():
         line = line.strip()
         if not line or line.startswith("#") or "=" not in line:
             continue
@@ -3883,7 +3883,7 @@ def _tracked_llm_mode(repo_root) -> str | None:
     path = repo_root / ".build" / "state.jsonl"
     mode = None
     if path.exists():
-        for line in path.read_text().splitlines():
+        for line in path.read_text(encoding="utf-8").splitlines():
             try:
                 row = json.loads(line)
             except ValueError:
@@ -3928,7 +3928,7 @@ def _cmd_render_init(args: argparse.Namespace) -> int:
     if not rys.exists():
         print(f"ERROR: {rys} not found.")
         return 1
-    with rys.open() as f:
+    with rys.open(encoding="utf-8") as f:
         blueprint = yaml.safe_load(f) or {}
 
     env_file = _read_env_file(str(repo_root / ".env"))
