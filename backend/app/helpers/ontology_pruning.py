@@ -1222,7 +1222,7 @@ def _build_token_index(classes_dict: dict) -> dict[frozenset[str], str]:
     wins on collisions). Companion to `_build_label_to_iri_index` for
     multi-word variant dedup."""
     index: dict[frozenset[str], str] = {}
-    for iri, data in classes_dict.items():
+    for iri, data in _primaries_first(classes_dict):
         _index_tokens_of(index, iri, data)
     return index
 
@@ -1685,9 +1685,25 @@ def _build_label_to_iri_index(classes_dict: dict) -> dict[str, str]:
     when adding new relations.
     """
     index: dict[str, str] = {}
-    for iri, data in classes_dict.items():
+    for iri, data in _primaries_first(classes_dict):
         _index_labels_of(index, iri, data)
     return index
+
+
+def _primaries_first(classes_dict: dict):
+    """Classes in dict order, but SECONDARY members of an owl:equivalentClass
+    group (`primary_class_iri` set to another class, see
+    services/source_class_relations.py) after everything else -- so on a
+    label collision ("Person": foaf + OCRe) the first-wins indexes resolve to
+    the group's primary instead of whichever copy the merge loaded first."""
+    later = []
+    for iri, data in classes_dict.items():
+        p = data.get("primary_class_iri") if isinstance(data, dict) else None
+        if p and p != iri:
+            later.append((iri, data))
+        else:
+            yield iri, data
+    yield from later
 
 
 def _index_labels_of(index: dict[str, str], iri: str, data: dict) -> None:

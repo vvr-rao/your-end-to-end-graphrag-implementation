@@ -38,3 +38,18 @@ def _db_url_switch_clears_cached_settings(monkeypatch):
     if used:
         _cfg.get_settings.cache_clear()
         original()
+
+
+@pytest.fixture(autouse=True)
+def _no_network_class_embeddings(monkeypatch):
+    """The source-class relation pass (on by default in prune-expand /
+    expand-only) embeds every source class with the configured embedder --
+    a real API call whenever .env holds a key. Block it suite-wide; the pass
+    then falls back to same-name candidates. Tests that exercise embedding
+    candidates pass their own fake embedder."""
+    from backend.app.services import source_class_relations as _scr
+
+    def _blocked():
+        raise RuntimeError("network embeddings are disabled in tests")
+
+    monkeypatch.setattr(_scr, "_default_embedder", _blocked)

@@ -148,7 +148,7 @@ async def test_model_written_sql_is_never_run(patched):
     ]})
     ev, plan = await _go(router)
     assert ev == [] and calls == []
-    assert all("Inline SQL or a query spec is refused" in c["error"] for c in plan["calls"])
+    assert all("Inline SQL or a spec under another key is" in c["error"] for c in plan["calls"])
 
 
 async def test_inline_spec_is_refused_even_with_a_valid_query_id(patched):

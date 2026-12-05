@@ -107,7 +107,8 @@ def example_payload(q: TestQuestion, corpus: str, who: str) -> dict[str, Any]:
             "outputs": {"gold_documents": q.gold_documents,
                         "supporting_documents": q.supporting_documents,
                         **({"answer_strings": q.answer_strings,
-                            "answer_match": q.answer_match} if q.answer_strings else {})},
+                            "answer_match": q.answer_match} if q.answer_strings else {}),
+                        **({"answer_aliases": q.answer_aliases} if q.answer_aliases else {})},
             "metadata": {"id": q.id, "tags": q.tags, "corpus": corpus, "user": who}}
 
 
@@ -168,7 +169,8 @@ def pull_testset(name: str, ls: Any | None = None) -> TestSet:
             supporting_documents=list(out.get("supporting_documents") or []),
             tags=list(meta.get("tags") or []),
             answer_strings=list(out.get("answer_strings") or []),
-            answer_match=str(out.get("answer_match") or "all")))
+            answer_match=str(out.get("answer_match") or "all"),
+            answer_aliases=dict(out.get("answer_aliases") or {})))
     questions.sort(key=lambda q: q.id)
     prefix = str(settings().get("dataset_prefix") or "")
     short = name[len(prefix) + 1:] if prefix and name.startswith(prefix + "-") else name

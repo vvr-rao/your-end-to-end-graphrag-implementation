@@ -9,7 +9,7 @@ Retrieval may only
   ``CAST(:p AS text) IS NULL`` guard to the array form). A parameter used any
   other way (a range bound, a pattern, a selected value) cannot take a list.
 * **reshape the result** -- aggregate numeric output columns (max, min, avg,
-  count), group by categorical output columns, order by numeric output
+  count, and sum where :mod:`structured.additivity` allows it), group by categorical output columns, order by numeric output
   columns, and limit the rows. The program wraps the stored statement as a
   subquery: ``SELECT ... FROM (<stored sql>) AS base GROUP BY ... ORDER BY
   ... LIMIT n``. The rows read are exactly the stored query's rows.
@@ -22,10 +22,11 @@ stored SQL.
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from typing import Any
 
 MAX_LIST_VALUES = 25
-AGG_FUNCS = {"max": "MAX", "min": "MIN", "avg": "AVG", "count": "COUNT"}
+AGG_FUNCS = {"max": "MAX", "min": "MIN", "avg": "AVG", "count": "COUNT", "sum": "SUM"}
 NUMERIC_TYPES = {"integer", "int", "bigint", "smallint", "numeric", "decimal", "float",
                  "double", "double precision", "real", "number"}
 TIME_ROLES = {"time", "period", "date"}
@@ -128,17 +129,21 @@ def output_columns(sql: str, col_types: dict[str, str], roles: dict[str, str]) -
     return out
 
 
-def reshape_sql(sql: str, spec: dict[str, Any], kinds: dict[str, str], *, max_rows: int) -> tuple[str, str]:
+def reshape_sql(sql: str, spec: dict[str, Any], kinds: dict[str, str], *, max_rows: int,
+                sum_refusal: Callable[[str, list[str]], str | None] | None = None) -> tuple[str, str]:
     """Wrap a stored statement. Returns (sql, one-line description).
 
-    spec: {"aggregate": [{"fn": max|min|avg|count, "column": c}],
+    spec: {"aggregate": [{"fn": max|min|avg|count|sum, "column": c}],
            "group_by": [c, ...], "order_by": [{"column": c, "dir": asc|desc}],
            "limit": n}
        or  {"latest": {"per": [c, ...], "by": <period column>}} (+ order_by, limit):
            for each combination of the ``per`` columns keep only its row with the
            LATEST ``by`` value among rows whose numeric value is filled. Items
            can have different latest periods; one fixed period window would
-           drop an item whose newest value is older."""
+           drop an item whose newest value is older.
+
+    ``sum_refusal(column, groups)`` says why rows may not be added up (None =
+    they may); without it every sum is refused."""
     if not isinstance(spec, dict) or not spec:
         raise ReshapeError("reshape must be a JSON object")
     unknown = set(spec) - {"aggregate", "group_by", "order_by", "limit", "latest"}
@@ -154,6 +159,7 @@ def reshape_sql(sql: str, spec: dict[str, Any], kinds: dict[str, str], *, max_ro
                                f"(output columns: {', '.join(kinds)})")
         return c
 
+    groups = [_col(g, "group_by") for g in spec.get("group_by") or []]
     aggs, names = [], []
     for a in spec.get("aggregate") or []:
         if not isinstance(a, dict) or str(a.get("fn", "")).lower() not in AGG_FUNCS:
@@ -169,7 +175,13 @@ def reshape_sql(sql: str, spec: dict[str, Any], kinds: dict[str, str], *, max_ro
         alias = f"{fn}_{c}"
         aggs.append(f"{AGG_FUNCS[fn]}(base.{_q(c)}) AS {_q(alias)}")
         names.append(alias)
-    groups = [_col(g, "group_by") for g in spec.get("group_by") or []]
+        if fn == "sum":
+            why = sum_refusal(c, groups) if sum_refusal else "additivity was not checked"
+            if why:
+                raise ReshapeError(f"the rows of this query may not be added up (sum of {c!r}): {why}")
+            # how many values went into the sum (an empty value adds nothing)
+            aggs.append(f"COUNT(base.{_q(c)}) AS {_q('rows_summed_' + c)}")
+            names.append(f"rows_summed_{c}")
     for g in groups:
         if kinds[g] == "numeric":
             raise ReshapeError(f"group_by: {g!r} is numeric; group by categorical or period columns")

@@ -2,8 +2,8 @@
 name: run-prune-expand
 description: >
   Merge the chosen ontologies with VIAO + the core ontologies, then run the
-  long prune-expand pipeline DETACHED so it survives a killed session, and
-  monitor it to completion. Use when building the ontology from documents (the
+  long prune-expand (or expand-only) pipeline DETACHED so it survives a killed
+  session, and monitor it to completion. Use when building the ontology from documents (the
   first heavy, paid, multi-hour step). Preserves existing table/summary caching.
 ---
 
@@ -132,6 +132,30 @@ Two points worth stating explicitly, because users assume otherwise:
 
 If they choose the subset, Step 2d runs the preview — after the Step 2c
 sizing gate, whose concurrency values it needs.
+
+## Step 1f — prune-expand or expand-only?
+Both build the ontology from the corpus with the SAME flags, cost and stages
+(new classes, dedup, source-class equivalence, `--tables`, `--structured-data`).
+The only difference is Stage 4:
+
+| | What happens to source-ontology classes the corpus never mentions | Result |
+|---|---|---|
+| **prune-expand** | Dropped (everything outside the matched classes' IS-A hierarchy, relationship partners and protected prefixes). | Smaller, corpus-shaped ontology. |
+| **expand-only** | **Kept.** Nothing from the source ontology is removed; new classes are added. | Full source ontology + corpus additions. Larger: `db-init` embeds more classes and the DB grows (check `db-size`). |
+
+**Recommend expand-only in these three scenarios** (say which one applies):
+1. **A very small corpus** — a handful of documents mention only a sliver of the
+   ontology, so prune would throw away most of it on thin evidence; later
+   documents would then have no classes to land on.
+2. **The user trusts the source ontology and wants to retain it** — e.g. a
+   curated standard (FIBO, OCRe) or their own ontology they want intact.
+3. **They chose the representative subset (`--select-subset`) in Step 1e** —
+   the ontology is built from a SAMPLE, but the whole corpus is ingested later;
+   pruning on the sample would drop classes that the unsampled documents need.
+
+Otherwise (a large, representative full corpus and a broad source ontology the
+user does not need in full) recommend **prune-expand**. Ask and confirm — never
+pick silently. Record the choice; Step 2d and Step 3 use it as the subcommand.
 
 ## Step 2 — Mention the table options and ask what they prefer
 Two independent, OPTIONAL table features — mention both and ask; never pick
@@ -493,6 +517,8 @@ and note that these are NOT interchangeable:
   PDFs. Results are identical at any value.
 
 ## Step 2d — Selection preview (ONLY if they chose the subset in Step 1e)
+
+(A subset usually means **expand-only** — Step 1f scenario 3; if so, use `expand-only` in place of `prune-expand` in the commands below.)
 **This is a paid, long-running step, so it takes the Step 2c concurrency
 values.** The preview summarizes the ENTIRE corpus (clustering needs an
 embedding of every document), so on a cold cache it is the longest single
@@ -580,7 +606,17 @@ uv run python scripts/build_state.py record select-corpus docs=<n> selected=<n> 
 > labelling has failed and the subset is not trustworthy — say so rather than
 > approving it.
 
-## Step 3 — Launch prune-expand DETACHED
+## Step 3 — Launch prune-expand (or expand-only) DETACHED
+
+**Use the subcommand chosen in Step 1f.** For expand-only, replace
+`prune-expand` with `expand-only` in the commands below (Step 2d's preview too);
+its folder is `v<TS>-expand-only/` and `scripts/pe_report.py` finds either.
+
+**Source-class equivalence** runs by default in both (cents; judge decisions are
+disk-cached). To preview it first: same command plus
+`--source-class-relations-report` (stops after writing
+`source_class_relations.json`). Show the user the equivalence groups + primaries
+before the paid run if the merge has several domain ontologies.
 
 > **STOP if Step 2c has not run in this session.** Go back and run it. This step
 > spends real money for hours; launching at unexamined defaults is how a 1.6M-token

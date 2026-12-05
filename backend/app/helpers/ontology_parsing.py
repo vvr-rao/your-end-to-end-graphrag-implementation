@@ -312,6 +312,21 @@ GRAPHRAG_NAMED_EQUIVALENT_CLASS = (
     "https://veerla-ramrao.ai/ontology/graphrag#namedEquivalentClass"
 )
 
+# Marks the PRIMARY member of an owl:equivalentClass group (written by the
+# source-class relation pass, services/source_class_relations.py). Every
+# member carries it, pointing at the primary; read back as `primary_class_iri`.
+GRAPHRAG_PRIMARY_CLASS = "https://veerla-ramrao.ai/ontology/graphrag#primaryClass"
+
+
+def _primary_class_of(iri: Optional[str], rdf_graph) -> Optional[str]:
+    if not iri or rdf_graph is None:
+        return None
+    from rdflib import URIRef
+
+    for obj in rdf_graph.objects(URIRef(iri), URIRef(GRAPHRAG_PRIMARY_CLASS)):
+        return str(obj)
+    return None
+
 
 def _with_preserved_equivalences(
     named: list[Any], cls: Any, rdf_graph
@@ -364,6 +379,7 @@ def extract_class(cls: Any, rdf_graph) -> Dict[str, Any]:
         "equivalent_constructs": eq_split["constructs"],
 
         "disjoints": serialize_disjoints(cls),
+        **({"primary_class_iri": _pc} if (_pc := _primary_class_of(safe_iri(cls), rdf_graph)) else {}),
 
         # Useful extra metadata
         "python_type": type(cls).__name__,

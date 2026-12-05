@@ -1101,3 +1101,50 @@ def deepseek_endpoint_class_review(items: list[dict[str, Any]],
 
     system, user = endpoint_class_review(items, roots)
     return system + "\nReturn ONE JSON object and nothing else.", user
+
+
+def _source_relation_lines(pairs: list[dict]) -> str:
+    def side(x: dict) -> str:
+        parents = ", ".join(x.get("parents") or []) or "none"
+        return (f'"{x["label"]}" [from {x.get("source", "?")}; parents: {parents}] '
+                f'{(x.get("desc") or "")[:220]}')
+    return "\n".join(f'{p["id"]}. A={side(p["a"])}\n   B={side(p["b"])}' for p in pairs)
+
+
+def deepseek_source_class_relation_judge(pairs: list[dict]) -> tuple[str, str]:
+    """Relate pairs of EXISTING classes from different source ontologies.
+
+    `pairs`: [{"id", "a": {label, iri, desc, parents, source}, "b": {...}}].
+    Returns JSON {"decisions": [{"id", "relation", "reason"}]} with relation in
+    equivalent | a_subclass_of_b | b_subclass_of_a | overlap | different.
+    """
+    system = (
+        "You compare pairs of classes that come from DIFFERENT published "
+        "ontologies and decide how the two concepts relate. Judge by meaning "
+        "(definition and parents), not by the name alone: two ontologies often "
+        "use the same word for different things. Return ONE JSON object and "
+        "nothing else.\n\n"
+        "Relations:\n"
+        "- equivalent: A and B denote the same set of things; every A is a B "
+        "and every B is an A (e.g. a person class defined as 'a human being' "
+        "in both; an organization class in two agent vocabularies).\n"
+        "- a_subclass_of_b: every A is a B but not every B is an A (A is "
+        "narrower).\n"
+        "- b_subclass_of_a: every B is an A but not every A is a B.\n"
+        "- overlap: some things are both A and B, but neither contains the "
+        "other.\n"
+        "- different: the same or similar word names unrelated concepts (e.g. "
+        "a source document artifact vs a creative work; a role in a process "
+        "vs a post in an organization; a system/infrastructure class vs a "
+        "real-world class).\n"
+        "When unsure between equivalent and anything else, do NOT answer "
+        "equivalent: a wrong equivalence merges two concepts for every "
+        "downstream user, a missed one only leaves two classes.\n\n"
+        "For each pair return id (as given), relation, and reason (at most 15 "
+        "words). Write the JSON on ONE line."
+    )
+    user = (
+        f"PAIRS:\n{_source_relation_lines(pairs)}\n\n"
+        'Return JSON: {"decisions": [{"id": ..., "relation": ..., "reason": ...}]}'
+    )
+    return system, user

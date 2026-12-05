@@ -98,7 +98,15 @@ def trace_from_result(question: str, result: Any) -> dict[str, Any]:
             # that was never shown apart from one the picker declined
             **({"structured_selection": {k: v for k, v in (result.parsed.get("structured_data") or {}).items()
                                          if k in ("candidates", "ranked_queries", "reason", "no_match",
-                                                  "select_error", "unavailable_action") and v}}
+                                                  "select_error", "unavailable_action", "preview",
+                                                  "form_cut") and v},
+                                      # what ran: stored query or query form, and with which values
+                                      **({"calls": [{k: c.get(k) for k in ("table", "query_id", "source",
+                                                                           "form", "params", "row_count",
+                                                                           "error", "retry") if c.get(k)}
+                                                    for c in (result.parsed.get("structured_data") or {})
+                                                    .get("calls") or []]}
+                                         if (result.parsed.get("structured_data") or {}).get("calls") else {})}
                if result.parsed.get("structured_data") is not None else {}),
             **({"usage_by_task": result.parsed["usage_by_task"]}
                if result.parsed.get("usage_by_task") else {}),
@@ -299,7 +307,8 @@ def _row(t: dict[str, Any], tq: Any, kinds: dict, levels: dict, names: dict,
         "retrieval": retrieval_metrics(ranked, gold, k) if gold else None,
         "answers": (answer_metrics(
             [(text_of or {}).get(c, "") for c in t.get("evidence_chunk_ids") or []],
-            tq.answer_strings, match=tq.answer_match, reply=t.get("answer", ""))
+            tq.answer_strings, match=tq.answer_match, reply=t.get("answer", ""),
+            aliases=tq.answer_aliases)
             if tq and tq.answer_strings else None),
     }
     if isinstance(t.get("round1"), dict):

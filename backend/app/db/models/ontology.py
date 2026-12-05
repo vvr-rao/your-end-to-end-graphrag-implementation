@@ -17,7 +17,8 @@ from datetime import datetime
 from typing import Any
 
 from pgvector.sqlalchemy import Vector
-from sqlalchemy import Boolean, Text
+from sqlalchemy import Boolean, ForeignKey, Text
+from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from backend.app.db.base import (
@@ -43,6 +44,14 @@ class OntologyClass(Base):
         Boolean, nullable=False, default=False, server_default="false"
     )
     embedding: Mapped[list[float] | None] = mapped_column(Vector(EMBEDDING_DIM))
+    # Primary member of this class's owl:equivalentClass group (migration
+    # 0015). NULL = its own primary. Set by db_ontology_import from the
+    # merge's `primary_class_iri` (services/source_class_relations.py).
+    primary_class_id: Mapped[uuid.UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True),
+        ForeignKey("ontology_classes.id", ondelete="SET NULL"),
+        nullable=True,
+    )
     extra_metadata: Mapped[dict[str, Any]] = metadata_jsonb_column()
     created_at: Mapped[datetime] = timestamp_column()
 

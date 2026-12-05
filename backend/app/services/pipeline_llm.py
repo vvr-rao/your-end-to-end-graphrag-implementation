@@ -96,6 +96,9 @@ def _top_level_branches(loaded_ontology: dict[str, Any], max_branches: int = 256
     for iri, record in classes.items():
         if iri in _GENERIC_TOP_TYPES:
             continue
+        _p = record.get("primary_class_iri")
+        if _p and _p != iri and _p in classes:
+            continue  # secondary of an equivalence group: its primary stands in
         supers = record.get("superclasses") or []
         is_root = True
         for s in supers:
@@ -359,7 +362,10 @@ def _coerce_canonical_labels(
         norm = label.strip().lower()
         target = _CANONICAL_CLASS_LABEL_TO_IRI.get(norm)
         if target and target in classes_dict:
-            return target
+            # Through the equivalence primary: if foaf:Person was judged
+            # equivalent to a preferred class, new children go under that.
+            p = (classes_dict.get(target) or {}).get("primary_class_iri")
+            return p if isinstance(p, str) and p in classes_dict else target
         return label
 
     def _coerce_predicate(label: Any) -> Any:
@@ -516,7 +522,9 @@ def _ontology_view(
     Entries use `_compact_class_entry`.
     """
     if not view:
-        return _slice_ontology(loaded_ontology, detected_iris, max_hops)
+        return _fold_equivalents(
+            _slice_ontology(loaded_ontology, detected_iris, max_hops),
+            loaded_ontology.get("classes_dict", {}), compact=False)
     from backend.app.helpers.ontology_pruning import _build_isa_indexes
 
     classes = loaded_ontology.get("classes_dict", {})
@@ -546,7 +554,37 @@ def _ontology_view(
                         nxt.append(c)
             level = nxt
         keep = [i for i in classes if i in keep_set]
-    return {i: _compact_class_entry(classes[i], classes) for i in keep}
+    return _fold_equivalents(
+        {i: _compact_class_entry(classes[i], classes) for i in keep}, classes, compact=True)
+
+
+def _fold_equivalents(view: dict[str, Any], classes: dict[str, Any], *, compact: bool) -> dict[str, Any]:
+    """Show each owl:equivalentClass group to Stage 2 ONCE, as its primary.
+
+    Secondary members (`primary_class_iri` pointing elsewhere; set by the
+    source-class relation pass) are replaced by their primary, whose entry
+    lists the secondary labels under `also_known_as`. Two same-named classes
+    on one menu is exactly what made matches land on either copy at random."""
+    if not view:
+        return view
+    out: dict[str, Any] = {}
+    aka: dict[str, list[str]] = {}
+    for iri, entry in view.items():
+        p = (classes.get(iri) or {}).get("primary_class_iri")
+        if isinstance(p, str) and p != iri and p in classes:
+            label = _first_label(classes[iri]) or classes[iri].get("name") or iri
+            aka.setdefault(p, []).append(str(label))
+            if p not in view and p not in out:
+                prec = classes[p]
+                out[p] = (_compact_class_entry(prec, classes) if compact else
+                          {k: prec.get(k) for k in ("name", "iri", "labels", "superclasses",
+                                                     "compact_description") if prec.get(k)})
+            continue
+        out[iri] = entry
+    for p, labels in aka.items():
+        if p in out:
+            out[p] = {**out[p], "also_known_as": sorted(set(labels))}
+    return out
 
 
 async def _propose_for_chunk(
@@ -4086,7 +4124,13 @@ async def expand_only_async(
     )
 
 
-async def prune_and_expand_async(
+# Which subcommands run the Stage-4 prune / expand halves.
+PRUNE_OPERATIONS = ("prune", "prune-expand", "build")
+EXPAND_OPERATIONS = ("expand", "prune-expand", "build", "expand-only", "build-expand-only")
+
+
+async def _pe_entry(
+    operation: str,
     *,
     input_folder: Path,
     documents_dir: Path,
@@ -4096,29 +4140,12 @@ async def prune_and_expand_async(
     dry_run: bool,
     use_owl: bool = False,
     suggested_new_classes: Path | None = None,
-    extract_tables: bool = False,
-    mine_table_concepts: bool = False,
-    table_vision: bool = True,
-    single_pass_summaries: bool = False,
-    select_subset: bool = False,
-    selection_yes: bool = False,
-    selection_k_max: int | None = None,
-    selection_outlier_sigma: float | None = None,
-    selection_concurrency: int | None = None,
-    summarization_concurrency: int | None = None,
-    table_mining_concurrency: int | None = None,
-    expansion_concurrency: int | None = None,
-    classification_concurrency: int | None = None,
-    proposal_concurrency: int | None = None,
-    dedup_concurrency: int | None = None,
-    compact_descriptions: bool = True,
-    structured_data: Path | None = None,
-    structured_limit: int | None = None,
-    table_profile_concurrency: int | None = None,
-    refresh_table_metadata: bool = False,
+    **opts: Any,
 ) -> Path:
+    """Shared entry for prune-expand / expand-only (same pipeline; only the
+    Stage-4 prune differs, keyed on `operation`)."""
     return await _run(
-        "prune-expand",
+        operation,
         input_folder,
         documents_dir,
         output_root,
@@ -4126,93 +4153,35 @@ async def prune_and_expand_async(
         max_cost_usd,
         dry_run,
         suggestions_path=suggested_new_classes,
-        extract_tables=extract_tables,
-        mine_table_concepts=mine_table_concepts,
-        table_vision=table_vision,
-        single_pass_summaries=single_pass_summaries,
-        select_subset=select_subset,
-        selection_yes=selection_yes,
-        selection_k_max=selection_k_max,
-        selection_outlier_sigma=selection_outlier_sigma,
-        selection_concurrency=selection_concurrency,
-        summarization_concurrency=summarization_concurrency,
-        table_mining_concurrency=table_mining_concurrency,
-        expansion_concurrency=expansion_concurrency,
-        classification_concurrency=classification_concurrency,
-        proposal_concurrency=proposal_concurrency,
-        dedup_concurrency=dedup_concurrency,
-        compact_descriptions=compact_descriptions,
-        structured_data=structured_data,
-        structured_limit=structured_limit,
-        table_profile_concurrency=table_profile_concurrency,
-        refresh_table_metadata=refresh_table_metadata,
+        **opts,
     )
+
+
+async def prune_and_expand_async(**kwargs: Any) -> Path:
+    return await _pe_entry("prune-expand", **kwargs)
+
+
+async def expand_only_full_async(**kwargs: Any) -> Path:
+    """`expand-only`: prune-expand without the prune -- every source class is
+    kept; new classes, dedup and source-class equivalence still run."""
+    return await _pe_entry("expand-only", **kwargs)
 
 
 async def build_async(
     *,
     input_ontologies: list[Path],
-    documents_dir: Path,
-    output_root: Path,
-    max_hops: int | None,
-    max_cost_usd: float | None,
-    dry_run: bool,
-    suggested_new_classes: Path | None = None,
-    extract_tables: bool = False,
-    mine_table_concepts: bool = False,
-    table_vision: bool = True,
-    single_pass_summaries: bool = False,
-    select_subset: bool = False,
-    selection_yes: bool = False,
-    selection_k_max: int | None = None,
-    selection_outlier_sigma: float | None = None,
-    selection_concurrency: int | None = None,
-    summarization_concurrency: int | None = None,
-    table_mining_concurrency: int | None = None,
-    expansion_concurrency: int | None = None,
-    classification_concurrency: int | None = None,
-    proposal_concurrency: int | None = None,
-    dedup_concurrency: int | None = None,
-    compact_descriptions: bool = True,
-    structured_data: Path | None = None,
-    structured_limit: int | None = None,
-    table_profile_concurrency: int | None = None,
-    refresh_table_metadata: bool = False,
+    expand_only: bool = False,
+    **kwargs: Any,
 ) -> Path:
-    # build = merge + prune-expand chained. Merge first (sync), then drive the
-    # async LLM pipeline against the just-written version folder.
+    # build = merge + prune-expand (or expand-only) chained. Merge first
+    # (sync), then drive the async LLM pipeline against the new folder.
     from backend.app.services.pipeline import run_merge
 
-    merged_dir = run_merge(input_ontologies=input_ontologies, output_root=output_root)
-    return await _run(
-        "build",
-        merged_dir,
-        documents_dir,
-        output_root,
-        max_hops,
-        max_cost_usd,
-        dry_run,
-        suggestions_path=suggested_new_classes,
-        extract_tables=extract_tables,
-        mine_table_concepts=mine_table_concepts,
-        table_vision=table_vision,
-        single_pass_summaries=single_pass_summaries,
-        select_subset=select_subset,
-        selection_yes=selection_yes,
-        selection_k_max=selection_k_max,
-        selection_outlier_sigma=selection_outlier_sigma,
-        selection_concurrency=selection_concurrency,
-        summarization_concurrency=summarization_concurrency,
-        table_mining_concurrency=table_mining_concurrency,
-        expansion_concurrency=expansion_concurrency,
-        classification_concurrency=classification_concurrency,
-        proposal_concurrency=proposal_concurrency,
-        dedup_concurrency=dedup_concurrency,
-        compact_descriptions=compact_descriptions,
-        structured_data=structured_data,
-        structured_limit=structured_limit,
-        table_profile_concurrency=table_profile_concurrency,
-        refresh_table_metadata=refresh_table_metadata,
+    merged_dir = run_merge(input_ontologies=input_ontologies, output_root=kwargs["output_root"])
+    return await _pe_entry(
+        "build-expand-only" if expand_only else "build",
+        input_folder=merged_dir,
+        **kwargs,
     )
 
 
@@ -4246,6 +4215,8 @@ async def _run(
     structured_limit: int | None = None,
     table_profile_concurrency: int | None = None,
     refresh_table_metadata: bool = False,
+    source_class_relations: bool = True,
+    source_class_relations_report: bool = False,
 ) -> Path:
     settings = get_settings()
     app_cfg = settings.app_config
@@ -4305,6 +4276,33 @@ async def _run(
                 f"[{operation}] compacted {compact['classes_summarized']} class "
                 f"description(s) (${compact['cost_usd']:.4f}); saved to {input_folder}"
             )
+
+    # Source-class relations: duplicate classes ACROSS source ontologies
+    # (different IRIs) -> owl:equivalentClass + primary / rdfs:subClassOf /
+    # left alone. Before Stage 1 so Stage-2 menus, the label index, prune and
+    # expand all see the links. Report mode previews and stops here.
+    if (source_class_relations or source_class_relations_report) and not dry_run:
+        from backend.app.services.source_class_relations import run_source_class_relations
+
+        with timer.stage("source-class-relations"):
+            scr_report = await run_source_class_relations(
+                loaded, router, app_cfg=app_cfg,
+                apply_changes=not source_class_relations_report,
+            )
+        (version_dir / "source_class_relations.json").write_text(
+            json.dumps(scr_report, indent=2), encoding="utf-8"
+        )
+        _append_audit(audit_path, -1, "source_class_relations", None, scr_report["counts"])
+        if source_class_relations_report:
+            print(
+                f"\n[{operation}] REPORT ONLY -- no ontology was built.\n"
+                f"  Review {version_dir / 'source_class_relations.json'}; re-run without "
+                f"--source-class-relations-report to apply it (judge decisions are cached)."
+            )
+            versioning.write_cost_report(version_dir, router.cost_report())
+            _print_cost_summary(router)
+            timer.print_report()
+            return version_dir
     #
     # Runs BEFORE table extraction so a run never pays vision costs for
     # documents the ontology will never see. Summarization here writes to the
@@ -4561,7 +4559,7 @@ async def _run(
     # Inject user-suggested classes that the LLM didn't already propose. These
     # are ADDITIONAL classes the user wants in the ontology regardless of
     # whether the document corpus surfaced them.
-    if suggested and operation in ("expand", "prune-expand", "build"):
+    if suggested and operation in EXPAND_OPERATIONS:
         before = len(deduped.get("MATCH NOT FOUND", []))
         deduped = merge_suggestions_into_results(deduped, suggested)
         added = len(deduped["MATCH NOT FOUND"]) - before
@@ -4574,11 +4572,21 @@ async def _run(
     _stage4_started = time.monotonic()
     detected = extract_detected_iris(deduped)
     print(f"[stage4] detected {len(detected)} IRIs from MATCHES FOUND")
+    # A matched member of an equivalence group always keeps the group's
+    # PRIMARY (what extraction and retrieval use); a secondary survives prune
+    # only when it was itself matched or protected.
+    from backend.app.services.source_class_relations import primary_of as _primary_of
+
+    _classes_now = loaded.get("classes_dict", {})
+    _primaries = {_primary_of(_classes_now, i) for i in detected} - set(detected)
+    if _primaries:
+        detected = list(detected) + sorted(_primaries)
+        print(f"[stage4] +{len(_primaries)} primary class(es) of matched equivalence-group members")
 
     out_ontology = loaded
     created: list[str] = []
 
-    if operation in ("prune", "prune-expand", "build"):
+    if operation in PRUNE_OPERATIONS:
         ontology_cfg = app_cfg.get("ontology", {}) or {}
         protected_prefixes = tuple(ontology_cfg.get("protected_iri_prefixes") or [])
         out_ontology, keep = _apply_prune(out_ontology, detected, protected_prefixes)
@@ -4595,7 +4603,7 @@ async def _run(
             f"(full IS-A hierarchy of detected + relationship partners){protected_note}"
         )
 
-    if operation in ("expand", "prune-expand", "build"):
+    if operation in EXPAND_OPERATIONS:
         ontology_cfg = app_cfg.get("ontology", {}) or {}
         base_iri = ontology_cfg.get("default_base_iri") or "https://veerla-ramrao.ai/ontology/merged#"
         parent_iri = ontology_cfg.get("default_parent_iri")

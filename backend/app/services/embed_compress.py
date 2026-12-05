@@ -199,3 +199,103 @@ async def compress_for_embed(
             f"{_tok_count(current):,}", f"{target_tokens:,}",
         )
     return current
+
+
+# --------------------------------------------------------------------------
+# No-LLM alternative for document vectors (2026-12-01): split a long text
+# into pieces under the cap, embed every piece, and average the vectors
+# (token-weighted, then L2-normalised). Keeps ALL of the text in the vector
+# at embedding cost only -- the LLM shrink loop above took ~100 s per call
+# on the oversize drug labels and mostly failed to shrink an already
+# summarised text.
+# --------------------------------------------------------------------------
+
+def split_for_embed(text: str, target_tokens: int = EMBED_INPUT_CAP_TOKENS) -> list[str]:
+    """Pieces of ``text``, each <= ``target_tokens`` embedding tokens, cut on
+    paragraph boundaries where possible and sized evenly (n = ceil(total /
+    cap) pieces of ~total/n tokens). A text within the cap is returned as
+    one piece; without tiktoken the text is returned whole (the embedder
+    then truncates, as before)."""
+    try:
+        import tiktoken
+        enc = tiktoken.encoding_for_model("text-embedding-3-small")
+    except (ImportError, KeyError):
+        return [text]
+    toks = enc.encode(text, disallowed_special=())
+    total = len(toks)
+    if total <= target_tokens:
+        return [text]
+    n = -(-total // target_tokens)
+    size = -(-total // n)
+
+    def _tok(s: str) -> int:
+        return len(enc.encode(s, disallowed_special=()))
+
+    pieces: list[str] = []
+    cur: list[str] = []
+    cur_tok = 0
+    for para in text.split("\n\n"):
+        pt = _tok(para)
+        if pt > target_tokens:                 # one huge paragraph: hard token cut
+            if cur:
+                pieces.append("\n\n".join(cur))
+                cur, cur_tok = [], 0
+            ptoks = enc.encode(para, disallowed_special=())
+            for i in range(0, len(ptoks), size):
+                pieces.append(enc.decode(ptoks[i:i + size]))
+            continue
+        if cur and cur_tok + pt > size:
+            pieces.append("\n\n".join(cur))
+            cur, cur_tok = [], 0
+        cur.append(para)
+        cur_tok += pt + 1
+    if cur:
+        pieces.append("\n\n".join(cur))
+    # a piece can exceed `size` (never the cap) when paragraphs pack badly;
+    # re-cut any piece over the cap
+    out: list[str] = []
+    for p in pieces:
+        pt = enc.encode(p, disallowed_special=())
+        if len(pt) <= target_tokens:
+            out.append(p)
+        else:
+            out.extend(enc.decode(pt[i:i + target_tokens]) for i in range(0, len(pt), target_tokens))
+    return [p for p in out if p.strip()]
+
+
+def average_vectors(vectors: list[list[float]], weights: list[float]) -> list[float]:
+    """Weighted mean of ``vectors``, L2-normalised (cosine search expects
+    unit vectors; the mean of unit vectors is shorter than 1)."""
+    total = sum(weights) or float(len(vectors))
+    dim = len(vectors[0])
+    mean = [0.0] * dim
+    for vec, w in zip(vectors, weights or [1.0] * len(vectors), strict=True):
+        f = (w or 0.0) / total
+        for i, x in enumerate(vec):
+            mean[i] += f * x
+    norm = sum(x * x for x in mean) ** 0.5
+    return [x / norm for x in mean] if norm else mean
+
+
+async def embed_long_texts(texts: list[str], embedder, *,
+                           target_tokens: int = EMBED_INPUT_CAP_TOKENS
+                           ) -> tuple[list[list[float]], list[dict]]:
+    """One vector per text. A text over the cap is split
+    (:func:`split_for_embed`), its pieces embedded in the same batch as the
+    other texts, and their vectors averaged weighted by token count.
+    Returns (vectors, meta) with meta ``{"pieces", "tokens", "truncated"}``
+    per text. No LLM call."""
+    splits = [split_for_embed(t, target_tokens) for t in texts]
+    flat = [p for ps in splits for p in ps]
+    flat_vecs = await embedder.embed(flat)
+    vectors: list[list[float]] = []
+    meta: list[dict] = []
+    i = 0
+    for ps in splits:
+        vecs = flat_vecs[i:i + len(ps)]
+        i += len(ps)
+        counts = [count_embed_tokens(p) or len(p) for p in ps]
+        vectors.append(vecs[0] if len(ps) == 1 else average_vectors(vecs, counts))
+        meta.append({"pieces": len(ps), "tokens": sum(counts),
+                     "truncated": any(c > target_tokens for c in counts)})
+    return vectors, meta

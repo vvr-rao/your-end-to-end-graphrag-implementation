@@ -708,7 +708,8 @@ def calibrate() -> dict:
                 a["measured"] += v.get("calls", 0)
 
     runs = 0
-    for cost in sorted((ROOT / "output_ontologies").glob("v*-prune-expand/cost.json")):
+    _out = ROOT / "output_ontologies"
+    for cost in sorted([*_out.glob("v*-prune-expand/cost.json"), *_out.glob("v*-expand-only/cost.json")]):
         man = cost.parent / "manifest.json"
         if not man.exists():
             continue

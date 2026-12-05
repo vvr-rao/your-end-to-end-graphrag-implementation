@@ -650,19 +650,63 @@ def test_genuine_short_forms_still_merge_without_any_text(canon, short) -> None:
     assert alias.get(_norm(short)) == _norm(canon)
 
 
-def test_a_brand_name_merges_when_the_chunk_states_it() -> None:
-    """`Mounjaro (tirzepatide)` is the text asserting the alias; without such
-    a statement the brand and the generic stay separate entities."""
-    rows = [{"canonical_name": "Tirzepatide", "short_name": "Mounjaro"},
-            {"canonical_name": "Mounjaro", "short_name": "Mounjaro"}]
-    stated, _ = _resolve_canonical_forms(
-        [("c1", None, None, rows, None)],
-        chunk_text={"c1": "**MOUNJARO** (tirzepatide) injection, for subcutaneous use"})
-    assert stated.get(_norm("Mounjaro")) == _norm("Tirzepatide")
-    unstated, _ = _resolve_canonical_forms(
-        [("c1", None, None, rows, None)],
-        chunk_text={"c1": "Mounjaro, Trulicity and Rybelsus are alternatives to tirzepatide."})
-    assert _norm("Mounjaro") not in unstated
+# Made-up names throughout: brackets hold a brand's ingredient, a place's
+# country, a maker's product, an owner, a role -- not another name.
+@pytest.mark.parametrize("a,b", [
+    ("Zorbane", "quelithol"), ("Port Velmar", "Trondia"), ("Harkness Motors", "Model 7"),
+    ("Kestrel Fund", "Aldous Bank"), ("Mira Dahl", "chair"), ("Tirex", "quelithol"),
+])
+@pytest.mark.parametrize("text", [
+    "[Document: {a} ({b}) -- information, revised 9/2020]", "{b} ({a})", "{a}, marketed as {b}",
+    "{b}, sold under the brand name {a}", "{b} (brand name {a})", "{b}, sold as {a}",
+])
+@pytest.mark.parametrize("flip", [False, True])
+def test_brackets_and_brand_phrases_never_merge_two_names(a, b, text, flip) -> None:
+    c, s = (b, a) if flip else (a, b)
+    for canon in (c, f"{c} ({s})"):
+        rows = [{"canonical_name": canon, "short_name": s},
+                {"canonical_name": s, "short_name": s}, {"canonical_name": c, "short_name": c}]
+        refused: list[tuple[str, str]] = []
+        alias, _ = _resolve_canonical_forms(
+            [("c1", None, None, rows, None)], chunk_text={"c1": text.format(a=a, b=b)}, rejected=refused)
+        assert alias.get(_norm(s), _norm(s)) == _norm(s)
+        assert (canon, s) in refused
+        assert not _short_form_supported(canon, s, text.format(a=a, b=b))
+
+
+@pytest.mark.parametrize("canon,short,text", [
+    ("Zorbane Trial", "Zorbane", "x"), ("Velmar Food Safety Board", "VFSB", "x"),
+    ("Velmar Food Safety Board (VFSB)", "VFSB", "x"),          # the bracket is an abbreviation
+    ("Harkness Motors (Trondia)", "Harkness Motors", "x"),     # the head itself
+    ("Zorbane 6", "RX01720446", "Zorbane 6 (RX01720446) enrolled"),
+    ("Zorbane 6 (RX01720446)", "RX01720446", "x"),             # a registry code
+    ("Quelithol", "Zorbane", "Quelithol, also known as Zorbane, is"),
+    ("Aldous Kestrel Bank", "Kestrel Bank", "Aldous Kestrel Bank (Kestrel Bank) rose"),
+])
+def test_real_name_evidence_is_still_accepted(canon, short, text) -> None:
+    assert _short_form_supported(canon, short, text)
+
+
+@pytest.mark.parametrize("canon,short,text,ok", [
+    # an abbreviation in the bracket, the OTHER form outside it
+    ("VFSB (Velmar Food Safety Board)", "Velmar Food Safety Board", "x", True),
+    # few digits make a model name, not a registry code
+    ("Harkness Motors (M7)", "M7", "Harkness Motors (M7)", False),
+    ("Harkness Motors", "M7", "Harkness Motors (M7) sold", False),
+    # the bracketed word alone must not count as a shared word
+    ("Zorbane (quelithol)", "quelithol", "Zorbane quelithol (quelithol)", False),
+])
+def test_bracket_edge_cases(canon, short, text, ok) -> None:
+    assert _short_form_supported(canon, short, text) is ok
+
+
+def test_one_wrong_bracket_pair_does_not_rewrite_other_chunks() -> None:
+    results = [("c1", None, None, [{"canonical_name": "Quelithol", "short_name": "Zorbane"}], None),
+               ("c2", None, None, [{"canonical_name": "Zorbane", "short_name": "Zorbane"}], None),
+               ("c3", None, None, [{"canonical_name": "Tirex", "short_name": "Quelithol"}], None)]
+    alias, _ = _resolve_canonical_forms(results, chunk_text={
+        "c1": "Zorbane (quelithol)", "c2": "Zorbane", "c3": "Tirex (quelithol)"})
+    assert alias == {}
 
 
 _P = "http://ex#Person"

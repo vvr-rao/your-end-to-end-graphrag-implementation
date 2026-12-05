@@ -79,6 +79,12 @@ async def run_prune_and_expand(**kwargs: Any) -> Path:
     return await prune_and_expand_async(**kwargs)
 
 
+async def run_expand_only(**kwargs: Any) -> Path:
+    from backend.app.services.pipeline_llm import expand_only_full_async
+
+    return await expand_only_full_async(**kwargs)
+
+
 async def run_build(**kwargs: Any) -> Path:
     from backend.app.services.pipeline_llm import build_async
 

@@ -233,13 +233,17 @@ output and have them verify `merged.owl` in Protégé**. Next **ask** for the co
 path, **ask whether to build the ontology from the FULL corpus or from a
 representative subset** (`--select-subset` — clusters the corpus and keeps one
 document per cluster, one per document type, and every outlier; several-fold
-cheaper, and ingestion still uses every document), **mention the `--tables` flag
+cheaper, and ingestion still uses every document), **ask prune-expand or
+expand-only** (expand-only keeps every source-ontology class; recommend it for a
+very small corpus, when the user trusts the source ontology and wants it kept, or
+when they chose the subset — see run-prune-expand Step 1f), **mention the `--tables` flag
 and ask their preference** (and `--table-mining` only for a FINANCIAL corpus --
 it mints ontology classes from table labels, which Phase 2 cannot correct
 later), **ask whether they have data files for `--structured-data`** (optional;
 see "Structured data" above — record the folder if yes), then launch
-prune-expand **detached**, monitoring to completion. First multi-hour paid step;
-capture the resulting `v*-prune-expand/` folder. Note the edit-and-resubmit gotcha
+prune-expand (or expand-only) **detached**, monitoring to completion. First
+multi-hour paid step; capture the resulting `v*-prune-expand/` (or
+`v*-expand-only/`) folder. Note the edit-and-resubmit gotcha
 (hand-edited `merged.owl` needs `--use-owl` or a re-merge, or edits are ignored).
 
 ### 4. Load ontology + ingest the corpus  →  invoke skill **ingest-corpus**

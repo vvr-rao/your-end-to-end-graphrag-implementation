@@ -209,11 +209,31 @@ def finalize_item(meta: dict, section: str, item: dict,
     item["params"] = merge_params(built, item.get("params"))
     if item.get("sql") != built.sql:
         item.pop("verification", None)
+        _carry_verdict(item, built.sql, list(built.added_conditions))
     item["sql"] = built.sql
     item["tables"] = sorted(built.tables)
     item["empty_excluded"] = list(built.empty_excluded)
     item["added_conditions"] = list(built.added_conditions)
     return None
+
+
+def _without(sql: str, conditions: list[str]) -> str:
+    for c in sorted(conditions, key=len, reverse=True):
+        sql = sql.replace(c, "")
+    return " ".join(sql.split())
+
+
+def _carry_verdict(item: dict, new_sql: str, new_added: list[str]) -> None:
+    """A semantic verdict judged the label against the query's OWN definition.
+    When the SQL changed only in the conditions the compiler adds by itself
+    (total rows vs parts, empty listing keys), that definition is unchanged:
+    the verdict is re-pinned to the new SQL instead of going stale."""
+    v = item.get("verify_verdict")
+    old_sql = item.get("sql")
+    if not (isinstance(v, dict) and v.get("sql_sha") and old_sql and v["sql_sha"] == sql_sha(old_sql)):
+        return
+    if _without(old_sql, list(item.get("added_conditions") or [])) == _without(new_sql, new_added):
+        v["sql_sha"] = sql_sha(new_sql)
 
 
 def record_test(item: dict, status: str, **detail: Any) -> dict:

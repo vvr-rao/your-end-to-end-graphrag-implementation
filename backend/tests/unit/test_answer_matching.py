@@ -76,3 +76,20 @@ def test_scaled_and_truncated_numbers_match(answer, text):
 ])
 def test_scaled_numbers_do_not_match_other_values(answer, text):
     assert not _contains(answer, _norm(text))
+
+
+def test_answer_aliases_count_as_the_answer_string():
+    import pytest
+
+    from backend.app.evals.retrieval_metrics import answer_metrics
+    from backend.app.evals.testset import from_dict
+    kw = {"aliases": {"12 pounds": ["11.2"]}}
+    want = ["1,879", "12 pounds"]
+    assert answer_metrics([], want, reply="1,879 enrolled; lost 11.2 kg", **kw)["answer_in_reply"] == 1
+    assert answer_metrics([], want, reply="1,879 enrolled; lost 12 pounds", **kw)["answer_in_reply"] == 1
+    assert answer_metrics([], want, reply="1,879 enrolled; lost weight", **kw)["answer_in_reply"] == 0.5
+    q = {"question": "q", "answer_strings": ["a"], "answer_aliases": {"a": ["b"]}}
+    ts = from_dict({"name": "n", "questions": [q]})
+    assert from_dict(ts.to_dict()).questions[0].answer_aliases == {"a": ["b"]}
+    with pytest.raises(ValueError, match="not in answer_strings"):
+        from_dict({"name": "n", "questions": [{**q, "answer_aliases": {"z": ["b"]}}]})

@@ -258,6 +258,24 @@ def check_params(params: dict[str, Any], declared: list[dict] | None,
     return out, problems, subs
 
 
+def drop_absent_members(params: dict[str, Any], problems: list[dict]) -> tuple[dict, list[dict]]:
+    """Take values shown absent from their column out of list parameters.
+    Returns (params, the dropped problems marked ``dropped_from``); nothing is
+    dropped when a list would end up empty."""
+    out, dropped = dict(params), []
+    for name in {p.get("param") for p in problems if "value" in p and "allowed_values" in p}:
+        val = out.get(name)
+        if not isinstance(val, list):
+            continue
+        gone = [p for p in problems if p.get("param") == name and "allowed_values" in p]
+        lost = {str(p["value"]) for p in gone}
+        left = [v for v in val if str(v) not in lost]
+        if left:
+            out[name] = left
+            dropped += [{**p, "dropped_from": name} for p in gone]
+    return out, dropped
+
+
 def spec_declared(built_params: list[dict], domains: dict[str, dict]) -> list[dict]:
     """Declared params for a model-written spec: compiler params + the
     table's stored column domains."""

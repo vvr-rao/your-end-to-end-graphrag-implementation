@@ -47,7 +47,7 @@ from backend.app.db.models.graph import GraphRelationship
 from backend.app.db.models.ontology import OntologyClass, OntologyObjectProperty
 from backend.app.db.session import session_scope
 from backend.app.helpers.ontology_pruning import split_disjunction_label
-from backend.app.services import concept_review
+from backend.app.services import bracket_links, concept_review
 from backend.app.services.db_artifact_gen import _extract_json
 from backend.app.services.embeddings import Embedder
 from backend.app.services.llm_router import LLMRouter
@@ -689,9 +689,13 @@ def _word_order_merges(names_by_class: dict[str, set[str]]) -> dict[str, str]:
 # entity's canonical_name. Such a name is a CATEGORY, so a short form paired
 # with it is a member of the category, not another spelling of it.
 _CAMEL_LABEL_RE = re.compile(r"^[A-Z][a-z0-9]+(?:[A-Z][a-z0-9]*)+$")
-# Phrases that state an alias outright in running text.
-_ALIAS_PHRASES = (r"also known as|known as|aka|marketed as|sold as|"
-                  r"sold under the brand name|brand name|trade name")
+# Phrases that state two names denote ONE thing. "marketed as" / "brand name"
+# are deliberately absent: a product is sold under a brand, and one ingredient
+# or maker can have several, so the brand is a thing of its own.
+_ALIAS_PHRASES = r"also known as|known as|aka"
+# `SUSTAIN 6 (NCT01720446)`: a registry code in brackets names the same thing.
+_CODE_RE = re.compile(r"^(?=.*[a-z])(?=(?:.*\d){5})[a-z0-9-]+$", re.IGNORECASE)
+_GLOSS_RE = re.compile(r"^(.*\S)\s*\(([^()]+)\)\s*$")
 
 
 def _alias_text_norm(text: str) -> str:
@@ -805,6 +809,37 @@ def _names_match_by_shape(a_raw: str, b_raw: str) -> bool:
             or _is_abbreviation(_rest(b_raw), [t for t in aw if t not in shared]))
 
 
+def _split_gloss(raw: str) -> tuple[str, str]:
+    """`Paris (France)` -> ("Paris", "France"); no closing bracket -> (raw, "")."""
+    m = _GLOSS_RE.match((raw or "").strip())
+    return (m.group(1), m.group(2)) if m else ((raw or "").strip(), "")
+
+
+def _share_a_distinctive_word(a_raw: str, b_raw: str) -> bool:
+    def words(raw: str) -> set[str]:
+        return {w for w in (_stem(t) for t in re.findall(r"\w+", raw.lower()))
+                if len(w) > 1 and w not in _GENERIC_NAME_WORDS}
+
+    return bool(words(a_raw) & words(b_raw))
+
+
+def _same_name_by_shape(a_raw: str, b_raw: str) -> bool:
+    """`_names_match_by_shape`, reading a closing bracket as a gloss and not as
+    words of the name. `Paris (France)` is not proven to be `France`, nor
+    `BRAND (ingredient)` to be the ingredient, just because the bracketed word
+    ends the name; a registry code in the bracket is. (An abbreviation in the
+    bracket, `Food and Drug Administration (FDA)`, matches the head itself.)"""
+    (a, a_gloss), (b, b_gloss) = _split_gloss(a_raw), _split_gloss(b_raw)
+    if not a_gloss and not b_gloss:
+        return _names_match_by_shape(a, b)
+    if _names_match_by_shape(a, b):
+        return True
+    return any(
+        gloss and _names_match_by_shape(gloss, other)
+        and bool(_CODE_RE.match(gloss.strip()))
+        for gloss, other in ((a_gloss, b), (b_gloss, a)))
+
+
 def _short_form_supported(canon_raw: str, short_raw: str, text: str | None) -> bool:
     """Is the extractor's `short_name` really another name for `canon_raw`?
 
@@ -816,12 +851,15 @@ def _short_form_supported(canon_raw: str, short_raw: str, text: str | None) -> b
     `GLP-1 receptor agonists`, and `Hypotension`, `Nausea`, `Rash` merged
     into class-style names like `CardiovascularAdverseEvent`.
 
-    A pair is accepted when its shape proves it (`_names_match_by_shape`:
+    A pair is accepted when its shape proves it (`_same_name_by_shape`:
     `Maersk` of `A.P. Moller-Maersk A/S`, a surname, a plural, `FDA`,
-    `ACE inhibitor`). Otherwise the chunk must state the alias: `A (B)` /
-    `B (A)` with nothing else in the parentheses but a few words (so the
-    example list in `GLP-1 receptor agonists (semaglutide, liraglutide)`
-    does not count), or `A, also known as B`. A class-style CamelCase
+    `ACE inhibitor`). Otherwise the chunk must state the alias: `A, also known
+    as B`, or `A (B)` / `B (A)` where the two share a distinctive word
+    (`KB Kookmin Bank (Kookmin Bank)`) or B is a registry code. Brackets alone
+    prove nothing: they hold a place's country, a maker's product, a brand's
+    ingredient. Measured 2026-12-02: `OZEMPIC (semaglutide)` in a document
+    header folded the brand into the ingredient, so 43 of the ingredient's 53
+    edges carried the brand's facts. A class-style CamelCase
     canonical never takes a short form on text alone. A rejected pair only
     means the two names stay separate entities -- the behaviour before
     pairings were used.
@@ -829,16 +867,19 @@ def _short_form_supported(canon_raw: str, short_raw: str, text: str | None) -> b
     canon, short = _normalize_name(canon_raw), _normalize_name(short_raw)
     if not canon or not short or canon == short:
         return True
-    if _names_match_by_shape(canon_raw, short_raw):
+    if _same_name_by_shape(canon_raw, short_raw):
         return True
     if _CAMEL_LABEL_RE.match(canon_raw.strip()):
         return False
     hay = _alias_text_norm(text or "")
     if not hay:
         return False
+    # The bracketed word of `A (B)` is a gloss, so compare the heads.
+    bracket_ok = (_share_a_distinctive_word(_split_gloss(canon_raw)[0], _split_gloss(short_raw)[0])
+                  or bool(_CODE_RE.match(canon_raw.strip()) or _CODE_RE.match(short_raw.strip())))
     for a, b in ((canon, short), (short, canon)):
         ea, eb = re.escape(a), re.escape(b)
-        if re.search(rf"\b{ea}\s*\(\s*{eb}(?:\s+\w+){{0,3}}\s*\)", hay):
+        if bracket_ok and re.search(rf"\b{ea}\s*\(\s*{eb}(?:\s+\w+){{0,3}}\s*\)", hay):
             return True
         if re.search(rf"\b{ea}\W+(?:{_ALIAS_PHRASES})\W+{eb}\b", hay):
             return True
@@ -1228,6 +1269,24 @@ _MAX_RELATION_WORDS = 8
 _MAX_RESCUE_PREDICATES = 60
 # Supporting chunk ids kept per edge (the COUNT is always exact).
 _MAX_SUPPORTING_CHUNKS = 20
+
+
+async def _load_secondary_map() -> dict[str, str]:
+    """{secondary class IRI: primary class IRI} from ontology_classes.
+    Empty (with a note) on a database without migration 0015."""
+    try:
+        async with session_scope() as session:
+            r = await session.execute(sql_text("""
+                SELECT s.iri, p.iri
+                  FROM graphrag.ontology_classes s
+                  JOIN graphrag.ontology_classes p ON p.id = s.primary_class_id
+                 WHERE s.primary_class_id IS NOT NULL
+            """))
+            return {a: b for a, b in r.all()}
+    except Exception as exc:  # noqa: BLE001 -- older schema: behave as before
+        print(f"[extract-entities] equivalence groups unavailable ({type(exc).__name__}); "
+              f"run db-migrate for migration 0015_class_primary")
+        return {}
 
 _DESCENDANT_SQL = sql_text("""
 WITH RECURSIVE down(origin, id) AS (
@@ -1948,6 +2007,60 @@ async def report_candidate_distances(
         )
     else:
         print("\n[candidate-distances] no existing assignments to calibrate against")
+
+
+async def _bracket_link_payloads(
+    pairs: list[tuple[Any, Any, Any, Any, bracket_links.BracketPair]],
+    rel_payloads: list[dict[str, Any]],
+    *,
+    gv: int,
+) -> list[dict[str, Any]]:
+    """Edge rows for `A (B)` pairs that no other relationship joins, in this
+    run or in the DB. A bracket link stored by an earlier batch is removed when
+    this run found a real relationship for its pair, so precedence does not
+    depend on the order chunks were extracted in."""
+    here = {frozenset((str(p["source_node_id"]), str(p["target_node_id"])))
+            for p in rel_payloads}
+    ids = list({i for _, _, s, o, _ in pairs for i in (s, o) if i is not None}
+               | {p[k] for p in rel_payloads for k in ("source_node_id", "target_node_id")})
+    if not ids:
+        return []
+    stored: dict[frozenset[str], tuple[Any, Any]] = {}
+    linked = set(here)
+    stale: list[Any] = []
+    async with session_scope() as session:
+        rows = (await session.execute(
+            select(GraphRelationship.id, GraphRelationship.source_node_id,
+                   GraphRelationship.target_node_id,
+                   GraphRelationship.extra_metadata["found_by"].astext)
+            .where(GraphRelationship.source_node_type == "entity",
+                   GraphRelationship.target_node_type == "entity",
+                   GraphRelationship.source_node_id.in_(ids),
+                   GraphRelationship.target_node_id.in_(ids)))).all()
+        for rid, s, t, found_by in rows:
+            key = frozenset((str(s), str(t)))
+            if found_by != bracket_links.FOUND_BY:
+                linked.add(key)
+            elif key in here:
+                stale.append(rid)
+            else:
+                stored[key] = (s, t)
+        if stale:
+            await session.execute(
+                sql_text("DELETE FROM graphrag.graph_relationships WHERE id = ANY(CAST(:ids AS uuid[]))"),
+                {"ids": [str(i) for i in stale]})
+    # Support for a stored link goes to the direction it was stored in.
+    oriented = []
+    for c, d, s, o, p in pairs:
+        s2, o2 = stored.get(frozenset((str(s), str(o))), (s, o))
+        oriented.append((c, d, s2, o2, p))
+    made = _build_relationship_payloads(
+        bracket_links.claims(oriented, GRAPHRAG_RELATED_TO, linked),
+        gv=gv, rel_drops=collections.Counter())
+    if made or stale:
+        print(f"[extract-entities] bracket links (`A (B)` pairs nothing else joins): "
+              f"{len(made)} found, {len(stale)} replaced by a real relationship")
+    return made
 
 
 def _build_relationship_payloads(
@@ -2677,6 +2790,21 @@ async def extract_entities(
             f"{len(wanted)} configured label(s)"
         )
 
+    # Equivalence groups (migration 0015, set from the merge's source-class
+    # relation pass): secondaries never reach a menu -- their primary stands
+    # in. Without this a pinned label like `Person` put foaf:Person AND
+    # OCRe's Person on every menu and entities landed on either at random.
+    secondary_to_primary = await _load_secondary_map()
+    if secondary_to_primary:
+        menu_excluded |= set(secondary_to_primary)
+        _pinned_before = len(pinned_iris)
+        pinned_iris = {secondary_to_primary.get(i, i) for i in pinned_iris}
+        print(
+            f"[extract-entities] equivalence groups: {len(secondary_to_primary)} "
+            f"secondary class(es) replaced by their primary on every menu "
+            f"(pinned {_pinned_before} -> {len(pinned_iris)})"
+        )
+
     sem = asyncio.Semaphore(concurrency)
     # (chunk_id, chunk_iri, doc_id, list[entity_dict], list[relationship_dict])
     results: list[
@@ -2806,11 +2934,14 @@ async def extract_entities(
                 stmt.order_by(OntologyClass.embedding.l2_distance(chunk_embedding))
                 .limit(over_fetch)
             )
-            _pool = [
-                {"iri": iri, "label": label or "", "description": descr or ""}
-                for iri, label, descr in r.all()
-                if iri not in menu_excluded
-            ]
+            _pool = []
+            _primaries_hit: list[str] = []
+            for iri, label, descr in r.all():
+                if iri in menu_excluded:
+                    if iri in secondary_to_primary:
+                        _primaries_hit.append(secondary_to_primary[iri])
+                    continue
+                _pool.append({"iri": iri, "label": label or "", "description": descr or ""})
             out = _pool[:candidate_classes_per_chunk]
             # Ambiguous keys resolve to nothing rather than an arbitrary
             # winner -- same rule as the menu index, same reason.
@@ -2856,10 +2987,13 @@ async def extract_entities(
                     _ANCESTOR_SQL, {"iris": [c["iri"] for c in out]}
                 )
                 extra_iris |= {
-                    a for _origin, a in anc.all()
-                    if a not in have and a not in menu_excluded
+                    secondary_to_primary.get(a, a) for _origin, a in anc.all()
+                    if secondary_to_primary.get(a, a) not in have
+                    and (a in secondary_to_primary or a not in menu_excluded)
                 }
             extra_iris |= {i for i in pinned_iris if i not in have}
+            # A chunk nearest to a secondary gets that group's primary instead.
+            extra_iris |= {i for i in _primaries_hit if i not in have}
             if not extra_iris:
                 _idx, _meta = _recovery(out)
                 return out, _idx, _meta
@@ -3767,11 +3901,12 @@ async def extract_entities(
     rel_payloads: list[dict[str, Any]] = []
     if extract_relationships:
         resolved_claims: list[tuple[Any, Any, Any, Any, dict[str, Any]]] = []
+        bracket_pairs: list[tuple[Any, Any, Any, Any, bracket_links.BracketPair]] = []
         for tup in results:
             if tup is None:
                 continue
             chunk_id, chunk_iri, doc_id, kept, rels = tup
-            if not rels or not kept:
+            if not kept:
                 continue
             _cls_of = {e["canonical_name"]: e["class_iri"] for e in kept}
 
@@ -3791,7 +3926,18 @@ async def extract_entities(
                     return None
                 return seen_in_this_run.get((nrm, cid))
 
-            for rel in rels:
+            # `A (B)` written in this chunk: candidates for a bracket link.
+            _index = bracket_links.name_index(
+                ((eid, {name, _split_gloss(name)[0],
+                        *_aliases_by_norm.get(_normalize_name(name), ())})
+                 for name in _cls_of if (eid := _resolve(name)) is not None),
+                _normalize_name)
+            for pair in bracket_links.find_pairs(
+                    _chunk_text.get(chunk_id) or "", _index, _normalize_name):
+                bracket_pairs.append(
+                    (chunk_id, doc_id, pair.subject, pair.object, pair))
+
+            for rel in rels or []:
                 sid = _resolve(rel["subject"])
                 oid = _resolve(rel["object"])
                 if sid is None or oid is None or sid == oid:
@@ -3801,6 +3947,8 @@ async def extract_entities(
 
         rel_payloads = _build_relationship_payloads(
             resolved_claims, gv=gv, rel_drops=rel_drops)
+        rel_payloads += await _bracket_link_payloads(
+            bracket_pairs, rel_payloads, gv=gv)
 
         # Drop anything the DB already has (idempotent re-runs).
         if rel_payloads:
@@ -4077,7 +4225,8 @@ async def extract_entities(
                else "")
         )
         _generic = [p for p in rel_payloads
-                    if p["predicate_iri"] == GRAPHRAG_RELATED_TO]
+                    if p["predicate_iri"] == GRAPHRAG_RELATED_TO
+                    and p["extra_metadata"].get("found_by") != bracket_links.FOUND_BY]
         if _generic:
             _phrases = collections.Counter(
                 (p["extra_metadata"].get("relation") or "").lower()

@@ -686,12 +686,17 @@ tasks:
   table_profile:
     provider: openai
     model: gpt-6.2-sol
-    timeout: 3280
+    timeout: 600
     temperature: 0.0
     max_tokens: 65536
     continuation: {batch: 40, max_calls: 40, max_output_tokens: 1500000, no_progress_calls: 2}   # wide tables: columns per call + per-table budgets
     response_format: json_object
     max_tokens_by_model: {gpt-6.2-sol: 65536, claude-sonnet-4-6: 65536, claude-opus-4-8: 65536}
+    # Streamed (2026-12-01): a long NON-streamed table_refine reply on
+    # gpt-6.2-sol never arrived (connection open, no bytes, 25+ min) while the
+    # same request streamed finished in 6 min. Streamed, `timeout` is the
+    # gap BETWEEN chunks (600 s covers a long reasoning pause).
+    stream: true
 
   # Second, data-driven pass on a LOADED table (refine): measured structure ->
   # measures, usage notes, typical questions; also repairs queries that fail
@@ -699,11 +704,16 @@ tasks:
   table_refine:
     provider: openai
     model: gpt-6.2-sol
-    timeout: 1640
+    timeout: 600
     temperature: 0.0
     max_tokens: 32768
     continuation: {batch: 15, max_calls: 40, max_output_tokens: 1500000, no_progress_calls: 2}   # candidate ids per call + per-table budgets
     response_format: json_object
+    # Streamed (2026-12-01): a long NON-streamed table_refine reply on
+    # gpt-6.2-sol never arrived (connection open, no bytes, 25+ min) while the
+    # same request streamed finished in 6 min. Streamed, `timeout` is the
+    # gap BETWEEN chunks (600 s covers a long reasoning pause).
+    stream: true
 
   # Independent check after table_refine (on by default): column metadata vs
   # the measured data, then every stored query's SQL vs its label/description.
@@ -712,10 +722,15 @@ tasks:
     provider: openai
     model: gpt-6.1-terra
     reasoning_effort: none
-    timeout: 820
+    timeout: 600
     temperature: 0.0
     max_tokens: 16384
     response_format: json_object
+    # Streamed (2026-12-01): a long NON-streamed table_refine reply on
+    # gpt-6.2-sol never arrived (connection open, no bytes, 25+ min) while the
+    # same request streamed finished in 6 min. Streamed, `timeout` is the
+    # gap BETWEEN chunks (600 s covers a long reasoning pause).
+    stream: true
 
   # One call over all tables: shared keys -> LOOKUP join queries.
   table_lookups:
@@ -783,6 +798,24 @@ tasks:
     temperature: 0.0
     max_tokens: 16384
     response_format: json_object
+
+  # Source-ontology duplicates (prune-expand / expand-only / build): pairs of
+  # EXISTING classes from different ontologies with the same name or close
+  # embeddings -> equivalent (owl:equivalentClass + primary) / subclass
+  # (rdfs:subClassOf) / overlap / different. Decisions are disk-cached per pair.
+  # Same model as class_synonym_judge; on by default (--no-source-class-relations
+  # skips the pass). ~10-300 pairs per merge -> cents.
+  source_class_relation_judge:
+    provider: openai
+    model: gpt-6-luna
+    timeout: 820
+    temperature: 0.0
+    response_format: json_object
+    enabled: true
+    threshold: 0.83
+    max_pairs: 300
+    pairs_per_call: 40
+    max_tokens: 16384
 
   # Reviews each chunk's concepts against the passage: keep, move to a better
   # listed class, or drop. A different model from concept_extract where possible.
