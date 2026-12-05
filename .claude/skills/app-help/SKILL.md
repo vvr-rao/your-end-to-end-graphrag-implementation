@@ -54,6 +54,22 @@ domain_concepts) is ALWAYS merged in as well.
    classify → propose → dedup → prune/extend). Caches summaries + tables on disk.
    Optionally (`--select-subset`) builds the ontology from a REPRESENTATIVE
    SUBSET rather than the whole corpus — see below.
+   **`expand-only`** is the same step with the same flags but WITHOUT the prune:
+   every source class is kept (unused ones too), new classes are still added and
+   deduped. Bigger ontology → more class embeddings at `db-init`. `build
+   --expand-only` chains merge + expand-only. Recommended for (1) a very small
+   corpus, (2) a source ontology the user trusts and wants retained, (3) an
+   ontology built from a `--select-subset` sample (the full corpus is ingested
+   later, so pruning on the sample loses classes the rest needs).
+   **Source-class equivalence (default ON in prune-expand / expand-only / build):**
+   classes from DIFFERENT source ontologies with the same name or close embeddings
+   are judged (`source_class_relation_judge`): equivalent → `owl:equivalentClass`,
+   both kept, one PRIMARY (veerla-ramrao.ai > core ontology in
+   `ontology.core_ontology_priority` order > domain); narrower → `rdfs:subClassOf`;
+   overlapping/different → left alone. Extraction types entities only under
+   primaries; retrieval's class walks cross equivalence. Writes
+   `source_class_relations.json`; `--source-class-relations-report` previews and
+   stops; `--no-source-class-relations` skips. Needs migration `0015_class_primary`.
 5. **db-init --input** — load the resulting ontology into the DB.
 6. **register-documents** — chunk + embed the corpus.
 7. **extract-entities** — mint entities + relationships per chunk (no new classes).
@@ -467,7 +483,7 @@ Once a folder is used, the later steps take matching flags (all listed below):
 ## CLI (single entrypoint)
 `uv run python -m backend.app.cli <subcommand>`. Discover everything with
 `uv run python -m backend.app.cli --help`. Groups: ontology (`merge`, `prune`,
-`expand`, `prune-expand`, `build`), DB (`db-migrate`, `db-status`, `db-size`, `graph-stats`,
+`expand`, `prune-expand`, `expand-only`, `build`), DB (`db-migrate`, `db-status`, `db-size`, `graph-stats`,
 `enrich-geo`, `embed-relationships`, `relink-artifact-entities`, `classify-concepts`,
 `db-init`, `clear-corpus`), evaluation (`eval-corpus`, `eval-typing` and `eval-ontology` (LLM-as-judge yes/no on entity typing and class definitions), `eval-questions`, `eval-dataset`; Recall@K/Precision@K/MRR on `eval_questions/testsets/`; optional LangSmith upload (needs `LANGSMITH_API_KEY` + `langsmith.user`, only to save runs there) and optional Hugging Face test-set storage (`HF_TOKEN`, only to download/store datasets); test set template `eval_questions/testset.example.json`; see README "Evaluations" and `backend/app/evals/README.md`), corpus (`register-documents`, `list-documents`,
 `update-document`, `delete-document`), enrichment (`extract-entities`,

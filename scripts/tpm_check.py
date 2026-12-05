@@ -99,10 +99,11 @@ STAGE_TASKS: dict[str, tuple[str, ...]] = {
         "artifact_merge", "artifact_merge_evaluate", "artifact_merge_revise",
         "summary_merge", "summary_merge_evaluate", "summary_merge_revise",
     ),
+    # evaluate-queries and eval-questions: questions traced at once.
     "evaluation": (
         "judge_comprehensiveness", "judge_no_hallucination",
         "judge_gap_detection", "judge_consistency",
-        "question_parse", "query_decompose", "entity_probes",
+        "question_parse", "question_relations", "query_decompose", "entity_probes",
         "answer_simple_qa", "answer_deep_research", "table_query_select",
     ),
 }
@@ -131,10 +132,28 @@ TYPICAL_CALL_TOKENS: dict[str, tuple[int, int]] = {
     "table_verify": (12_000, 4_000),
     "table_query_select": (100_000, 1_000),   # carries the candidate catalogs
     "answer_simple_qa": (30_000, 1_500),
+    "question_parse": (3_000, 300),
+    "question_relations": (3_000, 400),
+    "query_decompose": (2_000, 200),
+    "entity_probes": (2_000, 200),
     "answer_deep_research": (40_000, 6_000),
     "evaluated_summary_chunk": (12_000, 8_000),
     "summary_revise": (12_000, 8_000),
 }
+# One QUESTION (eval-questions, evaluate-queries, a live query) is a chain of
+# calls, not one call: measured 2026-12-05 on gpt-6 (OpenAI preset), simple_qa
+# without tables: parse + relations + decompose (+ entity probes) + the answer,
+# ~26k input tokens, ~12 s per question when nothing else runs -> one worker
+# finishes ~5 questions a minute. A data-table question adds the selector twice
+# (proposal + preview round). The `evaluation` stage is also bounded by that
+# per-question load, so a lower-tier key is not told to run 30 at once.
+QUESTION_CALLS: dict[str, int] = {
+    "question_parse": 1, "question_relations": 1, "query_decompose": 1,
+    "entity_probes": 1, "answer_simple_qa": 1,
+}
+QUESTION_STRUCTURED_CALLS: dict[str, int] = {"table_query_select": 2}
+QUESTIONS_PER_WORKER_MINUTE = 5
+
 # Tasks whose replies are LARGE (thousands of tokens of JSON per call).
 # Many such calls at once throttle even with TPM to spare -- measured on
 # gpt-4.1 at 32k output: the safe range was 12-16, where TPM alone would
@@ -296,8 +315,54 @@ def stage_suggestions(limits_by_model: dict[tuple[str, str], dict],
                 continue
             if best is None or n < best["value"]:
                 best = {"value": n, "task": t, "provider": key[0], "model": key[1]}
+        if stage == "evaluation":
+            q = question_bound(limits_by_model, specs, structured)
+            if q and (best is None or q["value"] < best["value"]):
+                best = q
         out[stage] = {**(best or {"value": None}), "unknown": unknown}
     return out
+
+
+def question_bound(limits_by_model: dict[tuple[str, str], dict], specs: dict,
+                   structured: bool = True) -> dict | None:
+    """Questions at once that each model's limits carry, when one worker runs
+    QUESTIONS_PER_WORKER_MINUTE whole questions a minute (every call of the
+    chain, per model). None when no model of the chain has a known limit."""
+    calls = dict(QUESTION_CALLS)
+    if structured:
+        calls.update(QUESTION_STRUCTURED_CALLS)
+    per_model: dict[tuple[str, str], list[int]] = {}
+    for task, n in calls.items():
+        spec = specs.get(task)
+        if not spec:
+            continue
+        tin, tout, _ = call_shape(task, spec)
+        acc = per_model.setdefault((spec.get("provider"), spec.get("model")), [0, 0, 0])
+        acc[0] += n * tin
+        acc[1] += n * tout
+        acc[2] += n
+    best: dict | None = None
+    for key, (tin, tout, reqs) in per_model.items():
+        lim = limits_by_model.get(key) or {}
+        if lim.get("error"):
+            continue
+        rate = QUESTIONS_PER_WORKER_MINUTE
+        bounds = []
+        if lim.get("itpm"):
+            bounds.append(lim["itpm"] * TARGET_UTILISATION / max(1, tin * rate))
+        if lim.get("otpm"):
+            bounds.append(lim["otpm"] * TARGET_UTILISATION / max(1, tout * rate))
+        if lim.get("tpm") and not (lim.get("itpm") or lim.get("otpm")):
+            bounds.append(lim["tpm"] * TARGET_UTILISATION / max(1, (tin + tout) * rate))
+        if not bounds:
+            continue
+        if lim.get("rpm"):
+            bounds.append(lim["rpm"] * TARGET_UTILISATION / max(1, reqs * rate))
+        n = max(1, min(int(min(bounds)), MAX_SUGGESTION))
+        if best is None or n < best["value"]:
+            best = {"value": n, "task": "one whole question (parse ... answer)",
+                    "provider": key[0], "model": key[1]}
+    return best
 
 
 def apply_concurrency(path: Path, values: dict[str, int]) -> list[str]:
@@ -832,6 +897,9 @@ async def main() -> int:
     print("  ~10k+ tokens, and many large calls at once throttle, so those stages are")
     print(f"  capped at {LARGE_CALL_CAP}: raise them INCREMENTALLY and watch for 429s.")
     print("  class_proposal is ~65% of prune-expand cost; dedup ~22%.")
+    print("  `evaluation` = questions traced at once (eval-questions, evaluate-queries),")
+    print(f"  sized per WHOLE question (~{QUESTIONS_PER_WORKER_MINUTE} questions/min per worker, every call")
+    print("  of the parse -> answer chain), then capped to the database pool.")
     print("  `evaluation` " + ("includes" if structured else "leaves out")
           + " the table selector (table_query_select, ~100k-token prompts):"
           + (" structured data is in use." if structured else

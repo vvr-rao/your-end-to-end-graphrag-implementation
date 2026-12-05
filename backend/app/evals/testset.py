@@ -23,7 +23,9 @@ metrics.
 holding the answer contains. When a question has them, the evaluation checks
 whether the retrieved evidence contains them -- passage-level, where the
 document metrics only see whole documents. `answer_match` says whether every
-string is needed ("all", the default) or any one ("any").
+string is needed ("all", the default) or any one ("any"). `answer_aliases`
+(optional) maps an answer string to other spellings that count as it:
+{"12 pounds": ["11.2"]}.
 """
 from __future__ import annotations
 
@@ -47,6 +49,7 @@ class TestQuestion:
     tags: list[str] = field(default_factory=list)
     answer_strings: list[str] = field(default_factory=list)
     answer_match: str = "all"
+    answer_aliases: dict[str, list[str]] = field(default_factory=dict)
 
 
 @dataclass
@@ -90,6 +93,16 @@ def _strings(value: Any, where: str) -> list[str]:
     return [v.strip() for v in value]
 
 
+def _aliases(q: dict[str, Any], where: str) -> dict[str, list[str]]:
+    raw = q.get("answer_aliases") or {}
+    if not isinstance(raw, dict):
+        raise ValueError(f"{where}: must map an answer string to a list of spellings")
+    unknown = set(raw) - set(q.get("answer_strings") or [])
+    if unknown:
+        raise ValueError(f"{where}: not in answer_strings: {sorted(unknown)}")
+    return {k: _strings(v, where) for k, v in raw.items()}
+
+
 def from_dict(data: dict[str, Any]) -> TestSet:
     """Validate and build a test set. Raises ValueError naming the problem."""
     if not isinstance(data, dict):
@@ -131,7 +144,8 @@ def from_dict(data: dict[str, Any]) -> TestSet:
                 q.get("supporting_documents"), f"question {i} supporting_documents"),
             tags=[str(t) for t in tags],
             answer_strings=_strings(q.get("answer_strings"), f"question {i} answer_strings"),
-            answer_match=match))
+            answer_match=match,
+            answer_aliases=_aliases(q, f"question {i} answer_aliases")))
     return TestSet(name=name, questions=questions, corpus=str(data.get("corpus") or ""),
                    description=str(data.get("description") or ""),
                    use_structured_data=bool(data.get("use_structured_data")))

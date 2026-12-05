@@ -207,7 +207,8 @@ async def fetch_relationships_among_entities(
                gr.extra_metadata ->> 'evidence' AS evidence,
                coalesce((gr.extra_metadata ->> 'support_count')::int, 1) AS support,
                gr.predicate_iri,
-               coalesce(gr.extra_metadata ->> 'evidence_kind', '') AS evidence_kind
+               coalesce(gr.extra_metadata ->> 'evidence_kind', '') AS evidence_kind,
+               coalesce(gr.extra_metadata ->> 'found_by', '') AS found_by
           FROM graphrag.graph_relationships gr
           JOIN graphrag.entities s ON s.id = gr.source_node_id
           JOIN graphrag.entities o ON o.id = gr.target_node_id
@@ -235,7 +236,7 @@ async def fetch_relationships_among_entities(
         {"ids": [str(e) for e in entity_ids], "limit": limit},
     )
     out: list[dict[str, Any]] = []
-    for subj, pred, obj, ev, support, pred_iri, ev_kind in result.all():
+    for subj, pred, obj, ev, support, pred_iri, ev_kind, found_by in result.all():
         if not subj or not obj:
             continue
         out.append({
@@ -249,6 +250,7 @@ async def fetch_relationships_among_entities(
             # The caller labels it so an answer can use it without presenting
             # it as a corpus claim.
             "world_knowledge": ev_kind == "world_knowledge",
+            "found_by": found_by,
         })
     return out
 
@@ -863,12 +865,12 @@ async def resolve_class_closure(
         WITH RECURSIVE down(id, depth) AS (
             SELECT id, 0 FROM graphrag.ontology_classes WHERE id = ANY(CAST(:ids AS uuid[]))
           UNION
-            SELECT gr.source_node_id, down.depth + 1
+            SELECT gr.source_node_id, down.depth + CASE WHEN gr.predicate_label = 'owl:equivalentClass' THEN 0 ELSE 1 END
               FROM down JOIN graphrag.graph_relationships gr
                 ON gr.target_node_id = down.id
                AND gr.source_node_type = 'ontology_class'
                AND gr.target_node_type = 'ontology_class'
-               AND gr.predicate_label = 'rdfs:subClassOf'
+               AND (gr.predicate_label = 'rdfs:subClassOf' OR gr.predicate_label = 'owl:equivalentClass')
              WHERE down.depth < :depth
         )
         SELECT e.class_id, count(*) FROM graphrag.entities e
@@ -888,7 +890,7 @@ WITH RECURSIVE down(id) AS (
         ON gr.target_node_id = down.id
        AND gr.source_node_type = 'ontology_class'
        AND gr.target_node_type = 'ontology_class'
-       AND gr.predicate_label = 'rdfs:subClassOf'
+       AND (gr.predicate_label = 'rdfs:subClassOf' OR gr.predicate_label = 'owl:equivalentClass')
 )
 SELECT id FROM down
 """)
@@ -1585,13 +1587,14 @@ async def fetch_class_subtree(
         WITH RECURSIVE descendants(class_id, depth) AS (
             SELECT id, 0 FROM unnest(CAST(:roots AS uuid[])) AS id
           UNION
-            SELECT gr.source_node_id, d.depth + 1
+            SELECT gr.source_node_id, d.depth + CASE WHEN gr.predicate_label = 'owl:equivalentClass' THEN 0 ELSE 1 END
               FROM descendants d
               JOIN graphrag.graph_relationships gr
                 ON gr.target_node_id   = d.class_id
                AND gr.target_node_type = 'ontology_class'
                AND gr.source_node_type = 'ontology_class'
-               AND gr.predicate_label  = 'rdfs:subClassOf'
+               -- equivalence members (source-class relation pass) are free hops
+               AND (gr.predicate_label = 'rdfs:subClassOf' OR gr.predicate_label = 'owl:equivalentClass')
                AND gr.relationship_source = 'ONTOLOGY'
              WHERE d.depth < CAST(:max_depth AS int)
         )

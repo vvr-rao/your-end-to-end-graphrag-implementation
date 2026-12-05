@@ -58,6 +58,29 @@ def test_optional_param_on_the_column_defaults_to_the_total():
     assert "COALESCE(CAST(:sellers AS text[]), ARRAY['All'])" in sql
 
 
+def test_optional_param_does_not_default_to_a_total_the_query_excludes():
+    """A measure over named parts (``not_in`` the total) with an optional
+    param on the same column: left out = every part, never the total row --
+    the total default made all 49 Part D measures return no rows (2026-12-01)."""
+    for excl in ({"column": "seller", "op": "not_in", "value": ["All"]},
+                 {"column": "seller", "op": "!=", "value": "All"},
+                 {"column": "seller", "op": "in", "value": ["North", "South"]}):
+        sql = _sql({"select": ["product", "amount"],
+                    "where": [excl, {"column": "seller", "op": "=", "param": "seller", "optional": True}]})
+        assert "COALESCE(CAST(:seller AS text), 'All')" not in sql, excl
+        assert "(CAST(:seller AS text) IS NULL OR \"seller\" = CAST(:seller AS text))" in sql, excl
+    # an exclusion of some OTHER value keeps the total default
+    sql = _sql({"select": ["product", "amount"],
+                "where": [{"column": "seller", "op": "not_in", "value": ["North"]},
+                          {"column": "seller", "op": "=", "param": "seller", "optional": True}]})
+    assert "COALESCE(CAST(:seller AS text), 'All')" in sql
+    # a literal = the total itself keeps it too
+    sql = _sql({"select": ["amount"],
+                "where": [{"column": "seller", "op": "=", "value": "All"},
+                          {"column": "seller", "op": "in", "param": "sellers", "optional": True}]})
+    assert "COALESCE(CAST(:sellers AS text[]), ARRAY['All'])" in sql
+
+
 def test_no_totals_changes_nothing():
     spec = {"select": ["product", {"agg": "sum", "column": "amount", "as": "t"}]}
     assert build_sql(spec, "sales", TYPES).sql == build_sql(spec, "sales", TYPES, totals={}).sql
@@ -755,3 +778,30 @@ async def test_guard_accepts_an_id_the_graph_links_to_an_entity_the_documents_na
             await s.execute(text("DELETE FROM graphrag.intelligence_artifacts WHERE id = :a"), {"a": art})
             await s.execute(text("DELETE FROM graphrag.entities WHERE id = :e"), {"e": ent})
             await s.execute(text("DELETE FROM graphrag.ontology_classes WHERE id = :c"), {"c": cls})
+
+
+def test_tester_expects_parts_when_the_population_excludes_the_total():
+    """The data tests read the same rule as the builder: a measure whose
+    population excludes the total value is over the parts, so its optional
+    identity param left out is NOT expected to return the total rows."""
+    from backend.app.services.structured.refine import _expected_where, population_excludes_total
+
+    meta = {"analysis": {"total_rows": [{"column": "seller", "value": "All"}]}}
+    excl = {"value_column": "amount", "identity_columns": ["seller"],
+            "population": {"exclude": [{"column": "seller", "op": "=", "value": "All"}]}}
+    assert population_excludes_total(excl, "seller", "All")
+    conds, binds = _expected_where(meta, excl, {}, {})
+    assert "All" not in [v for k, v in binds.items() if k.startswith("t_")]   # no total default
+    assert any("NOT IN" in c or "not_in" in c.lower() or "IS DISTINCT" in c or "<>" in c for c in conds)
+
+    plain = {"value_column": "amount", "identity_columns": ["seller"]}
+    assert not population_excludes_total(plain, "seller", "All")
+    conds, binds = _expected_where(meta, plain, {}, {})
+    assert binds.get("t_seller") == "All" and "CAST(\"seller\" AS text) = :t_seller" in conds
+
+    other = {"value_column": "amount", "identity_columns": ["seller"],
+             "population": {"exclude": [{"column": "seller", "op": "=", "value": "North"}]}}
+    assert not population_excludes_total(other, "seller", "All")
+    only = {"value_column": "amount", "identity_columns": ["seller"],
+            "population": {"include": [{"column": "seller", "op": "in", "value": ["North", "South"]}]}}
+    assert population_excludes_total(only, "seller", "All")

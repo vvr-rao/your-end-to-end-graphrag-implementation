@@ -210,6 +210,11 @@ concurrency:
   # calls (one per table; replies average ~8-9k tokens on gpt-6.2-sol and
   # Claude Sonnet 5.5, so scripts/tpm_check.py caps this stage at 16).
   table_profile: 4
+  # extract-entities --structured-data / table-metadata-refine: tables refined
+  # + verified CONCURRENTLY (each makes ~10-20 sequential gpt-6.2-sol calls,
+  # 3-6 min per table one at a time). A table looked up by another always
+  # finishes first; DB writes stay one table at a time.
+  table_refine: 3
   # prune-expand --tables / register-documents --tables: how many PDFs are
   # extracted CONCURRENTLY. Each PDF runs in its own subprocess
   # (table_extract_worker) so the kernel reclaims its memory on exit -- the
@@ -240,7 +245,8 @@ concurrency:
   # (table_concept_grouping). Only runs during prune-expand, which has
   # no --concurrency flag, so this is the ONLY way to set it.
   table_mining: 8
-  # evaluate-queries (the QA eval harness)
+  # Questions at once in evaluate-queries and eval-questions. Size it for YOUR
+  # key with scripts/tpm_check.py (per whole question); capped to the DB pool.
   evaluation: 4
 
 embeddings:
@@ -279,6 +285,21 @@ ontology:
     - https://veerla-ramrao.ai/ontology/
     - http://xmlns.com/foaf/0.1/
     - http://www.w3.org/ns/org#
+  # Source-class equivalence (prune-expand / expand-only / build): when classes
+  # from different source ontologies are judged EQUIVALENT, one becomes the
+  # PRIMARY that extraction and retrieval use. Order: an IRI under
+  # https://veerla-ramrao.ai/ first, then a class from these core ontology
+  # files (in this order; matched against each class's merge provenance), then
+  # domain-ontology classes (ties: more subclasses + properties, then IRI).
+  core_ontology_priority:
+    - viao_intelligence_artifact_ontology_v2.owl
+    - domain_concepts.owl
+    - foaf.rdf
+    - org.ttl
+    - geography_ontology.owl
+    - geography_features_extension.owl
+    - time.ttl
+    - skos.rdf
 
 # -----------------------------------------------------------------------------
 # LLM expansion run parameters.
@@ -682,6 +703,11 @@ qa:
   structured_max_rows: 50
   structured_timeout_ms: 5000
   structured_max_calls: 4
+  # PREVIEW: the selection model's first reply is a proposal; the program runs it
+  # and shows the model rows selected, rows each fixed condition leaves out, and
+  # the rows only for a one-row result or a short list; the model then picks the
+  # final calls (one more table_query_select call per question).
+  structured_preview: true
   structured_char_cap: 5000
   # A call the selection marks "listing" (list/compare many items) gets a
   # larger budget: rows fetched (memory ceiling), characters of rows shown to
@@ -1078,6 +1104,26 @@ qa:
   # Never chained, never from/to an area, never to a type root.
   concept_area_related: true
   rrf_weight_concept_area: 1.0
+  # ---- Keyword (BM25) route: passages whose WORDS match the question, searched
+  # over every chunk, as extra candidates plus one vote per probe. Finds a fact
+  # in one line of a chunk about something else. Needs migration 0016
+  # (db-migrate; fills existing chunks, no re-ingest, no model calls); on a
+  # database without it the route is skipped. On by default since 2026-12-05
+  # (EV 72-question test: more gold documents found, answers ranked higher).
+  keyword_search: true
+  keyword_top_k: 30
+  rrf_weight_keyword: 1.0
+  # Full-text SOURCE of each summary chunk found (step 10c): every summary chunk
+  # in the final list brings the full-text passage(s) it was written from --
+  # passages of its document sharing its rarest words (names, numbers, codes);
+  # among the best keyword_bridge_pool, the question's words (other names
+  # included) break ties. Placed right after the summary with its score; at most
+  # keyword_bridge_max_added extra evidence items. Independent of keyword_search.
+  # Needs migration 0016 (skipped without it). On by default since 2026-12-05.
+  keyword_bridge: true
+  keyword_bridge_per_summary: 1
+  keyword_bridge_pool: 6
+  keyword_bridge_max_added: 8
   # Search ALL artifacts by vector on every query (not only artifact_only mode)
   # and add them as candidates alongside the entity-linked ones. Candidates
   # only -- never graph seeds; they share the existing artifact evidence slots.

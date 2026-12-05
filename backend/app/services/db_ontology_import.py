@@ -24,7 +24,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from backend.app.db.embedding_guard import ensure_embedding_model
@@ -359,6 +359,7 @@ async def import_ontology_folder(
     # AllDisjoint(...) opaque repr which needs a separate parser.
     edges_written = await _materialize_ontology_edges(classes)
     summary.edges_materialized = edges_written
+    await _apply_primary_classes(classes)
 
     # ---- Bump graph_version ----
     async with session_scope() as session:
@@ -372,6 +373,38 @@ async def import_ontology_folder(
         f"cost=${summary.cost_usd:.4f}, tokens={embedder.total_tokens:,}"
     )
     return summary
+
+
+async def _apply_primary_classes(classes_dict: dict[str, Any]) -> int:
+    """Set `ontology_classes.primary_class_id` from the merge's
+    `primary_class_iri` (source-class equivalence groups) and clear it on every
+    other class. Separate from the upsert because upsert mode skips classes
+    that are already embedded, which would leave a stale or missing primary.
+    Returns the number of secondary classes pointed at a primary."""
+    pairs = [
+        (iri, rec.get("primary_class_iri"))
+        for iri, rec in classes_dict.items()
+        if isinstance(rec, dict) and rec.get("primary_class_iri")
+        and rec.get("primary_class_iri") != iri
+    ]
+    async with session_scope() as session:
+        rows = await session.execute(select(OntologyClass.id, OntologyClass.iri))
+        iri_to_id = {iri: cid for cid, iri in rows.all()}
+        await session.execute(
+            update(OntologyClass).where(OntologyClass.primary_class_id.isnot(None))
+            .values(primary_class_id=None)
+        )
+        n = 0
+        for iri, primary in pairs:
+            cid, pid = iri_to_id.get(iri), iri_to_id.get(primary)
+            if cid and pid and cid != pid:
+                await session.execute(
+                    update(OntologyClass).where(OntologyClass.id == cid).values(primary_class_id=pid)
+                )
+                n += 1
+    if n:
+        print(f"[db-import] {n:,} class(es) marked as secondary members of an equivalence group")
+    return n
 
 
 async def _materialize_ontology_edges(classes_dict: dict[str, Any]) -> int:

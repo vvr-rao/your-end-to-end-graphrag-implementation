@@ -538,6 +538,7 @@ def test_preset_selects_qwen_prompt_only_for_class_proposal() -> None:
         "concept_review", "endpoint_class_review", "eval_definition_judge", "eval_typing_judge",
         "judge_comprehensiveness", "judge_consistency",
         "judge_gap_detection", "judge_no_hallucination", "relationship_extract", "relationship_repair",
+        "source_class_relation_judge",
         "table_profile"]
 
 
@@ -568,14 +569,18 @@ def test_deepseek_prompt_set_selects_deepseek_repair_and_judges() -> None:
     assert '"score"' in system and "EXPECTED_GAP: True" in user
 
 
-def test_bench_pins_one_gpt41_judge_for_every_arm(tmp_path, monkeypatch) -> None:
+def test_bench_pins_one_judge_for_every_arm(tmp_path, monkeypatch) -> None:
+    """Every arm judges with the OpenAI preset's judge specs, copied whole
+    (model + its own settings, e.g. reasoning_effort that gpt-4.1 rejects)."""
     import run_arm
 
     monkeypatch.setenv("DEEPINFRA_FLASH_MODEL", "me/x")
-    for arm in ("openai", "deepinfra-b1", "sl:Qwen/Qwen3.8-27B"):
+    ref = yaml.safe_load(run_arm.PRESETS["openai"].read_text())["tasks"]
+    for arm in ("openai", "anthropic", "deepinfra-b1", "sl:Qwen/Qwen3.8-27B"):
         tasks = yaml.safe_load(run_arm.models_file(arm, tmp_path).read_text())["tasks"]
         for t in run_arm.JUDGE_TASKS:
-            assert (tasks[t]["provider"], tasks[t]["model"]) == ("openai", "gpt-4.1"), (arm, t)
+            assert tasks[t] == ref[t], (arm, t)
+            assert tasks[t]["provider"] == "openai"
             assert "prompt_set" not in tasks[t]
 
 

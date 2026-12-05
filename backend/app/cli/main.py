@@ -463,6 +463,75 @@ def _add_structured_profile_flags(p: argparse.ArgumentParser) -> None:
               "metadata from table-metadata-import is kept)."),
     )
 
+
+def _add_prune_expand_flags(p: argparse.ArgumentParser, subcommand: str) -> None:
+    """Flags shared by prune-expand and expand-only (identical pipelines; only
+    Stage 4 differs)."""
+    _add_input_folder(p)
+    _add_documents(p)
+    _add_output_dir(p)
+    _add_llm_flags(p)
+    _add_suggestions_flag(p)
+    p.add_argument(
+        "--tables", action="store_true",
+        help=(
+            "Phase 2a (opt-in): extract structured tables from PDF documents "
+            "during the run. Writes JSON-LD payloads to "
+            f"<output>/v<TS>-{subcommand}/tables/<sha>.jsonld and to the "
+            "user cache. Has no effect on non-PDF inputs. Default: OFF."
+        ),
+    )
+    p.add_argument(
+        "--table-mining", action="store_true",
+        help=(
+            "Mint ONTOLOGY CLASSES from the extracted tables (requires --tables). Separate from extraction because the 6 anchor buckets in domain_concepts.owl are FINANCIAL by definition -- on a non-financial corpus this files clinical or engineering concepts beside RevenueUSDM, and Phase 2 cannot correct the taxonomy afterwards. Tables are still extracted and still reach Phase 2 retrieval without this flag. Default: OFF."
+        ),
+    )
+    p.add_argument(
+        "--no-table-vision",
+        dest="table_vision", action="store_false", default=True,
+        help=(
+            "Disable the vision-LLM route for complex tables (use only "
+            "pdfplumber's flat extraction). Free, loses nested/merged "
+            "tables. Effective only when --tables is set."
+        ),
+    )
+    p.add_argument(
+        "--single-pass-summaries", action="store_true",
+        help=(
+            "Summarize documents with the legacy one-shot document_summarize "
+            "instead of the default EVALUATED summarizer (summarize -> "
+            "question-gen -> evaluate -> revise). The evaluated path is higher "
+            "fidelity and its summaries are cached so register-documents reuses "
+            "them for free; use this to fall back to the cheaper single-pass."
+        ),
+    )
+    _add_selection_flags(p)
+
+
+
+def _add_source_class_relation_flags(p: argparse.ArgumentParser) -> None:
+    """Source-ontology duplicate handling (prune-expand / expand-only / build)."""
+    p.add_argument(
+        "--no-source-class-relations",
+        dest="source_class_relations", action="store_false", default=True,
+        help=(
+            "Skip the source-class relation pass. By default, classes from "
+            "DIFFERENT source ontologies that look alike (same name, or close "
+            "embeddings) are judged by an LLM: equivalent -> owl:equivalentClass "
+            "with one PRIMARY (veerla-ramrao.ai > core ontology > domain); "
+            "narrower -> rdfs:subClassOf; overlapping/different -> left alone."
+        ),
+    )
+    p.add_argument(
+        "--source-class-relations-report", action="store_true",
+        help=(
+            "Run the source-class relation pass, write source_class_relations.json "
+            "to the run folder, and apply NOTHING to the ontology (preview)."
+        ),
+    )
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="ypo",
@@ -504,47 +573,19 @@ def build_parser() -> argparse.ArgumentParser:
         "prune-expand",
         help="Prune + expand in one pass (efficient)",
     )
-    _add_input_folder(p_pe)
-    _add_documents(p_pe)
-    _add_output_dir(p_pe)
-    _add_llm_flags(p_pe)
-    _add_suggestions_flag(p_pe)
-    p_pe.add_argument(
-        "--tables", action="store_true",
-        help=(
-            "Phase 2a (opt-in): extract structured tables from PDF documents "
-            "during the run. Writes JSON-LD payloads to "
-            "<output>/v<TS>-prune-expand/tables/<sha>.jsonld and to the "
-            "user cache. Has no effect on non-PDF inputs. Default: OFF."
+    p_eo = sub.add_parser(
+        "expand-only",
+        help="Expand without pruning: keep every source class, add new ones (LLM)",
+        description=(
+            "Same pipeline and flags as prune-expand -- documents, --tables, "
+            "--structured-data, Stage 3 dedup of new classes, source-class "
+            "equivalence -- but Stage 4 never removes unused source classes."
         ),
     )
-    p_pe.add_argument(
-        "--table-mining", action="store_true",
-        help=(
-            "Mint ONTOLOGY CLASSES from the extracted tables (requires --tables). Separate from extraction because the 6 anchor buckets in domain_concepts.owl are FINANCIAL by definition -- on a non-financial corpus this files clinical or engineering concepts beside RevenueUSDM, and Phase 2 cannot correct the taxonomy afterwards. Tables are still extracted and still reach Phase 2 retrieval without this flag. Default: OFF."
-        ),
-    )
-    p_pe.add_argument(
-        "--no-table-vision",
-        dest="table_vision", action="store_false", default=True,
-        help=(
-            "Disable the vision-LLM route for complex tables (use only "
-            "pdfplumber's flat extraction). Free, loses nested/merged "
-            "tables. Effective only when --tables is set."
-        ),
-    )
-    p_pe.add_argument(
-        "--single-pass-summaries", action="store_true",
-        help=(
-            "Summarize documents with the legacy one-shot document_summarize "
-            "instead of the default EVALUATED summarizer (summarize -> "
-            "question-gen -> evaluate -> revise). The evaluated path is higher "
-            "fidelity and its summaries are cached so register-documents reuses "
-            "them for free; use this to fall back to the cheaper single-pass."
-        ),
-    )
-    _add_selection_flags(p_pe)
+    for _pe, _sub_name in ((p_pe, "prune-expand"), (p_eo, "expand-only")):
+        _add_prune_expand_flags(_pe, _sub_name)
     p_pe.set_defaults(func=_cmd_prune_expand)
+    p_eo.set_defaults(func=_cmd_expand_only)
 
     p_build = sub.add_parser(
         "build",
@@ -575,8 +616,14 @@ def build_parser() -> argparse.ArgumentParser:
         help="Use the legacy one-shot document summarizer instead of the default "
              "evaluated summarizer (see prune-expand --single-pass-summaries).",
     )
-    for _p in (p_pe, p_build):
+    p_build.add_argument(
+        "--expand-only", action="store_true",
+        help=("Chain merge + expand-only instead of merge + prune-expand: "
+              "unused source classes are kept."),
+    )
+    for _p in (p_pe, p_eo, p_build):
         _add_structured_profile_flags(_p)
+        _add_source_class_relation_flags(_p)
         _p.add_argument(
             "--summarization-concurrency", type=int, default=None, metavar="N",
             help=(
@@ -874,6 +921,10 @@ def build_parser() -> argparse.ArgumentParser:
                       help="Where batches save their traces. Re-run with the same "
                            "directory to resume after a crash (finished batches are "
                            "skipped). Default: a new folder under .build/evals/<db>/.")
+    p_eq.add_argument("--concurrency", type=int, default=None,
+                      help="Questions traced at once. Unset => concurrency.evaluation in "
+                           "config.yaml (size it for your key with scripts/tpm_check.py). "
+                           "Capped to the database pool.")
     p_eq.add_argument("--batch-questions", type=Path, default=None, help=argparse.SUPPRESS)
     p_eq.add_argument("--batch-out", type=Path, default=None, help=argparse.SUPPRESS)
     p_eq.set_defaults(func=_cmd_eval_questions)
@@ -2212,41 +2263,58 @@ def _cmd_expand(args: argparse.Namespace) -> int:
     return 0
 
 
+def _pe_kwargs(args: argparse.Namespace) -> dict:
+    """Keyword arguments shared by prune-expand / expand-only / build."""
+    return dict(
+        documents_dir=args.documents,
+        output_root=args.output_dir,
+        max_hops=args.max_hops,
+        max_cost_usd=args.max_cost_usd,
+        dry_run=args.dry_run,
+        compact_descriptions=args.compact_descriptions,
+        suggested_new_classes=args.suggested_new_classes,
+        extract_tables=getattr(args, "tables", False),
+        mine_table_concepts=getattr(args, "table_mining", False),
+        table_vision=getattr(args, "table_vision", True),
+        single_pass_summaries=getattr(args, "single_pass_summaries", False),
+        select_subset=getattr(args, "select_subset", False),
+        selection_yes=getattr(args, "yes", False),
+        selection_k_max=getattr(args, "selection_k_max", None),
+        selection_outlier_sigma=getattr(args, "outlier_sigma", None),
+        selection_concurrency=getattr(args, "selection_concurrency", None),
+        summarization_concurrency=getattr(args, "summarization_concurrency", None),
+        table_mining_concurrency=getattr(args, "table_mining_concurrency", None),
+        expansion_concurrency=getattr(args, "expansion_concurrency", None),
+        classification_concurrency=getattr(args, "classification_concurrency", None),
+        proposal_concurrency=getattr(args, "proposal_concurrency", None),
+        dedup_concurrency=getattr(args, "dedup_concurrency", None),
+        structured_data=getattr(args, "structured_data", None),
+        structured_limit=getattr(args, "structured_limit", None),
+        table_profile_concurrency=getattr(args, "table_profile_concurrency", None),
+        refresh_table_metadata=getattr(args, "refresh_table_metadata", False),
+        source_class_relations=getattr(args, "source_class_relations", True),
+        source_class_relations_report=getattr(args, "source_class_relations_report", False),
+    )
+
+
 def _cmd_prune_expand(args: argparse.Namespace) -> int:
     from backend.app.services.pipeline import run_prune_and_expand
 
     version_dir = asyncio.run(
-        run_prune_and_expand(
-            input_folder=args.input,
-            documents_dir=args.documents,
-            output_root=args.output_dir,
-            max_hops=args.max_hops,
-            max_cost_usd=args.max_cost_usd,
-            dry_run=args.dry_run,
-            compact_descriptions=args.compact_descriptions,
-            suggested_new_classes=args.suggested_new_classes,
-            extract_tables=getattr(args, "tables", False),
-            mine_table_concepts=getattr(args, "table_mining", False),
-            table_vision=getattr(args, "table_vision", True),
-            single_pass_summaries=getattr(args, "single_pass_summaries", False),
-            select_subset=getattr(args, "select_subset", False),
-            selection_yes=getattr(args, "yes", False),
-            selection_k_max=getattr(args, "selection_k_max", None),
-            selection_outlier_sigma=getattr(args, "outlier_sigma", None),
-            selection_concurrency=getattr(args, "selection_concurrency", None),
-            summarization_concurrency=getattr(args, "summarization_concurrency", None),
-            table_mining_concurrency=getattr(args, "table_mining_concurrency", None),
-            expansion_concurrency=getattr(args, "expansion_concurrency", None),
-            classification_concurrency=getattr(args, "classification_concurrency", None),
-            proposal_concurrency=getattr(args, "proposal_concurrency", None),
-            dedup_concurrency=getattr(args, "dedup_concurrency", None),
-            structured_data=getattr(args, "structured_data", None),
-            structured_limit=getattr(args, "structured_limit", None),
-            table_profile_concurrency=getattr(args, "table_profile_concurrency", None),
-            refresh_table_metadata=getattr(args, "refresh_table_metadata", False),
-        )
+        run_prune_and_expand(input_folder=args.input, **_pe_kwargs(args))
     )
     print(f"\nPRUNED+EXPANDED ontology written to: {version_dir}")
+    _print_ontology_stats(version_dir)
+    return 0
+
+
+def _cmd_expand_only(args: argparse.Namespace) -> int:
+    from backend.app.services.pipeline import run_expand_only
+
+    version_dir = asyncio.run(
+        run_expand_only(input_folder=args.input, **_pe_kwargs(args))
+    )
+    print(f"\nEXPANDED (no prune) ontology written to: {version_dir}")
     _print_ontology_stats(version_dir)
     return 0
 
@@ -2257,32 +2325,8 @@ def _cmd_build(args: argparse.Namespace) -> int:
     version_dir = asyncio.run(
         run_build(
             input_ontologies=args.ontology,
-            documents_dir=args.documents,
-            output_root=args.output_dir,
-            max_hops=args.max_hops,
-            max_cost_usd=args.max_cost_usd,
-            dry_run=args.dry_run,
-            compact_descriptions=args.compact_descriptions,
-            suggested_new_classes=args.suggested_new_classes,
-            extract_tables=getattr(args, "tables", False),
-            mine_table_concepts=getattr(args, "table_mining", False),
-            table_vision=getattr(args, "table_vision", True),
-            single_pass_summaries=getattr(args, "single_pass_summaries", False),
-            select_subset=getattr(args, "select_subset", False),
-            selection_yes=getattr(args, "yes", False),
-            selection_k_max=getattr(args, "selection_k_max", None),
-            selection_outlier_sigma=getattr(args, "outlier_sigma", None),
-            selection_concurrency=getattr(args, "selection_concurrency", None),
-            summarization_concurrency=getattr(args, "summarization_concurrency", None),
-            table_mining_concurrency=getattr(args, "table_mining_concurrency", None),
-            expansion_concurrency=getattr(args, "expansion_concurrency", None),
-            classification_concurrency=getattr(args, "classification_concurrency", None),
-            proposal_concurrency=getattr(args, "proposal_concurrency", None),
-            dedup_concurrency=getattr(args, "dedup_concurrency", None),
-            structured_data=getattr(args, "structured_data", None),
-            structured_limit=getattr(args, "structured_limit", None),
-            table_profile_concurrency=getattr(args, "table_profile_concurrency", None),
-            refresh_table_metadata=getattr(args, "refresh_table_metadata", False),
+            expand_only=getattr(args, "expand_only", False),
+            **_pe_kwargs(args),
         )
     )
     print(f"\nBUILT ontology written to: {version_dir}")
@@ -2494,7 +2538,8 @@ def _cmd_eval_questions(args: argparse.Namespace) -> int:
 
         asyncio.run(run_batch_file(args.batch_questions, args.batch_out,
                                    mode=args.mode, answer=args.answer,
-                                   structured=args.use_structured_data))
+                                   structured=args.use_structured_data,
+                                   concurrency=args.concurrency or 1))
         return 0
 
     runs = [(r, "") for r in (args.run_ids or [])]
@@ -2521,6 +2566,11 @@ def _cmd_eval_questions(args: argparse.Namespace) -> int:
     from backend.app.evals.question_eval import traces_in_batches
 
     batch_size = args.batch_size if args.batch_size is not None else configured_batch_size()
+    # Same knob as evaluate-queries: concurrency.evaluation, sized from the
+    # key's own TPM/RPM by scripts/tpm_check.py and capped to the DB pool.
+    concurrency = 1 if runs else _resolve_concurrency(args, "evaluation")
+    if not runs:
+        print(f"[eval-questions] concurrency = {concurrency} (questions at once)")
     structured = bool(args.use_structured_data or (testset and testset.use_structured_data))
     questions = [] if runs else [q.question for q in testset.questions]
     batched = bool(questions) and batch_size > 0 and len(questions) > batch_size
@@ -2534,7 +2584,7 @@ def _cmd_eval_questions(args: argparse.Namespace) -> int:
         try:
             pre = traces_in_batches(questions, mode=args.mode, answer=args.answer,
                                     batch_size=batch_size, traces_dir=traces_dir,
-                                    structured=structured)
+                                    structured=structured, concurrency=concurrency)
         except (RuntimeError, ValueError) as exc:
             print(f"eval-questions: {exc}", file=sys.stderr)
             return 1
@@ -2547,7 +2597,8 @@ def _cmd_eval_questions(args: argparse.Namespace) -> int:
             traces = await traces_from_runs(runs)
         else:
             traces, cost = await traces_by_retrieval(
-                questions, mode=args.mode, answer=args.answer, structured=structured)
+                questions, mode=args.mode, answer=args.answer, structured=structured,
+                concurrency=concurrency)
         report = await describe(traces, testset, args.k)
         report["summary"]["cost_usd"] = round(cost, 4)
         return report

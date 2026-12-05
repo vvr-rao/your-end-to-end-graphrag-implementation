@@ -151,17 +151,22 @@ def _contains(answer: str, normed_text: str) -> bool:
 
 
 def answer_metrics(evidence_texts: list[str], answer_strings: list[str], *,
-                   match: str = "all", reply: str = "") -> dict[str, Any] | None:
+                   match: str = "all", reply: str = "",
+                   aliases: dict[str, list[str]] | None = None) -> dict[str, Any] | None:
     """Passage-level answer check over the ranked evidence texts. None when the
-    question has no answer strings."""
+    question has no answer strings. ``aliases`` maps an answer string to other
+    spellings that count as it."""
+    def holds(a: str, t: str) -> bool:
+        return any(_contains(x, t) for x in (a, *((aliases or {}).get(a) or [])))
+
     wanted = [a for a in answer_strings if a and a.strip()]
     if not wanted:
         return None
     needed = 1 if match == "any" else len(wanted)
     texts = [_norm(t) for t in evidence_texts]
-    found = [a for a in wanted if any(_contains(a, t) for t in texts)]
+    found = [a for a in wanted if any(holds(a, t) for t in texts)]
     first = next((i for i, t in enumerate(texts, 1)
-                  if any(_contains(a, t) for a in wanted)), None)
+                  if any(holds(a, t) for a in wanted)), None)
     out: dict[str, Any] = {
         "answer_recall": round(min(len(found), needed) / needed, 4),
         "answer_found": int(len(found) >= needed),
@@ -172,6 +177,6 @@ def answer_metrics(evidence_texts: list[str], answer_strings: list[str], *,
     }
     if reply:
         normed_reply = _norm(reply)
-        in_reply = [a for a in wanted if _contains(a, normed_reply)]
+        in_reply = [a for a in wanted if holds(a, normed_reply)]
         out["answer_in_reply"] = round(min(len(in_reply), needed) / needed, 4)
     return out

@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Any
 
 from rdflib import OWL, RDF, RDFS, XSD, Graph, Literal, Namespace, URIRef
+from backend.app.helpers.ontology_parsing import GRAPHRAG_PRIMARY_CLASS
 
 DEFAULT_ONTOLOGY_IRI = "https://veerla-ramrao.ai/ontology/merged"
 
@@ -105,6 +106,11 @@ def _add_equivalence_and_disjoint(graph: Graph, class_uri: URIRef, record: dict[
         dj_uri = _uri(dj)
         if dj_uri is not None:
             graph.add((class_uri, OWL.disjointWith, dj_uri))
+    # Equivalence-group primary (source-class relation pass); read back by
+    # ontology_parsing.extract_class as `primary_class_iri`.
+    primary = record.get("primary_class_iri")
+    if isinstance(primary, str) and primary:
+        graph.add((class_uri, URIRef(GRAPHRAG_PRIMARY_CLASS), URIRef(primary)))
 
 
 def _add_property_domain_range(graph: Graph, prop_uri: URIRef, record: dict[str, Any]) -> None:

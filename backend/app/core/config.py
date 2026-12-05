@@ -10,6 +10,7 @@ Runtime configuration loaded once at startup.
 
 from __future__ import annotations
 
+import copy
 import os
 from functools import lru_cache
 from pathlib import Path
@@ -139,6 +140,9 @@ def _normalize_postgres_dsn(raw: str) -> str:
     return urlunsplit((scheme, parts.netloc, parts.path, urlencode(query_pairs), parts.fragment))
 
 
+_YAML_CACHE: dict[tuple[str, int, int], dict[str, Any]] = {}
+
+
 def _load_yaml(path: Path) -> dict[str, Any]:
     # Prefer the user's local .yaml (gitignored, may be tuned). Fall back
     # to the tracked .example.yaml so deployed images (which only ship the
@@ -153,8 +157,21 @@ def _load_yaml(path: Path) -> dict[str, Any]:
                 f"Missing {path.name} and {example.name}. Did you `cp "
                 f"config/{path.stem}.example.yaml config/{path.name}`?"
             )
-    with path.open("r") as f:
-        return yaml.safe_load(f) or {}
+    # Parsed once per file version: every config lookup used to re-read and
+    # re-parse the YAML (config.yaml is 1,000+ lines); retrieval reads ~240
+    # values per question, which was most of its CPU time. The file's
+    # modification time and size are the key, so an edited file is re-read.
+    # Callers get their own copy (some modify what they receive).
+    st = path.stat()
+    key = (str(path.resolve()), st.st_mtime_ns, st.st_size)
+    cached = _YAML_CACHE.get(key)
+    if cached is None:
+        with path.open("r", encoding="utf-8") as f:
+            cached = yaml.safe_load(f) or {}
+        for old in [k for k in _YAML_CACHE if k[0] == key[0]]:
+            del _YAML_CACHE[old]
+        _YAML_CACHE[key] = cached
+    return copy.deepcopy(cached)
 
 
 def apply_embedding_profile(app_cfg: dict[str, Any], models_cfg: dict[str, Any]) -> dict[str, Any]:

@@ -5,6 +5,15 @@
         --docs source_documents/pharma-30-identity-test --merge output_ontologies/<v>-merge \
         [--limit N] [--out benchmarks/<date>] [--max-cost-usd 15] [--table-mining]
         [--app-config <config.yaml with this arm's concurrency>] [--go]
+        [--op prune-expand|expand-only] [--structured-data <tables dir>]
+        [--testset eval_questions/testsets/<set>.json]   # + eval-corpus / eval-questions
+        [--extra-testset <set>.json]   # one more eval-questions step (its own use_structured_data)
+        [--text-only]   # no PDF table extraction (prune-expand / register-documents run without --tables)
+
+--op expand-only builds with expand-only (keeps every source class); its
+database and output folder get a `-eo` suffix so both ops of one arm+corpus
+coexist, while the arm's cache folder (summaries, tables, table metadata) is
+shared between them.
 
 Without --go it prints the plan and exits: every step here is PAID.
 
@@ -75,6 +84,8 @@ PRESETS = {
     "openai-qwenemb": ROOT / "config" / "models.openai.example.yaml",
     # As qwen27b-ded, with reasoning ON for the two ontology-deciding steps.
     "qwen27b-think": ROOT / "config" / "models.deepinfra.example.yaml",
+    # The shipped Anthropic preset (chat on Claude; embeddings stay OpenAI).
+    "anthropic": ROOT / "config" / "models.anthropic.example.yaml",
 }
 # Per-arm task overrides merged into the rendered models.yaml. max_tokens is
 # raised so the reasoning trace cannot eat the answer budget; dedup keeps its
@@ -107,15 +118,19 @@ TASK_PATCHES["deepinfra-b3-dsqa"] = {
 # preset judges with DeepSeek (it is DeepInfra-only); a benchmark must not let
 # each arm grade itself with its own model.
 JUDGE_TASKS = ("judge_comprehensiveness", "judge_no_hallucination", "judge_gap_detection", "judge_consistency")
-BENCH_JUDGE = {"provider": "openai", "model": "gpt-4.1"}
 
 
 def pin_judges(doc: dict) -> dict:
+    """Every arm judges with the OpenAI preset's judge specs, copied WHOLE
+    (model + its own settings such as reasoning_effort, which a different
+    judge model may reject -- gpt-4.1 + a GPT-6 reasoning_effort failed the
+    router's validation, 2026-12-01)."""
+    import yaml
+
+    ref = yaml.safe_load(PRESETS["openai"].read_text())["tasks"]
     for t in JUDGE_TASKS:
-        if t in doc.get("tasks", {}):
-            spec = doc["tasks"][t]
-            spec.pop("prompt_set", None)
-            spec.update(BENCH_JUDGE)
+        if t in doc.get("tasks", {}) and t in ref:
+            doc["tasks"][t] = dict(ref[t])
     return doc
 
 
@@ -237,12 +252,28 @@ def main(argv: list[str]) -> int:
         return 2
     limit = _arg(argv, "--limit")
     cap = _arg(argv, "--max-cost-usd", "15")
+    op = _arg(argv, "--op", "prune-expand")
+    if op not in ("prune-expand", "expand-only"):
+        print("--op must be prune-expand or expand-only")
+        return 2
+    if op == "expand-only":
+        corpus = f"{corpus}-eo"
+    structured = _arg(argv, "--structured-data")
+    sd_args = ["--structured-data", structured] if structured else []
+    testset = _arg(argv, "--testset")
+    extra_testset = _arg(argv, "--extra-testset")
     out = Path(_arg(argv, "--out", str(ROOT / "benchmarks" / time.strftime("%Y-%m-%d")))) / arm_slug(arm) / corpus
-    plan = ["db-migrate", "prune-expand", "db-init(replace)", "register-documents",
+    plan = ["db-migrate", op, "db-init(replace)", "register-documents",
             "extract-entities", "enrich-time", "enrich-geo", "embed-relationships",
             "generate-artifacts", "mine-aliases", "db-size"]
+    if testset:
+        plan += ["eval-corpus", "eval-questions(simple_qa)"]
+    if extra_testset:
+        plan += [f"eval-questions({Path(extra_testset).stem})"]
     table_mining = ["--table-mining"] if "--table-mining" in argv else []
-    print(f"arm={arm} corpus={corpus} docs={docs} limit={limit or 'ALL'} cap=${cap}/step"
+    pdf_tables = [] if "--text-only" in argv else ["--tables"]
+    print(f"arm={arm} op={op} corpus={corpus} docs={docs} limit={limit or 'ALL'} cap=${cap}/step"
+          f" structured={structured or '-'} testset={testset or '-'} pdf-tables={'yes' if pdf_tables else 'no'}\n"
           f"{' table-mining' if table_mining else ''} app-config={_arg(argv, '--app-config') or 'default'}\n"
           f"steps: {' -> '.join(plan)}\nout: {out}")
     if "--go" not in argv:
@@ -271,11 +302,11 @@ def main(argv: list[str]) -> int:
         # newest output_ontologies/ folder" grabbed each other's (2026-10-13).
         pe_parent = out / "prune_expand"
         pe_parent.mkdir(exist_ok=True)
-        rows.append(step("prune-expand", ["prune-expand", "--input", merge, "--documents", docs,
-                                          "--max-cost-usd", cap, "--tables", *table_mining,
-                                          "--output-dir", str(pe_parent)],
+        rows.append(step(op, [op, "--input", merge, "--documents", docs,
+                              "--max-cost-usd", cap, *pdf_tables, *table_mining, *sd_args,
+                              "--output-dir", str(pe_parent)],
                          env, out / "logs", 4 * 3600))
-        made = sorted(d for d in pe_parent.glob("v*-prune-expand") if (d / "merged.json").exists())
+        made = sorted(d for d in pe_parent.glob(f"v*-{op}") if (d / "merged.json").exists())
         pe_dir = str(made[-1]) if made else ""
         (out / "prune_expand_dir.txt").write_text(pe_dir)
     else:
@@ -283,8 +314,8 @@ def main(argv: list[str]) -> int:
         (out / "prune_expand_dir.txt").write_text(pe_dir)
     later = [
         ("db-init", ["db-init", "--input", pe_dir, "--mode", "replace", "--yes"], 3600),
-        ("register-documents", ["register-documents", "--input", docs, "--tables"], 4 * 3600),
-        ("extract-entities", ["extract-entities", "--max-cost-usd", cap], 4 * 3600),
+        ("register-documents", ["register-documents", "--input", docs, *pdf_tables], 4 * 3600),
+        ("extract-entities", ["extract-entities", "--max-cost-usd", cap, *sd_args], 4 * 3600),
         ("enrich-time", ["enrich-time"], 3600),
         # Step 4b of the ingest-corpus skill: place containment edges, then the
         # embeddings the relation-matched hop needs for them. Builds before
@@ -297,6 +328,21 @@ def main(argv: list[str]) -> int:
         ("mine-aliases", ["mine-aliases"], 1800),
         ("db-size", ["db-size"], 300),
     ]
+    if testset:
+        # Standing evals: corpus report after every build + the corpus test
+        # set (answers on, simple_qa). Structured data follows the test set's
+        # own `use_structured_data` flag, or is forced when tables were loaded.
+        later += [
+            ("eval-corpus", ["eval-corpus", "--out", str(out / "eval_corpus.json")], 1800),
+            ("eval-questions", ["eval-questions", testset, "--answer", "--mode", "simple_qa",
+                                *(["--use-structured-data"] if structured else []),
+                                "--out", str(out / "eval_questions_simple_qa.json")], 3 * 3600),
+        ]
+    if extra_testset:
+        # Follows the set's own use_structured_data flag (no forced tables).
+        stem = Path(extra_testset).stem
+        later.append((f"eval-{stem}", ["eval-questions", extra_testset, "--answer", "--mode", "simple_qa",
+                                       "--out", str(out / f"eval_{stem}.json")], 3600))
     if resume:
         names = [n for n, _, _ in later]
         later = later[names.index(resume):]

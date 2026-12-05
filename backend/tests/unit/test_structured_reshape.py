@@ -95,7 +95,7 @@ def test_aggregate_per_group():
 
 @pytest.mark.parametrize("spec, msg", [
     ({"aggregate": [{"fn": "max", "column": "item"}]}, "not a numeric column"),
-    ({"aggregate": [{"fn": "sum", "column": "value"}]}, "fn must be one of"),
+    ({"aggregate": [{"fn": "median", "column": "value"}]}, "fn must be one of"),
     ({"group_by": ["value"]}, "is numeric"),
     ({"order_by": [{"column": "region"}]}, "is categorical"),
     ({"order_by": [{"column": "nope"}]}, "not a column"),

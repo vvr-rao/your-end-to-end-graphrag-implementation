@@ -42,6 +42,8 @@ The refined metadata replaces the node's metadata and the cache entry
 
 from __future__ import annotations
 
+import asyncio
+import copy
 import json
 import re
 import time
@@ -332,6 +334,23 @@ def population_where(pop: dict | None) -> list[dict]:
         if w["op"] == "!=" and isinstance(w.get("value"), list):
             w["op"] = "not_in"
     return out
+
+
+def population_excludes_total(m: dict, column: str, marker: Any) -> bool:
+    """True when the measure's own population rules out ``column``'s total
+    value (an exclusion naming it, or an inclusion listing only other
+    values). Such a measure is over the PARTS: leaving its optional
+    ``column`` param out means every part, never the published total -- the
+    same rule the query builder applies (2026-12-01)."""
+    want = str(marker)
+    for w in population_where(m.get("population")):
+        if w.get("column") != column or "value" not in w:
+            continue
+        vals = {str(v) for v in (w["value"] if isinstance(w["value"], list) else [w["value"]])}
+        op = w.get("op")
+        if (op in {"not_in", "!=", "<>"} and want in vals) or (op in {"=", "in"} and want not in vals):
+            return True
+    return False
 
 
 def _subject(subject: list[str], ident: list[str], disp: list[str], cols: dict, analysis: dict | None,
@@ -767,6 +786,8 @@ def _expected_where(meta: dict, m: dict, item: dict, qual: dict[str, Any]) -> tu
     for c, marker in totals.items():
         if c in qual:
             continue
+        if population_excludes_total(m, c, marker):
+            continue                         # the population itself keeps the parts only
         if c in ident:                       # optional identity param left out: the published total
             binds[f"t_{c}"] = str(marker)
             conds.append(f"CAST({_qi(c)} AS text) = :t_{c}")
@@ -1099,7 +1120,7 @@ async def _published_total_check(meta: dict, m: dict, item: dict, lp: dict, decl
 
     totals = total_markers(meta)
     ident = m.get("identity_columns") or []
-    cols = [c for c in ident if c in totals]
+    cols = [c for c in ident if c in totals and not population_excludes_total(m, c, totals[c])]
     if not cols:
         return None
     key = [c for c in observation_key(m) if c not in cols]
@@ -1434,6 +1455,51 @@ async def revive_dropped(meta: dict, *, all_types: dict[str, dict[str, str]],
     meta["dropped"] = keep
     if out:
         meta["revived"] = out
+    return out
+
+
+async def revive_failed_measures(meta: dict, *, all_types: dict[str, dict[str, str]],
+                                 partners: dict[str, dict] | None = None) -> list[dict]:
+    """Measures left unresolved (``failed_measures``) are rebuilt from their
+    stored definition with the CURRENT builder and tested again -- no LLM.
+    One that now passes joins ``measures`` with its text marked for review
+    (``verify_verdict`` pending), like :func:`revive_dropped`. Added
+    2026-12-01: a builder bug (total-row default contradicting the measure's
+    own exclusion) left every measure of a table unresolved; a relink must be able
+    to bring them back once the builder is fixed."""
+    out, keep = [], []
+    analysis = meta.get("analysis") or {}
+    used = {it["id"] for _s, it in items(meta)}
+    for f in meta.get("failed_measures") or []:
+        d = f.get("definition") if isinstance(f, dict) else None
+        if not isinstance(d, dict):
+            keep.append(f)
+            continue
+        norm, err = normalize_measure(d, meta, analysis)
+        if norm is None:
+            keep.append(f)
+            continue
+        it = measure_item(norm, meta)
+        if it["id"] in used or finalize_item(meta, "measures", it, all_types, partners=partners):
+            keep.append(f)
+            continue
+        r = await test_item(meta, "measures", it, analysis, all_types, partners=partners)
+        before = str(f.get("failure") or f.get("error") or "")[:300]
+        row = {"id": it["id"], "section": "measures", "before": before, "outcome": r["status"],
+               **({"error": r.get("error")} if r["status"] != "passed" else {})}
+        out.append(row)
+        if r["status"] == "passed":
+            it["review"] = [f"restored after a rebuild (was unresolved: {before[:200]}); text not yet reviewed"]
+            it["verify_verdict"] = {"verdict": "pending"}
+            meta.setdefault("measures", []).append(it)
+            used.add(it["id"])
+        else:
+            keep.append(f)
+    meta["failed_measures"] = keep
+    if isinstance(meta.get("refined"), dict):
+        meta["refined"]["failed_measures"] = [f.get("id") for f in keep if isinstance(f, dict)]
+    if out:
+        meta["revived_measures"] = out
     return out
 
 
@@ -2404,6 +2470,7 @@ def _base_iri() -> str | None:
 async def refine_registered(router, *, tables: list[str] | None = None, refresh: bool = False,
                             relink: bool = False, verify: bool | None = None, reverify: bool = False,
                             cache=None, embed: EmbedFn | None = None, link_entities: bool = True,
+                            concurrency: int | None = None,
                             log: Callable[[str], None] = print) -> list[dict]:
     """Refine loaded tables (all, or ``tables``) whose metadata is not yet
     refined at :data:`REFINE_VERSION`; update node, embedding, edges, cache.
@@ -2432,9 +2499,31 @@ async def refine_registered(router, *, tables: list[str] | None = None, refresh:
         async with session_scope() as s:
             partners[other]["analysis"] = await analyze_table(s, partners[other])
     do_verify = verify_enabled(router) if verify is None else bool(verify)
-    reports = []
+    # Every selected table analysed (SQL only) BEFORE any table runs, so a
+    # lookup's partner markers are final however the tables are scheduled.
     for name in names:
+        meta = partners[name]
+        if (meta.get("analysis") or {}).get("file_sha") != data_version(meta):
+            async with session_scope() as s:
+                meta["analysis"] = await analyze_table(s, meta)
+    # Read-only snapshot of the partners: a table task sees every OTHER table
+    # as it was before this pass (what a lookup reads -- data, column types,
+    # total-row markers -- does not change here) and never a half-updated one.
+    snapshot = copy.deepcopy(partners)
+    write_lock = asyncio.Lock()   # DB writes one table at a time (time/place minting)
+    reports_by_name: dict[str, dict] = {}
+
+    async def _one(name: str) -> None:
         meta = reg[name]["meta"]
+        view = {n: (meta if n == name else m) for n, m in snapshot.items()}
+        rep = await _refine_one(name, meta, view)
+        if rep is None:
+            return
+        async with write_lock:
+            await _write_one(name, meta, rep)
+        reports_by_name[name] = rep
+
+    async def _refine_one(name: str, meta: dict, partners: dict) -> dict | None:
         if router is not None:
             # the config decides whether retrieval waits for semantic verdicts
             # (a zero-model relink has no router and keeps the recorded value)
@@ -2453,13 +2542,12 @@ async def refine_registered(router, *, tables: list[str] | None = None, refresh:
                                          only_pending=pending and not reverify, log=log)
             except Exception as exc:  # one table must not stop the rest
                 log(f"[structured] FAILED verifying {name}: {type(exc).__name__}: {exc}")
-                reports.append({"table": name, "error": str(exc)})
-                continue
+                return {"table": name, "error": str(exc)}
         elif not refresh and (meta.get("refined") or {}).get("version") == REFINE_VERSION:
             migrate = meta.get("catalog_version") != CATALOG_VERSION
             if not relink and not migrate:
                 log(f"[structured] {name}: already refined ({REFINE_VERSION}), no LLM call")
-                continue
+                return None
             # no LLM: re-derive measures (older definitions re-split against the
             # measured dependencies), re-compile and re-test every stored query
             # on its exact SQL, re-derive tags and graph links
@@ -2470,6 +2558,7 @@ async def refine_registered(router, *, tables: list[str] | None = None, refresh:
                 meta["analysis"] = await analyze_table(s, meta)       # SQL only
             meta["measures"] = rebuild_measures(meta, all_types)
             revived = await revive_dropped(meta, all_types=all_types, partners=partners)
+            revived += await revive_failed_measures(meta, all_types=all_types, partners=partners)
             from backend.app.services.structured.value_domains import attach_value_domains
 
             async with session_scope() as s:
@@ -2493,8 +2582,7 @@ async def refine_registered(router, *, tables: list[str] | None = None, refresh:
                                             partners=partners, log=log)
         except Exception as exc:  # one table must not stop the rest
             log(f"[structured] FAILED refining {name}: {type(exc).__name__}: {exc}")
-            reports.append({"table": name, "error": str(exc)})
-            continue
+            return {"table": name, "error": str(exc)}
         # the FINAL catalog's concepts -> ontology classes (after repair and
         # verification); no LLM on a relink, and none when the task is absent
         from backend.app.services.structured.concepts import reconcile_concepts
@@ -2504,6 +2592,11 @@ async def refine_registered(router, *, tables: list[str] | None = None, refresh:
             rep["concepts"] = await reconcile_concepts(meta, concept_router, base_iri=_base_iri(), log=log)
         except Exception as exc:  # reconciliation must not lose the refined catalog
             log(f"[structured] {name}: concept reconciliation failed ({type(exc).__name__}: {exc})")
+        return rep
+
+    async def _write_one(name: str, meta: dict, rep: dict) -> None:
+        if "error" in rep:
+            return
         from backend.app.services.structured.db_load import ensure_value_indexes
 
         async with session_scope() as s:                          # SQL only
@@ -2523,7 +2616,39 @@ async def refine_registered(router, *, tables: list[str] | None = None, refresh:
             entry.setdefault("status", "complete")
             if entry.get("format"):
                 cache.put(entry)
-        reports.append({"table": name, **rep})
+        rep.setdefault("table", name)
+
+    # Dependency waves: a table looked up by another finishes first; tables
+    # that look each other up run one after the other; the rest run
+    # `concurrency` at a time.
+    deps = {n: {it.get("other_table") for it in reg[n]["meta"].get("lookups") or []} & set(names) - {n}
+            for n in names}
+    waves = dependency_waves(names, deps)
+    if concurrency is None:
+        from backend.app.core.config import get_settings
+
+        concurrency = int(((get_settings().app_config or {}).get("concurrency") or {})
+                          .get("table_refine") or 3)
+    sem = asyncio.Semaphore(max(1, concurrency))
+
+    async def _unit(group: list[str]) -> None:
+        async with sem:
+            for name in group:          # a cycle group runs sequentially
+                await _one(name)
+
+    for wave in waves:
+        if len(wave) > 1 or any(len(g) > 1 for g in wave):
+            log(f"[structured] refining {sum(len(g) for g in wave)} table(s) "
+                f"({len(wave)} unit(s), up to {concurrency} at a time): "
+                + ", ".join("+".join(g) for g in wave))
+        # every unit of the wave finishes before an error is raised (no task
+        # left running in the background); the first error then propagates,
+        # as the sequential loop did
+        results = await asyncio.gather(*[_unit(g) for g in wave], return_exceptions=True)
+        for r in results:
+            if isinstance(r, BaseException):
+                raise r
+    reports = [{"table": n, **reports_by_name[n]} for n in names if n in reports_by_name]
     if reports:
         async with session_scope() as s:
             await bump_version(s)
@@ -2540,3 +2665,56 @@ __all__ = [
     "test_item",
 ]
 _ = SECTIONS  # measures is one of the item sections
+
+
+def dependency_waves(names: list[str], deps: dict[str, set[str]]) -> list[list[list[str]]]:
+    """Schedule for :func:`refine_registered`: a list of waves, each a list of
+    units (a unit = tables run sequentially). A table runs in a wave after
+    every table it looks up. Tables that look each other up (a cycle) form
+    ONE unit, ordered by name. Deterministic: names sorted within a wave."""
+    # strongly connected components (Tarjan), so a cycle becomes one unit
+    index: dict[str, int] = {}
+    low: dict[str, int] = {}
+    stack: list[str] = []
+    on: set[str] = set()
+    comps: list[list[str]] = []
+    counter = [0]
+
+    def strong(v: str) -> None:
+        index[v] = low[v] = counter[0]
+        counter[0] += 1
+        stack.append(v)
+        on.add(v)
+        for w in sorted(deps.get(v) or ()):
+            if w not in index:
+                strong(w)
+                low[v] = min(low[v], low[w])
+            elif w in on:
+                low[v] = min(low[v], index[w])
+        if low[v] == index[v]:
+            comp = []
+            while True:
+                w = stack.pop()
+                on.discard(w)
+                comp.append(w)
+                if w == v:
+                    break
+            comps.append(sorted(comp))
+
+    for n in sorted(names):
+        if n not in index:
+            strong(n)
+    comp_of = {n: i for i, c in enumerate(comps) for n in c}
+    cdeps = {i: {comp_of[d] for n in c for d in deps.get(n) or () if d in comp_of} - {i}
+             for i, c in enumerate(comps)}
+    level: dict[int, int] = {}
+
+    def lvl(i: int) -> int:
+        if i not in level:
+            level[i] = 1 + max((lvl(j) for j in cdeps[i]), default=-1)
+        return level[i]
+
+    waves: dict[int, list[list[str]]] = {}
+    for i, c in enumerate(comps):
+        waves.setdefault(lvl(i), []).append(c)
+    return [sorted(waves[k]) for k in sorted(waves)]

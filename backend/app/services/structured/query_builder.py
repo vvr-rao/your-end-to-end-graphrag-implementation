@@ -81,6 +81,12 @@ class Built:
     # WHERE conditions the compiler added on its own (total rows vs parts,
     # empty listing keys) -- not written in the spec.
     added_conditions: list[str] = field(default_factory=list)
+    # The pieces a row count needs (see structured.preview): the FROM clause
+    # (table + join) and every WHERE condition with where it came from --
+    # {"sql", "kind": param|fixed|total|empty, "cond" (spec entry, param/fixed),
+    #  "column"/"value"/"reads" (total), "columns" (empty)}.
+    from_sql: str = ""
+    where_parts: list[dict] = field(default_factory=list)
 
 
 def _q(ident: str) -> str:
@@ -120,6 +126,14 @@ class _Ctx:
         self._seen: set[str] = set()
         self.aliases: set[str] = set()
         self.fn_alias: dict[str, str] = {}     # raw column sql -> alias of fn(column) in select
+        # (table, column) whose total row the query's OWN where already rules
+        # out (a literal exclusion of the total value, or a literal = another
+        # value): an optional param there, left out, means "every value",
+        # never "the total" -- the total default would contradict the
+        # exclusion and the query could never return a row (2026-12-01: every
+        # measure of a table with published totals excluded the total value
+        # AND defaulted to it).
+        self.total_excluded: set[tuple[str, str]] = set()
 
     @property
     def tables(self) -> list[str]:
@@ -241,6 +255,8 @@ def _where(ctx: _Ctx, cond: dict) -> str:
     total = None
     if not (isinstance(cond.get("column"), dict) and cond["column"].get("fn")):
         total = (ctx.totals.get(tbl) or {}).get(out)
+    if (tbl, out) in ctx.total_excluded:
+        total = None
     if op in {"is_null", "not_null"}:
         return f"{sql} IS {'NOT ' if op == 'not_null' else ''}NULL"
     has_param, has_value = cond.get("param") not in (None, ""), "value" in cond
@@ -332,8 +348,9 @@ def _used_columns(ctx: _Ctx, spec: dict) -> tuple[set[tuple[str, str]], set[tupl
     return used, filtered
 
 
-def _total_conditions(ctx: _Ctx, spec: dict) -> list[str]:
-    """Where conditions that keep totals and their parts from being mixed."""
+def _total_conditions(ctx: _Ctx, spec: dict, parts: list[dict] | None = None) -> list[str]:
+    """Where conditions that keep totals and their parts from being mixed.
+    ``parts`` (optional) receives one description per condition."""
     if not ctx.totals:
         return []
     used, filtered = _used_columns(ctx, spec)
@@ -345,20 +362,59 @@ def _total_conditions(ctx: _Ctx, spec: dict) -> list[str]:
             sql = ctx.ref({"column": col, "table": tbl})[0]
             if (tbl, col) in used:
                 out.append(f"{sql} IS DISTINCT FROM {_lit(value)}")
+                if parts is not None:
+                    parts.append({"sql": out[-1], "kind": "total", "column": col, "value": value,
+                                  "reads": "parts"})
                 continue
             groups = [g for g in (ctx.total_groups.get(tbl) or {}).get(col) or []
                       if g in ctx.columns[tbl] and g != col]
             if not groups:
                 out.append(f"{sql} = {_lit(value)}")
+                if parts is not None:
+                    parts.append({"sql": out[-1], "kind": "total", "column": col, "value": value,
+                                  "reads": "totals"})
                 continue
             # the total where the group has one; the group's own rows where it has none
-            match = " AND ".join(f"{_TOTAL_ALIAS}.{_q(g)} = {_q(tbl)}.{_q(g)}" for g in groups)
+            # IS NOT DISTINCT FROM: a group whose key is empty (NULL) still has its
+            # total (an annual row with no quarter); "=" never matches NULL, so
+            # such groups read their total AND every part, counting them twice
+            match = " AND ".join(f"{_TOTAL_ALIAS}.{_q(g)} IS NOT DISTINCT FROM {_q(tbl)}.{_q(g)}"
+                                 for g in groups)
             out.append(f"({sql} = {_lit(value)} OR NOT EXISTS (SELECT 1 FROM {_q(tbl)} AS {_TOTAL_ALIAS} "
                        f"WHERE {_TOTAL_ALIAS}.{_q(col)} = {_lit(value)} AND {match}))")
+            if parts is not None:
+                parts.append({"sql": out[-1], "kind": "total", "column": col, "value": value,
+                              "reads": "totals", "groups_by": groups})
     return out
 
 
 _TOTAL_ALIAS = '"yegi_total"'
+
+
+def _totals_excluded_by_where(ctx: _Ctx, conds: list) -> set[tuple[str, str]]:
+    """(table, column) pairs whose total value a literal condition of the
+    query rules out: ``not_in`` / ``!=`` naming the total value, or ``=`` /
+    ``in`` with literal values that do not include it."""
+    out: set[tuple[str, str]] = set()
+    for cond in conds:
+        if not isinstance(cond, dict) or cond.get("param") not in (None, "") or "value" not in cond:
+            continue
+        col = cond.get("column")
+        if isinstance(col, dict) and col.get("fn"):
+            continue
+        try:
+            _sql, _t, tbl, name = ctx.ref(col)
+        except QuerySpecError:
+            continue
+        total = (ctx.totals.get(tbl) or {}).get(name)
+        if total is None:
+            continue
+        op = str(cond.get("op") or "=").lower()
+        vals = cond["value"] if isinstance(cond["value"], list) else [cond["value"]]
+        named = str(total) in {str(v) for v in vals}
+        if (op in {"not_in", "!=", "<>"} and named) or (op in {"=", "in"} and not named):
+            out.add((tbl, name))
+    return out
 
 
 def _empty_key_condition(ctx: _Ctx, spec: dict, keys: list) -> tuple[str | None, list[str]]:
@@ -474,6 +530,7 @@ def build_sql(spec: dict, table: str, columns: dict[str, dict[str, str]], *,
     elif spec.get("distinct"):
         head += "DISTINCT "
     sql = head + ", ".join(parts) + f" FROM {_q(table)}"
+    from_start = len(sql) - len(_q(table))
 
     if join:
         on = join.get("on") or []
@@ -486,9 +543,14 @@ def build_sql(spec: dict, table: str, columns: dict[str, dict[str, str]], *,
                 raise QuerySpecError(f"join columns {table}.{a} = {ctx.other}.{b} do not exist")
             conds.append(f"{_q(table)}.{_q(a)} = {_q(ctx.other)}.{_q(b)}")
         sql += f" JOIN {_q(ctx.other)} ON " + " AND ".join(conds)
+    from_sql = sql[from_start:]
 
-    added = _total_conditions(ctx, spec)
+    total_parts: list[dict] = []
+    added = _total_conditions(ctx, spec, total_parts)
+    ctx.total_excluded = _totals_excluded_by_where(ctx, spec.get("where") or [])
     where = [_where(ctx, c) for c in spec.get("where") or []] + added
+    where_parts = [{"sql": w, "kind": "param" if c.get("param") not in (None, "") else "fixed", "cond": c}
+                   for w, c in zip(where, spec.get("where") or [], strict=False)] + total_parts
     if distinct_on:
         keys = list(spec.get("distinct_on") or [])
     elif has_agg:
@@ -502,6 +564,7 @@ def build_sql(spec: dict, table: str, columns: dict[str, dict[str, str]], *,
     if empty_cond:
         where.append(empty_cond)
         added = [*added, empty_cond]
+        where_parts.append({"sql": empty_cond, "kind": "empty", "columns": list(empty_excluded)})
     if where:
         sql += " WHERE " + " AND ".join(where)
 
@@ -562,7 +625,8 @@ def build_sql(spec: dict, table: str, columns: dict[str, dict[str, str]], *,
         else:
             raise QuerySpecError(f"limit must be 1..{MAX_LIMIT} or {{\"param\": \"n\"}}")
     return Built(sql=sql, params=list(ctx.params.values()), tables=set(ctx.tables),
-                 empty_excluded=empty_excluded, added_conditions=added)
+                 empty_excluded=empty_excluded, added_conditions=added,
+                 from_sql=from_sql, where_parts=where_parts)
 
 
 def merge_params(built: Built, declared: list[dict] | None) -> list[dict]:

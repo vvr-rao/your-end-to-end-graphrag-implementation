@@ -25,12 +25,18 @@ SENTINELS = ("stats.json", "manifest.json", "cost.json")
 
 def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--dir", default=None, help="prune-expand version folder (default: newest)")
+    ap.add_argument("--dir", default=None, help="prune-expand or expand-only version folder (default: newest)")
     args = ap.parse_args(argv)
 
-    pe = Path(args.dir) if args.dir else latest_version_dir("prune-expand")
+    if args.dir:
+        pe = Path(args.dir)
+    else:
+        # prune-expand and expand-only are the same build step; newest wins.
+        found = [d for d in (latest_version_dir("prune-expand"),
+                             latest_version_dir("expand-only")) if d is not None]
+        pe = max(found, key=lambda d: d.name) if found else None
     if pe is None or not pe.is_dir():
-        print("[pe] no prune-expand version folder found.", file=sys.stderr)
+        print("[pe] no prune-expand / expand-only version folder found.", file=sys.stderr)
         return 1
 
     missing = [s for s in SENTINELS if not (pe / s).exists()]
@@ -46,7 +52,9 @@ def main(argv: list[str]) -> int:
         print("[pe] cost report:", json.dumps(cost, indent=2))
     except Exception:
         pass
-    build_state.record_step("prune-expand", {"path": str(pe)})
+    # One tracker step for both (same place in the build order); `op` says which ran.
+    op = "expand-only" if "expand-only" in pe.name else "prune-expand"
+    build_state.record_step("prune-expand", {"path": str(pe), "op": op})
     print(pe)  # LAST line
     return 0
 

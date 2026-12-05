@@ -271,5 +271,64 @@ def test_table_selector_binds_evaluation_only_when_structured_data_is_used(monke
     monkeypatch.setattr(tpm, "_task_specs", lambda: specs)
     monkeypatch.setattr(tpm, "STAGE_TASKS", {"evaluation": tuple(specs)})
     lim = {("anthropic", "m"): {"itpm": 2_000_000, "otpm": 400_000, "rpm": 4_000}}
-    assert tpm.stage_suggestions(lim, structured=True)["evaluation"]["task"] == "table_query_select"
-    assert tpm.stage_suggestions(lim, structured=False)["evaluation"]["task"] == "answer_simple_qa"
+    with_tables = tpm.stage_suggestions(lim, structured=True)["evaluation"]
+    without = tpm.stage_suggestions(lim, structured=False)["evaluation"]
+    assert with_tables["value"] < without["value"]
+    # Without tables the selector's ~100k-token prompt plays no part at all.
+    specs.pop("table_query_select")
+    monkeypatch.setattr(tpm, "STAGE_TASKS", {"evaluation": tuple(specs)})
+    assert tpm.stage_suggestions(lim, structured=False)["evaluation"]["value"] == without["value"]
+
+
+# --------------------------------------------------------------------------
+# evaluation: questions at once, sized per WHOLE question
+# --------------------------------------------------------------------------
+
+_Q_SPECS = {t: {"provider": "openai", "model": "m", "max_tokens": 8192}
+            for t in ("question_parse", "question_relations", "query_decompose",
+                      "entity_probes", "answer_simple_qa", "table_query_select")}
+
+
+def _eval_suggestion(monkeypatch, limits, structured=False):
+    monkeypatch.setattr(tpm, "_task_specs", lambda: _Q_SPECS)
+    monkeypatch.setattr(tpm, "STAGE_TASKS", {"evaluation": tuple(_Q_SPECS)})
+    return tpm.stage_suggestions({("openai", "m"): limits}, structured=structured)["evaluation"]
+
+
+def test_questions_at_once_follow_the_keys_own_limits(monkeypatch):
+    """Two keys, 20x apart in TPM: the suggestion is 20x apart (not one blanket number)."""
+    low = _eval_suggestion(monkeypatch, {"tpm": 2_000_000, "rpm": 100_000})
+    high = _eval_suggestion(monkeypatch, {"tpm": 40_000_000, "rpm": 100_000})
+    assert low["task"].startswith("one whole question")
+    tin = sum(tpm.call_shape(t, _Q_SPECS[t])[0] * n for t, n in tpm.QUESTION_CALLS.items())
+    tout = sum(tpm.call_shape(t, _Q_SPECS[t])[1] * n for t, n in tpm.QUESTION_CALLS.items())
+    per_worker = (tin + tout) * tpm.QUESTIONS_PER_WORKER_MINUTE
+    assert low["value"] == int(2_000_000 * tpm.TARGET_UTILISATION / per_worker)
+    assert high["value"] == min(int(40_000_000 * tpm.TARGET_UTILISATION / per_worker), tpm.MAX_SUGGESTION)
+    assert high["value"] > 10 * low["value"]
+
+
+def test_requests_per_minute_also_bound_questions(monkeypatch):
+    sg = _eval_suggestion(monkeypatch, {"tpm": 10**12, "rpm": 500})
+    reqs = sum(tpm.QUESTION_CALLS.values()) * tpm.QUESTIONS_PER_WORKER_MINUTE
+    assert sg["value"] == int(500 * tpm.TARGET_UTILISATION / reqs)
+
+
+def test_data_tables_lower_the_questions_at_once(monkeypatch):
+    lim = {"tpm": 20_000_000, "rpm": 100_000}
+    assert (_eval_suggestion(monkeypatch, lim, structured=True)["value"]
+            < _eval_suggestion(monkeypatch, lim, structured=False)["value"])
+
+
+def test_a_whole_question_is_never_sized_looser_than_one_of_its_calls(monkeypatch):
+    lim = {"tpm": 5_000_000, "rpm": 100_000}
+    sg = _eval_suggestion(monkeypatch, lim)
+    tin, tout, large = tpm.call_shape("answer_simple_qa", _Q_SPECS["answer_simple_qa"])
+    assert sg["value"] <= tpm.suggest(lim, tout, tin, large)
+
+
+@pytest.mark.parametrize("preset", PRESETS)
+def test_every_question_task_is_routed_in_every_preset(preset):
+    routed = _tasks(preset)
+    missing = [t for t in {**tpm.QUESTION_CALLS, **tpm.QUESTION_STRUCTURED_CALLS} if t not in routed]
+    assert not missing, f"{preset} does not route: {missing}"

@@ -193,7 +193,7 @@ async def test_retrieval_finds_table_via_entity_and_runs_stored_sql(db, data, tm
     ev, plan = await structured_evidence("copper price?", router=router, entity_ids=[copper],
                                          class_ids=[], qvec=None)
     assert len(ev) == 1 and ev[0]["rows"] == [["Copper", "2024-01-01", "8500"]]
-    assert plan["retried"] and "Inline SQL or a query spec is refused" in plan["calls"][1]["error"]
+    assert plan["retried"] and "Inline SQL or a spec under another key is" in plan["calls"][1]["error"]
     async with db() as s:                                 # model-written SQL is never run
         assert (await s.execute(text('SELECT count(*) FROM graphrag."prices"'))).scalar() == 3
 

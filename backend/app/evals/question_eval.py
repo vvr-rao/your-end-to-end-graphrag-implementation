@@ -98,7 +98,15 @@ def trace_from_result(question: str, result: Any) -> dict[str, Any]:
             # that was never shown apart from one the picker declined
             **({"structured_selection": {k: v for k, v in (result.parsed.get("structured_data") or {}).items()
                                          if k in ("candidates", "ranked_queries", "reason", "no_match",
-                                                  "select_error", "unavailable_action") and v}}
+                                                  "select_error", "unavailable_action", "preview",
+                                                  "form_cut") and v},
+                                      # what ran: stored query or query form, and with which values
+                                      **({"calls": [{k: c.get(k) for k in ("table", "query_id", "source",
+                                                                           "form", "params", "row_count",
+                                                                           "error", "retry") if c.get(k)}
+                                                    for c in (result.parsed.get("structured_data") or {})
+                                                    .get("calls") or []]}
+                                         if (result.parsed.get("structured_data") or {}).get("calls") else {})}
                if result.parsed.get("structured_data") is not None else {}),
             **({"usage_by_task": result.parsed["usage_by_task"]}
                if result.parsed.get("usage_by_task") else {}),
@@ -107,24 +115,35 @@ def trace_from_result(question: str, result: Any) -> dict[str, Any]:
 
 async def traces_by_retrieval(questions: list[str], *, mode: str = "simple_qa",
                               answer: bool = False, log=print, structured: bool = False,
+                              concurrency: int = 1,
                               ) -> tuple[list[dict[str, Any]], float]:
+    """Trace each question; `concurrency` questions run at once in this process
+    (each has its own model clients and database sessions). Order is kept."""
+    import asyncio
+
     from backend.app.services.retrieval import retrieve_and_answer
 
-    traces: list[dict[str, Any]] = []
-    cost = 0.0
-    for i, q in enumerate(questions, 1):
-        res = await retrieve_and_answer(q, mode=mode, persist=False, answer_question=answer,
-                                        multi_round=answer,
-                                        use_structured_data=True if structured else None)
-        cost += res.cost_usd
-        traces.append(trace_from_result(q, res))
-        log(f"[eval-questions] {i}/{len(questions)} traced")
-    return traces, cost
+    sem = asyncio.Semaphore(max(1, int(concurrency)))
+    done = 0
+
+    async def one(q: str) -> tuple[dict[str, Any], float]:
+        nonlocal done
+        async with sem:
+            res = await retrieve_and_answer(q, mode=mode, persist=False, answer_question=answer,
+                                            multi_round=answer,
+                                            use_structured_data=True if structured else None)
+        done += 1
+        log(f"[eval-questions] {done}/{len(questions)} traced")
+        return trace_from_result(q, res), float(res.cost_usd or 0.0)
+
+    rows = await asyncio.gather(*(one(q) for q in questions))
+    return [t for t, _ in rows], sum(c for _, c in rows)
 
 
 def traces_in_batches(questions: list[str], *, mode: str = "simple_qa",
                       answer: bool = False, batch_size: int = 25,
                       traces_dir: Path, log=print, structured: bool = False,
+                      concurrency: int = 1,
                       ) -> tuple[list[dict[str, Any]], float]:
     """Run retrieval `batch_size` questions per child process, saving each batch's
     traces under `traces_dir`. One process for a whole test set holds its memory
@@ -157,6 +176,8 @@ def traces_in_batches(questions: list[str], *, mode: str = "simple_qa",
                 cmd.append("--answer")
             if structured:
                 cmd.append("--use-structured-data")
+            if concurrency > 1:
+                cmd += ["--concurrency", str(concurrency)]
             log(f"[eval-questions] batch {b + 1}/{n_batches} "
                 f"(questions {b * size + 1}-{b * size + len(batch)})")
             rc = subprocess.run(cmd, check=False).returncode
@@ -172,11 +193,11 @@ def traces_in_batches(questions: list[str], *, mode: str = "simple_qa",
 
 
 async def run_batch_file(questions_file: Path, out: Path, *, mode: str,
-                         answer: bool, structured: bool = False) -> None:
+                         answer: bool, structured: bool = False, concurrency: int = 1) -> None:
     """Child side of traces_in_batches: trace one batch and write it atomically."""
     questions = json.loads(questions_file.read_text(encoding="utf-8"))
     traces, cost = await traces_by_retrieval(questions, mode=mode, answer=answer,
-                                             structured=structured)
+                                             structured=structured, concurrency=concurrency)
     tmp = out.with_suffix(".tmp")
     tmp.write_text(json.dumps({"traces": traces, "cost_usd": cost}, default=str,
                               ensure_ascii=False), encoding="utf-8")
@@ -299,7 +320,8 @@ def _row(t: dict[str, Any], tq: Any, kinds: dict, levels: dict, names: dict,
         "retrieval": retrieval_metrics(ranked, gold, k) if gold else None,
         "answers": (answer_metrics(
             [(text_of or {}).get(c, "") for c in t.get("evidence_chunk_ids") or []],
-            tq.answer_strings, match=tq.answer_match, reply=t.get("answer", ""))
+            tq.answer_strings, match=tq.answer_match, reply=t.get("answer", ""),
+            aliases=tq.answer_aliases)
             if tq and tq.answer_strings else None),
     }
     if isinstance(t.get("round1"), dict):

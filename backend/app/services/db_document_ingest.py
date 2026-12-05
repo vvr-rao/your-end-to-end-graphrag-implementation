@@ -41,6 +41,7 @@ from backend.app.services.embed_compress import (
     EMBED_INPUT_CAP_TOKENS,
     compress_for_embed,
     count_embed_tokens,
+    embed_long_texts,
 )
 from backend.app.services.embeddings import Embedder
 from backend.app.services.evaluated_summarizer import (
@@ -293,46 +294,25 @@ async def ingest_documents_folder(
     await ensure_embedding_model(embedder)
     chunk_vectors = await embedder.embed(all_chunk_texts)
 
-    # Doc-level embedding inputs: if any summary exceeds the 8K cap,
-    # recursively compress it for the embedding call ONLY. The full
-    # summary still gets stored in documents.text_summary below.
-    cost_before_compress = router.total_cost_usd
-    doc_embed_inputs: list[str] = []
-    # Per-document record of what actually got embedded, stamped into
-    # documents.extra_metadata below. Truncation used to be reported only as
-    # an anonymous "[embed] N/M inputs truncated" line with no way to tell
-    # WHICH document lost its tail; this makes it queryable after the fact.
-    embed_input_meta: list[dict[str, Any]] = []
-    for sd, _orig in zip(summarized, fresh, strict=True):
-        compressed = await _compress_summary_for_embed(sd.text, router)
-        doc_embed_inputs.append(compressed)
-        tok = _count_embed_tokens(compressed)
-        embed_input_meta.append({
-            "compressed": compressed is not sd.text and compressed != sd.text,
-            "tokens": tok,
-            "truncated": bool(tok and tok > _EMBED_INPUT_CAP_TOKENS),
-        })
-    _n_trunc = sum(1 for m in embed_input_meta if m["truncated"])
-    if _n_trunc:
-        log.warning(
-            "%d document(s) still exceed the %s-token embedding cap after "
-            "compression and will be hard-truncated: %s",
-            _n_trunc, f"{_EMBED_INPUT_CAP_TOKENS:,}",
-            ", ".join(
-                o.path.name
-                for o, m in zip(fresh, embed_input_meta, strict=True)
-                if m["truncated"]
-            ),
-        )
-    compress_cost = router.total_cost_usd - cost_before_compress
-    if compress_cost > 0:
-        print(
-            f"[ingest] oversize-summary compression cost: "
-            f"${compress_cost:.4f}"
-        )
-        summary.summarization_cost_usd += compress_cost
-
-    doc_vectors = await embedder.embed(doc_embed_inputs)
+    # Doc-level vectors: a summary over the 8K embedding cap is split into
+    # pieces under the cap, each piece embedded, and the vectors averaged
+    # (token-weighted, L2-normalised) -- no LLM call, nothing truncated. The
+    # full summary is still stored in documents.text_summary below.
+    # (Until 2026-12-01 an LLM loop shrank the summary first: ~100 s per call
+    # on long drug labels, and rewriting a summary barely shrank it.)
+    doc_vectors, _piece_meta = await embed_long_texts(
+        [sd.text for sd in summarized], embedder, target_tokens=_EMBED_INPUT_CAP_TOKENS)
+    # Per-document record of what got embedded, stamped into
+    # documents.extra_metadata below.
+    embed_input_meta: list[dict[str, Any]] = [
+        {"compressed": False, "pieces": m["pieces"], "tokens": m["tokens"],
+         "truncated": m["truncated"], "method": "split_average" if m["pieces"] > 1 else "whole"}
+        for m in _piece_meta
+    ]
+    for o, m in zip(fresh, embed_input_meta, strict=True):
+        if m["pieces"] > 1:
+            print(f"[ingest] {o.path.name}: summary {m['tokens']:,} tokens > "
+                  f"{_EMBED_INPUT_CAP_TOKENS:,} cap; embedded as {m['pieces']} piece(s), averaged")
     summary.embedding_cost_usd = embedder.total_cost_usd
     print(f"[ingest] embedding done: ${summary.embedding_cost_usd:.4f}")
 

@@ -160,3 +160,44 @@ async def test_prune_expand_compacts_the_input_by_default(
         assert compacted and all(c["compact_description"] == "Mock short text." for c in compacted)
     else:
         assert not compacted and (merged_dir / "merged.json").read_text() == before
+
+
+@pytest.mark.asyncio
+@pytest.mark.skipif(not OCRE_ZIP.exists(), reason="OCRe.zip not available")
+async def test_expand_only_keeps_every_source_class(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """expand-only = prune-expand without the prune: every source class of the
+    merge survives (prune-expand drops the ones the corpus never matched), and
+    the new classes are still added."""
+    from backend.app.services.llm_router import LLMRouter
+
+    docs_dir = tmp_path / "docs"
+    docs_dir.mkdir()
+    (docs_dir / "sample.txt").write_text(
+        "Clinical trials use randomized controlled designs to evaluate intervention safety."
+    )
+    monkeypatch.setattr(LLMRouter, "chat", _stub_chat_factory())
+    out_root = tmp_path / "out"
+    out_root.mkdir()
+    merged_dir = run_merge(input_ontologies=[OCRE_ZIP], output_root=out_root)
+    source = json.loads((merged_dir / "merged.json").read_text())["classes_dict"]
+
+    eo_dir = await pipeline_llm.expand_only_full_async(
+        input_folder=merged_dir, documents_dir=docs_dir, output_root=out_root,
+        max_hops=1, max_cost_usd=10.0, dry_run=False,
+    )
+    pe_dir = await pipeline_llm.prune_and_expand_async(
+        input_folder=merged_dir, documents_dir=docs_dir, output_root=out_root,
+        max_hops=1, max_cost_usd=10.0, dry_run=False,
+    )
+
+    assert eo_dir.name.endswith("-expand-only")
+    assert json.loads((eo_dir / "manifest.json").read_text())["operation"] == "expand-only"
+    eo = json.loads((eo_dir / "merged.json").read_text())["classes_dict"]
+    pe = json.loads((pe_dir / "merged.json").read_text())["classes_dict"]
+
+    assert set(source) <= set(eo), "expand-only must keep every source class"
+    assert len(pe) < len(eo), "prune-expand prunes; expand-only does not"
+    new = [i for i, c in eo.items() if "MockedNewConcept" in (c.get("labels") or [])]
+    assert len(new) == 1

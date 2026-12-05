@@ -4942,9 +4942,13 @@ def table_query_select(question: str, catalogs: list[dict[str, Any]],
                        max_calls: int = 4,
                        inventory: list[dict[str, Any]] | None = None,
                        doc_context: list[dict[str, Any]] | None = None,
-                       relevance: list[dict[str, Any]] | None = None) -> tuple[str, str]:
+                       relevance: list[dict[str, Any]] | None = None,
+                       preview: list[dict[str, Any]] | None = None) -> tuple[str, str]:
     """Decide whether a question needs table data and which stored query to run,
-    or which tables' metadata describes them (questions about the tables)."""
+    or which tables' metadata describes them (questions about the tables).
+    ``preview``: what the program measured for the calls proposed in the first
+    reply (row counts, rows left out per condition, short results); the reply
+    to it is final."""
     from datetime import date
 
     today = date.today().isoformat()
@@ -4954,8 +4958,18 @@ def table_query_select(question: str, catalogs: list[dict[str, Any]],
         "description, columns and a CATALOG of stored, tested queries (measures, metrics, "
         "filters, queries, lookups), each with its parameters and a read-only definition "
         "of what it does. A program runs the stored query exactly as it was tested; you "
-        "only choose a query and fill its parameter values. You never write SQL or a query "
-        "definition: a call that contains one is refused.\n\n"
+        "only choose a query and fill its parameter values. You never write SQL. Only when no "
+        "stored query answers a part may you fill a QUERY FORM for it (rule 5).\n\n"
+        "PREVIEW: your first reply is a PROPOSAL. The program runs every proposed call and "
+        "shows you, per call: rows_selected (source rows that pass all its conditions), "
+        "left_out_by_condition (for each condition you did not fill yourself -- a fixed "
+        "condition stored with the query, or a program rule such as total rows -- how many "
+        "rows that condition alone leaves out), result_rows, the result columns, any error, "
+        "and the result rows only when the result is ONE row or a list call returns no more "
+        "rows than the values listed. You then send your FINAL calls. So when a stored query "
+        "may answer a part but you doubt one of its conditions or its population, PROPOSE it: "
+        "the preview measures it. A condition that leaves out 0 rows does not change the "
+        "result.\n\n"
         "1. Decide if the question needs data from these tables (numbers, lists, dates, "
         "counts or records they hold). If the question is about something the tables do "
         "not contain, answer needed=false.\n"
@@ -5008,8 +5022,11 @@ def table_query_select(question: str, catalogs: list[dict[str, Any]],
         "measure (operation 'one value per observation') or any other row-level query "
         "returns the PARTS of a total, not the total: the program refuses such a call marked "
         "total when a stored aggregate of the same quantity exists, and names it. When no "
-        "stored query computes the total, still mark the call total; its rows are then "
-        "reported as parts, not as a total.\n"
+        "stored query computes the total, RESHAPE a query that reads exactly the requested "
+        "population with aggregate sum: the program adds the rows up only when the stored "
+        "definitions allow it (it refuses averages, rates, distinct counts, mixed units, top-N "
+        "lists, and stocks over time, and says what to fix). Otherwise still mark the call "
+        "total; its rows are then reported as parts, not as a total.\n"
         f"   Use at most {max_calls} calls in total.\n"
         "   IDENTIFIERS: never fill an identifier (an id, code or accession number) from "
         "memory or by guessing which value belongs to an item. Use an identifier value only "
@@ -5043,7 +5060,7 @@ def table_query_select(question: str, catalogs: list[dict[str, Any]],
         "   RESHAPE: when no stored query performs a needed aggregation, grouping, ordering "
         "or limit, keep a stored query that reads the right rows (its filters and params "
         "unchanged) and add \"reshape\" to the call: {\"aggregate\": [{\"fn\": "
-        "\"max\"|\"min\"|\"avg\"|\"count\", \"column\": \"<numeric result column>\"}], "
+        "\"max\"|\"min\"|\"avg\"|\"count\"|\"sum\", \"column\": \"<numeric result column>\"}], "
         "\"group_by\": [\"<categorical or period result column>\"], \"order_by\": "
         "[{\"column\": \"<numeric result column, or an aggregate as fn_column>\", "
         "\"dir\": \"desc\"}], \"limit\": n} (any subset). Columns are the query's "
@@ -5103,15 +5120,33 @@ def table_query_select(question: str, catalogs: list[dict[str, Any]],
         f"only when the question asks for it). Today is {today}.\n"
         "3. NO MATCH: when no stored query of these tables answers a part of the question -- "
         "not with a list of values, a reshape, or by reading its answer from listed rows -- "
+        "and no query form can (rule 5), "
         "do not approximate it with a query that answers something else -- list that part "
         "in no_match with the reason (which catalog ids you considered and why none fits). "
         "A stored query whose filters and params cover the part DOES answer it: fill its "
-        "params instead.\n"
+        "params instead. Do not give up on a stored query because of one of its fixed "
+        "conditions before the preview has measured it.\n"
         "4. Each call answers ONE part with ONE stored query of the table you name: "
         "{\"table\", \"query_id\", \"params\"} (plus \"listing\" when it is a listing, and "
         "\"reshape\" when you reshape its result). The "
         "query_id must belong to that table. Use only the parameter names the query "
-        "declares; give every parameter not marked optional a value of its type.\n\n"
+        "declares; give every parameter not marked optional a value of its type.\n"
+        "5. QUERY FORM (last resort): when no stored query answers a part -- not reshaped, "
+        "listed, chained or with a list of values -- fill a form instead of a query_id: "
+        "{\"table\": \"<one candidate table>\", \"form\": {\"select\": [\"<column>\" | "
+        "{\"agg\": \"sum|avg|min|max|count|count_distinct\", \"column\": \"<column>\" (omit "
+        "for count of rows), \"as\": \"<name>\"}], \"where\": [{\"column\": \"<column>\", "
+        "\"op\": \"= != < <= > >= between in not_in contains ilike is_null not_null\", "
+        "\"value\": <value, a list for in/not_in/between>}], \"group_by\": [\"<column>\"], "
+        "\"order_by\": [{\"column\": \"<column or an \"as\" name>\", \"dir\": "
+        "\"asc|desc\"}], \"limit\": n, \"distinct\": false}}. A column may be "
+        "{\"column\": \"<date column>\", \"fn\": \"year|month|quarter\"}. Only columns of "
+        "that table; no joins. Values follow the same rules as parameters (valid values, "
+        "never guessed identifiers); a where value may also be {\"param\": \"<name>\"} with "
+        "that name in params (e.g. filled from_call). The program applies the table's "
+        "total-row rule to a form too (a published total is never added to its parts). At "
+        "most 2 form calls; a form's result is reported as not verified, so prefer any stored "
+        "query that fits.\n\n"
         "Return JSON only."
     )
     # Layout for prompt caching: everything that is the same across questions
@@ -5134,6 +5169,17 @@ def table_query_select(question: str, catalogs: list[dict[str, Any]],
                       "the failed call it replaces in \"retry_of\" (its number in the failures "
                       "list, from 1). If no stored query can answer the part, report it in "
                       "no_match instead.\n" + _j(failures))
+    preview_block = ""
+    if preview:
+        preview_block = ("\n\nPREVIEW OF YOUR PROPOSED CALLS (measured by the program; this reply is "
+                         "FINAL -- the calls you return now are run for the answer). Keep a call whose "
+                         "preview shows it reads the population the part asks about; replace one whose "
+                         "rows_selected is 0 because a value is wrong, whose error names a fix, or "
+                         "where a condition leaves out rows the part needs (then pick a query without "
+                         "it, or fill a form). A condition that leaves out 0 rows does not change the "
+                         "result: keep that query. Rows shown here are already results you may use in "
+                         "later calls. Return the full list of final calls (repeat a call to keep it) "
+                         "and no_match only for parts nothing can answer:\n" + _j(preview))
     inv_block = ("\n\nALL TABLES (every loaded table; describe any of them):\n"
                  + _j(inventory)) if inventory else ""
     doc_block = ""
@@ -5149,9 +5195,10 @@ def table_query_select(question: str, catalogs: list[dict[str, Any]],
             'Return JSON: {"needed": true|false, "reason": "...", "describe": ["<table>"], '
             '"calls": [{"table": "...", '
             '"query_id": "<catalog id>", "params": {"name": value | {"from_call": 1, "column": "..."}}, '
-            '"listing": false, "reshape": null, "scope": null, "retry_of": null}], '
+            '"listing": false, "reshape": null, "scope": null, "retry_of": null}'
+            ' | {"table": "...", "form": {...}, "params": {}}], '
             '"no_match": [{"part": "<part of the question>", "reason": "..."}]}'
-            + rel_block + doc_block + fail_block + f"\n\nQUESTION: {question}")
+            + rel_block + doc_block + preview_block + fail_block + f"\n\nQUESTION: {question}")
     return system, user
 
 PROMPTS = {
@@ -5397,4 +5444,51 @@ def endpoint_class_review(items: list[dict[str, Any]], roots: list[dict[str, str
     user = (f"ROOTS:\n{menu}\n\nCLASSES:\n{lines}\n\n"
             'Return JSON: {"decisions": [{"id": ..., "verdict": "keep"|"drop", '
             '"parent": "<ROOT label or CURRENT>", "definition": "..."}]}')
+    return system, user
+
+
+def _source_relation_lines(pairs: list[dict]) -> str:
+    def side(x: dict) -> str:
+        parents = ", ".join(x.get("parents") or []) or "none"
+        return (f'"{x["label"]}" [from {x.get("source", "?")}; parents: {parents}] '
+                f'{(x.get("desc") or "")[:220]}')
+    return "\n".join(f'{p["id"]}. A={side(p["a"])}\n   B={side(p["b"])}' for p in pairs)
+
+
+def source_class_relation_judge(pairs: list[dict]) -> tuple[str, str]:
+    """Relate pairs of EXISTING classes from different source ontologies.
+
+    `pairs`: [{"id", "a": {label, iri, desc, parents, source}, "b": {...}}].
+    Returns JSON {"decisions": [{"id", "relation", "reason"}]} with relation in
+    equivalent | a_subclass_of_b | b_subclass_of_a | overlap | different.
+    """
+    system = (
+        "You compare pairs of classes that come from DIFFERENT published "
+        "ontologies and decide how the two concepts relate. Judge by meaning "
+        "(definition and parents), not by the name alone: two ontologies often "
+        "use the same word for different things. Return ONE JSON object and "
+        "nothing else.\n\n"
+        "Relations:\n"
+        "- equivalent: A and B denote the same set of things; every A is a B "
+        "and every B is an A (e.g. a person class defined as 'a human being' "
+        "in both; an organization class in two agent vocabularies).\n"
+        "- a_subclass_of_b: every A is a B but not every B is an A (A is "
+        "narrower).\n"
+        "- b_subclass_of_a: every B is an A but not every A is a B.\n"
+        "- overlap: some things are both A and B, but neither contains the "
+        "other.\n"
+        "- different: the same or similar word names unrelated concepts (e.g. "
+        "a source document artifact vs a creative work; a role in a process "
+        "vs a post in an organization; a system/infrastructure class vs a "
+        "real-world class).\n"
+        "When unsure between equivalent and anything else, do NOT answer "
+        "equivalent: a wrong equivalence merges two concepts for every "
+        "downstream user, a missed one only leaves two classes.\n\n"
+        "For each pair return id (as given), relation, and reason (at most 15 "
+        "words). Write the JSON on ONE line."
+    )
+    user = (
+        f"PAIRS:\n{_source_relation_lines(pairs)}\n\n"
+        'Return JSON: {"decisions": [{"id": ..., "relation": ..., "reason": ...}]}'
+    )
     return system, user

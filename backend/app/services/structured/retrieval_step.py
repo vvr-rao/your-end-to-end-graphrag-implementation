@@ -47,6 +47,7 @@ import unicodedata
 import uuid
 from collections.abc import Awaitable, Callable
 from datetime import date
+from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import text as sql_text
@@ -59,7 +60,9 @@ from backend.app.services.structured.metadata import (
     item_spec,
     time_columns,
 )
+from backend.app.services.structured.query_builder import QuerySpecError
 from backend.app.services.structured.sql_exec import SqlResult, run_sql
+from backend.app.services.structured.sql_guard import SqlGuardError
 
 MAX_LISTING_CALLS = 2           # listing calls (rows the answer is read from) per batch
 MAX_FANOUT = 5                  # runs of one chained call (one per referenced value)
@@ -838,8 +841,9 @@ async def table_metas(names: set[str]) -> dict[str, dict]:
 # stored, tested queries: a call carrying any of them is refused, even when it
 # also names a valid query_id.
 INLINE_KEYS = ("query", "sql", "spec", "query_spec", "new_sql", "definition")
-INLINE_ERROR = ("a call may only name a stored query: {{\"table\", \"query_id\", \"params\"}}. "
-                "Inline SQL or a query spec is refused (found: {keys}).")
+INLINE_ERROR = ("a call names a stored query {{\"table\", \"query_id\", \"params\"}} or fills a query "
+                "form {{\"table\", \"form\", \"params\"}}. Inline SQL or a spec under another key is "
+                "refused (found: {keys}).")
 
 
 def cap_listings(calls: list[dict], plan: dict) -> list[dict]:
@@ -857,12 +861,30 @@ def cap_listings(calls: list[dict], plan: dict) -> list[dict]:
     return out
 
 
+def cap_forms(calls: list[dict], plan: dict) -> list[dict]:
+    """At most MAX_FORM_CALLS query-form calls per batch; each form is numbered."""
+    from backend.app.services.structured.form_query import MAX_FORM_CALLS
+
+    out, n = [], 0
+    for c in calls:
+        if c.get("form") is not None:
+            n += 1
+            if n > MAX_FORM_CALLS:
+                plan.setdefault("form_cut", []).append({k: c.get(k) for k in ("table", "form")})
+                continue
+            c = {**c, "_form_n": n}
+        out.append(c)
+    return out
+
+
 TOTAL_SCOPE_ERROR = ("the call is marked scope \"total\", but stored query {qid!r} returns the PARTS of a "
                      "total (one row per {grain}), not the total; verified stored queries of the same "
                      "table compute it: {alts}. Select one of them (same values for the item, period "
                      "and qualifiers).")
 TOTAL_PARTS_NOTE = ("The question asks for a total, but no stored query computes it: these rows are its "
                     "parts, not a total.")
+ONE_PART_NOTE = ("Exactly one observation matches the filters above, so its value is the whole of what the "
+                 "table holds for them.")
 
 
 def _row_level(desc: dict) -> bool:
@@ -907,13 +929,51 @@ def open_dimensions(meta: dict, desc: dict, params: dict | None) -> set[str]:
                           if isinstance(g, str) and g.split(".")[-1] not in fixed_fam])
 
 
+def _fixed_to(item: dict, column: str, value: Any) -> bool:
+    """Whether the stored query always reads only ``column`` = ``value``."""
+    spec = item.get("query") if isinstance(item.get("query"), dict) else {}
+    return any(isinstance(w, dict) and "value" in w and w.get("op") == "="
+               and str(w.get("column")).split(".")[-1] == column
+               and not isinstance(w["value"], list) and str(w["value"]) == str(value)
+               for w in spec.get("where") or [])
+
+
+def applies_filters(desc: dict, params: dict | None, alt_desc: dict, alt_item: dict) -> bool:
+    """Whether a stored query can restrict its result to every value a call
+    fills: by a parameter on that column, by returning one row per value of it,
+    or because it is fixed to that value. Naming a query that cannot would
+    answer a broader question (and its retry is refused for that)."""
+    given = {k: v for k, v in (params or {}).items() if v not in (None, "", [])}
+    by_col: dict[str, list] = {}
+    for e in desc.get("parameters") or []:
+        if e.get("name") in given and e.get("column"):
+            by_col.setdefault(str(e["column"]).split(".")[-1], []).append(given[e["name"]])
+    grouped = {str(g).split(".")[-1] for g in alt_desc.get("grouping_columns") or [] if g}
+    ops: dict[str, set] = {}
+    for e in alt_desc.get("parameters") or []:
+        if e.get("column"):
+            ops.setdefault(str(e["column"]).split(".")[-1], set()).add(e.get("op"))
+    for col, vals in by_col.items():
+        one = len({str(v) for v in vals}) == 1        # one value, or a range from x to x
+        if col in grouped and one:
+            continue
+        have = ops.get(col, set())
+        if "between" in have or (one and have & {"=", "in", None}):
+            continue
+        if one and not isinstance(vals[0], list) and _fixed_to(alt_item, col, vals[0]):
+            continue
+        return False
+    return True
+
+
 def total_alternatives(meta: dict, section: str, item: dict,
                        versions: dict[str, str | None] | None = None,
                        params: dict | None = None) -> list[str]:
     """Verified, retrieval-eligible stored queries of the same table that SUM
     the quantity a row-level item returns, without breaking the total down by
     a dimension the item's rows vary over and the call leaves open (that
-    would list the parts again). Empty when the item is itself an aggregate.
+    would list the parts again), and can apply every filter the call fills
+    (:func:`applies_filters`). Empty when the item is itself an aggregate.
     Read from each item's machine description, no LLM."""
     from backend.app.services.structured.metadata import describe_query, items, selectable
 
@@ -933,7 +993,7 @@ def total_alternatives(meta: dict, section: str, item: dict,
         if not any(o.startswith("sum(") and o[4:-1].split(".")[-1] in wanted for o in ops):
             continue
         groups = {str(g).split(".")[-1] for g in d.get("grouping_columns") or [] if g}
-        if groups & open_dims:
+        if groups & open_dims or not applies_filters(desc, params, d, it):
             continue
         out.append(it["id"])
     return out
@@ -958,7 +1018,7 @@ async def _execute(call: dict, by_table: dict[str, dict], *, max_rows: int, time
     error, invalid parameter, refused identifier, failed execution); a
     query that runs and returns no rows is a valid, empty result."""
     from backend.app.services.structured.metadata import rebuild_action, selectable
-    from backend.app.services.structured.value_domains import validate_call_params
+    from backend.app.services.structured.value_domains import drop_absent_members, validate_call_params
 
     table, qid = call.get("table"), call.get("query_id")
     if call.get("params") is not None and not isinstance(call.get("params"), dict):
@@ -967,31 +1027,46 @@ async def _execute(call: dict, by_table: dict[str, dict], *, max_rows: int, time
     inline = [k for k in INLINE_KEYS if call.get(k) not in (None, "", {}, [])]
     if inline:
         return selection_error(call, INLINE_ERROR.format(keys=", ".join(inline)))
-    if not isinstance(qid, str) or not qid.strip():
-        return selection_error(call, "call names no query_id")
+    is_form = call.get("form") is not None
+    if not is_form and (not isinstance(qid, str) or not qid.strip()):
+        return selection_error(call, "call names no query_id (or form)")
+    if is_form and qid:
+        return selection_error(call, "a call names either a stored query_id or a form, not both")
     cand = by_table.get(table) if isinstance(table, str) else None
     if cand is None:
         return selection_error(call, f"table {table!r} is not one of the candidate tables "
                                      f"({', '.join(sorted(by_table))})")
     meta = cand["meta"]
-    hit = find_item(meta, qid)           # within the NAMED table only
-    if hit is None:
-        return selection_error(call, f"query_id {qid!r} is not a stored query of table {table!r}")
-    section, item = hit
-    rec = {"table": meta["table_name"], "query_id": item["id"], "label": item.get("label"),
-           "source": "catalog", "section": section}
-    ok, why = selectable(meta, item, versions)
-    if not ok:
-        err = f"stored query {item['id']!r} is unavailable: {why}"
-        return {**rec, "selection_error": True, "unavailable": True,
-                "action": rebuild_action(meta["table_name"], why), "error": err}, None, err
+    if is_form:
+        from backend.app.services.structured.form_query import FormError, form_item
+
+        try:
+            item, form_params = form_item(call, meta, int(call.get("_form_n") or 1))
+        except FormError as exc:
+            return selection_error(call, f"query form refused: {exc}", source="form", form=call.get("form"))
+        section = "queries"
+        call = {**call, "params": form_params}
+        rec = {"table": meta["table_name"], "query_id": None, "label": item["label"], "source": "form",
+               "section": section, "form": call["form"]}
+    else:
+        hit = find_item(meta, qid)           # within the NAMED table only
+        if hit is None:
+            return selection_error(call, f"query_id {qid!r} is not a stored query of table {table!r}")
+        section, item = hit
+        rec = {"table": meta["table_name"], "query_id": item["id"], "label": item.get("label"),
+               "source": "catalog", "section": section}
+        ok, why = selectable(meta, item, versions)
+        if not ok:
+            err = f"stored query {item['id']!r} is unavailable: {why}"
+            return {**rec, "selection_error": True, "unavailable": True,
+                    "action": rebuild_action(meta["table_name"], why), "error": err}, None, err
     shape_in = call.get("reshape")
     from backend.app.services.structured.metadata import describe_query
 
     # only a ROW-LEVEL query returns the parts of a total; a stored aggregate is
     # one, and so is a row-level query whose every row dimension the call pins
-    _desc = describe_query(meta, section, item)
-    if str(call.get("scope") or "").lower() == "total" and not (
+    _desc = describe_query(meta, section, item) if not is_form else {}
+    if not is_form and str(call.get("scope") or "").lower() == "total" and not (
             isinstance(shape_in, dict) and shape_in.get("aggregate")) \
             and _row_level(_desc) and open_dimensions(meta, _desc, call.get("params") or {}):
         alts = total_alternatives(meta, section, item, versions, call.get("params") or {})
@@ -1002,6 +1077,7 @@ async def _execute(call: dict, by_table: dict[str, dict], *, max_rows: int, time
             return {**rec, "params": call.get("params"), "selection_error": True,
                     "total_alternatives": alts, "error": err}, None, err
         rec["total_without_aggregate"] = True
+    from backend.app.services.structured.additivity import sum_refusal
     from backend.app.services.structured.reshape import ReshapeError, listify, output_columns, reshape_sql
 
     sql, declared = item["sql"], item["params"]
@@ -1013,9 +1089,17 @@ async def _execute(call: dict, by_table: dict[str, dict], *, max_rows: int, time
     if listed:
         rec["listed_params"] = listed
     params, bad, subs = validate_call_params(raw, declared, item.get("allowed_combinations"))
+    if bad:
+        # an absent value of a LIST keeps the call alive for the values that
+        # are there (it stays reported); with none left the call is refused
+        kept, dropped = drop_absent_members(params, bad)
+        if dropped:
+            params, bad, subs = validate_call_params(kept, declared, item.get("allowed_combinations"))
+            rec["invalid_values"] = dropped
     if subs:
         rec["substituted"] = subs
     if bad:
+        bad = [*(rec.get("invalid_values") or []), *bad]
         err = "parameter value(s) refused before the query ran (see invalid_values)"
         return {**rec, "params": params, "invalid_values": bad, "error": err}, None, err
     unsupported = await guard(sql, params) if guard else []
@@ -1039,7 +1123,8 @@ async def _execute(call: dict, by_table: dict[str, dict], *, max_rows: int, time
         roles_m = {c["name"]: str(c.get("role") or "") for c in meta.get("columns") or []}
         try:
             kinds = output_columns(sql, types_m, roles_m)
-            sql, how = reshape_sql(sql, shape, kinds, max_rows=max_rows)
+            sql, how = reshape_sql(sql, shape, kinds, max_rows=max_rows,
+                                   sum_refusal=lambda c, g: sum_refusal(meta, section, item, params, c, g))
         except Exception as exc:   # ReshapeError, or a stored query that does not parse
             err = f"reshape refused: {exc}"
             return {**rec, "params": params, "reshape": shape, "error": err}, None, err
@@ -1054,6 +1139,9 @@ async def _execute(call: dict, by_table: dict[str, dict], *, max_rows: int, time
                 "error": res.error})
     if res.error:
         return rec, res, res.error
+    if rec.get("total_without_aggregate") and item.get("measure") and shape in (None, {}, []) \
+            and res.row_count == 1 and not res.truncated:
+        rec["single_part"] = True
     return rec, res, None
 
 
@@ -1065,7 +1153,7 @@ def requested_values(rec: dict, item: dict | None) -> dict[str, Any]:
         return {}
     bad = set()
     for b in rec.get("invalid_values") or []:
-        if b.get("param"):
+        if b.get("param") and not b.get("dropped_from"):   # a cleaned list keeps its other values
             bad.add(str(b["param"]))
         for k in (b.get("combination") or {}):
             bad.add(str(k))
@@ -1167,7 +1255,7 @@ def broadens(call: dict, item: dict | None, keep: dict[str, Any], *,
     grouped = _grouped_columns(item) if grouping_keeps else set()
     for key, want in keep.items():
         col = key.split("|", 1)[0]
-        if col not in covered and col not in grouped:
+        if col not in covered and col not in grouped and not _fixed_to(item, col, want):
             return (f"uses a stored query that cannot filter {col} = {want!r}, which the question asked "
                     "for (never broaden the question to get rows)")
     for p in item.get("params") or []:
@@ -1662,16 +1750,30 @@ def value_check_evidence(calls: list[dict], by_table: dict[str, dict], start_ran
     return out
 
 
-def no_match_evidence(no_match: list[dict], start_rank: int) -> list[dict]:
+def no_match_evidence(no_match: list[dict], start_rank: int,
+                      ran: list[dict] | None = None) -> list[dict]:
     """One evidence item saying which parts of the question NO stored query
     answers, so the answer says the tables do not cover them instead of
-    guessing. Empty when every part was matched."""
+    guessing. Empty when every part was matched.
+
+    ``ran``: the calls that returned rows. The selector names a part and a
+    reason, not a call, and may both doubt a query and run it; the note then
+    says what ran and leaves its result usable, with the doubt attached."""
     parts = [m for m in no_match or [] if m.get("part") or m.get("reason")]
     if not parts:
         return []
-    text = ("Table coverage: no stored, tested query of the candidate tables answers "
-            + "; ".join(f"'{m['part']}'" + (f" ({m['reason']})" if m.get("reason") else "") for m in parts)
-            + ". The tables were not queried for these parts; do not state table values for them.")
+    listed = "; ".join(f"'{m['part']}'" + (f" ({m['reason']})" if m.get("reason") else "") for m in parts)
+    names = list(dict.fromkeys(f"{c['table']}.{c['query_id']}" for c in ran or []))
+    if names:
+        text = ("Table coverage: before any result was seen, the query selection step judged that no stored query "
+                f"fully answers {listed}. These queries did run and returned rows: {', '.join(names)}. If one of "
+                "their results is the value such a part asks for, state it together with any limitation given "
+                "above that still applies; a limitation that a 'Measured' line of the result shows to leave out "
+                "0 rows does not apply. If none of them is that value, say the tables do not give it; do not "
+                "estimate it or combine rows to reach it.")
+    else:
+        text = (f"Table coverage: no stored, tested query of the candidate tables answers {listed}. "
+                "The tables were not queried for these parts; do not state table values for them.")
     digest = hashlib.sha256(text.encode()).hexdigest()[:8]
     return [{"kind": "sql_result", "node_id": None,
              "iri": f"{VIAO_NS}#SqlResult_no_match_{digest}", "rank": start_rank, "score": 1.0,
@@ -1715,6 +1817,8 @@ def _evidence_text(rec: dict, res: SqlResult, meta: dict, char_cap: int, stats: 
     from backend.app.services.structured.units import units_line
 
     head += units_line(units)
+    if rec.get("filter_effect"):
+        head += rec["filter_effect"] + " "
     cols, rows = _with_row_units(res, units)
     if rec.get("listing"):
         from backend.app.services.structured.listing_stats import stats_text
@@ -1722,7 +1826,7 @@ def _evidence_text(rec: dict, res: SqlResult, meta: dict, char_cap: int, stats: 
         if rec.get("empty_excluded"):
             head += EMPTY_EXCLUDED_NOTE.format(columns=", ".join(rec["empty_excluded"])) + " "
         if rec.get("total_without_aggregate"):
-            head += TOTAL_PARTS_NOTE + " "
+            head += (ONE_PART_NOTE if rec.get("single_part") else TOTAL_PARTS_NOTE) + " "
         return _listing_text(head, res, char_cap, stats_text(stats) if stats else "", cols=cols, rows=rows)
     body = []
     used = len(head)
@@ -1734,7 +1838,7 @@ def _evidence_text(rec: dict, res: SqlResult, meta: dict, char_cap: int, stats: 
         used += len(row) + 4
     tail = partial_note(len(body), len(rows), res.truncated, res.total_rows)
     if rec.get("total_without_aggregate"):
-        tail += " " + TOTAL_PARTS_NOTE
+        tail += " " + (ONE_PART_NOTE if rec.get("single_part") else TOTAL_PARTS_NOTE)
     if rec.get("unranked_rows"):
         tail += " " + UNRANKED_NOTE.format(**rec["unranked_rows"])
     if rec.get("empty_excluded"):
@@ -1778,6 +1882,89 @@ async def _result_units(rec: dict, res: SqlResult, by_table: dict[str, dict], *,
         return None
 
 
+async def _filter_effect(rec: dict, res: SqlResult, meta: dict, *, timeout_ms: int) -> str | None:
+    """How many rows a stored total's own conditions left out (see
+    :mod:`structured.filter_effect`). An aid: never fails the retrieval."""
+    from backend.app.services.structured import filter_effect
+
+    if not res.rows or rec.get("reshape") or rec.get("listed_params"):
+        return None
+    hit = find_item(meta, rec.get("query_id")) if meta and rec.get("query_id") else None
+    if hit is None:
+        return None
+
+    async def run(sql: str, params: dict, declared: list[dict]):
+        return await run_sql(sql, params, {meta["table_name"]}, max_rows=filter_effect.MAX_GROUPS,
+                             timeout_ms=timeout_ms, declared_params=declared)
+
+    try:
+        return await filter_effect.measure(meta, *hit, res.params, run)
+    except Exception:  # the result stands without it
+        return None
+
+
+def _plain(v: Any) -> Any:
+    if v is None or isinstance(v, (bool, int, float, str)):
+        return v
+    if isinstance(v, Decimal):
+        return int(v) if v == v.to_integral_value() else float(v)
+    if hasattr(v, "isoformat"):
+        return v.isoformat()
+    return str(v)
+
+
+async def _preview_entries(records: list[dict], results: list[tuple[dict, SqlResult]],
+                           by_table: dict[str, dict], partners: dict[str, dict], all_tables: set[str],
+                           *, timeout_ms: int) -> list[dict]:
+    """One preview entry per proposed (sub-)call (see :mod:`structured.preview`)."""
+    from backend.app.services.structured import preview as pv
+    from backend.app.services.structured.form_query import FormError, form_item
+    from backend.app.services.structured.metadata import compile_item
+
+    res_of = {id(rec): res for rec, res in results}
+    types = {n: column_types(c["meta"]) for n, c in by_table.items()}
+    types.update({n: column_types(m) for n, m in partners.items()})
+    out = []
+    for rec in records:
+        res = res_of.get(id(rec))
+        counts = None
+        meta = (by_table.get(rec.get("table")) or {}).get("meta")
+        if res is not None and not res.error and meta:
+            built, declared, tables = None, None, {meta["table_name"]}
+            try:
+                if rec.get("source") == "form":
+                    item, _p = form_item({"form": rec.get("form"), "params": rec.get("params") or {}}, meta)
+                    built = compile_item(meta, "queries", item, types)
+                    declared = item["params"]
+                else:
+                    hit = find_item(meta, rec.get("query_id")) if rec.get("query_id") else None
+                    if hit:
+                        built = compile_item(meta, hit[0], hit[1], types)
+                        declared = hit[1].get("params") or []
+                        tables = set(hit[1].get("tables") or []) or tables
+                        if built.sql != hit[1].get("sql"):
+                            built = None      # stored SQL is not what its definition compiles to now
+            except (FormError, QuerySpecError, SqlGuardError, KeyError, TypeError):
+                built = None
+            if built is not None:
+                allowed = tables & (all_tables | {meta["table_name"]})
+
+                async def run(sql: str, params: dict, dec: list[dict], _t=allowed):
+                    return await run_sql(sql, params, _t, max_rows=1, timeout_ms=timeout_ms,
+                                         declared_params=dec)
+                try:
+                    counts = await pv.measure(built, dict(res.params or {}), declared, run)
+                except Exception:  # an aid: the preview stands without counts
+                    counts = None
+        e = pv.preview_entry(int(rec.get("call") or len(out) + 1), rec, res, counts)
+        if isinstance(e.get("rows"), list):
+            e["rows"] = [[_plain(v) for v in r] for r in e["rows"]]
+        e["params"] = {k: _plain(v) if not isinstance(v, list) else [_plain(x) for x in v]
+                       for k, v in (e.get("params") or {}).items()} if isinstance(e.get("params"), dict) else e.get("params")
+        out.append(e)
+    return out
+
+
 async def structured_evidence(
     question: str,
     *,
@@ -1797,8 +1984,13 @@ async def structured_evidence(
     listing_char_cap: int = 60000,
     doc_context: list[dict[str, Any]] | None = None,
     entity_scores: dict[uuid.UUID, float] | None = None,
+    preview: bool = False,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
-    """Evidence items (``kind='sql_result'``) + a plan record for persistence."""
+    """Evidence items (``kind='sql_result'``) + a plan record for persistence.
+
+    ``preview``: the model's first selection is a PROPOSAL; the program runs it
+    and shows the model the row counts (see :mod:`structured.preview`) before
+    the model returns the calls that are run for the answer."""
     from backend.app.services.prompts import PROMPTS
 
     t0 = time.monotonic()
@@ -1893,13 +2085,19 @@ async def structured_evidence(
     if not plan["needed"]:
         return no_match_evidence(no_match, 1), plan
 
-    calls = cap_listings([c for c in (choice.get("calls") or []) if isinstance(c, dict)][:max_calls], plan)
     today_year = date.today().year
-    for call in calls:   # 'past 3 years' ends at the table's latest period, not the model's guess
-        meta_c = (by_table.get(call.get("table")) or {}).get("meta")
-        adj = anchor_relative_periods(question, call, meta_c, today_year=today_year) if meta_c else None
-        if adj:
-            plan.setdefault("period_adjustments", []).append({"table": call.get("table"), **adj})
+
+    def _final_calls(raw_calls) -> list[dict]:
+        out_calls = cap_forms(cap_listings([c for c in (raw_calls or []) if isinstance(c, dict)][:max_calls],
+                                           plan), plan)
+        for call in out_calls:   # 'past 3 years' ends at the table's latest period, not the model's guess
+            meta_c = (by_table.get(call.get("table")) or {}).get("meta")
+            adj = anchor_relative_periods(question, call, meta_c, today_year=today_year) if meta_c else None
+            if adj:
+                plan.setdefault("period_adjustments", []).append({"table": call.get("table"), **adj})
+        return out_calls
+
+    calls = _final_calls(choice.get("calls"))
     results: list[tuple[dict, SqlResult]] = []
     failures: list[dict] = []
     metas_all = {**{c["table"]: c["meta"] for c in cands}, **partners}
@@ -1943,11 +2141,24 @@ async def structured_evidence(
         return None, ("names no failed call it replaces (set retry_of to the number of the failed call "
                       "in the failures list)")
 
+    first_done: dict[int, list[SqlResult]] = {}     # the first attempt's results, by call number
+
     async def _run_calls(batch: list[dict], *, retry: bool) -> None:
         done: dict[int, list[SqlResult]] = {}       # call number -> its results (chaining)
         feeders = lookup_calls(batch)
         for n, call in enumerate(batch, start=1):
             concrete, ref_err = expand_refs(call, done)
+            if ref_err and retry:
+                # a reference repeated unchanged from the call this one replaces
+                # still means that attempt's lookup (which is not run again)
+                origin, _ = _origin(call)
+                was = (failures[origin - 1]["call"].get("params") if origin else None) or {}
+                refs = {k: v for k, v in (call.get("params") or {}).items()
+                        if isinstance(v, dict) and "from_call" in v}
+                if all(was.get(k) == v for k, v in refs.items()):
+                    again, again_err = expand_refs(call, first_done)
+                    if again_err is None:
+                        concrete, ref_err = again, None
             if ref_err:
                 rec = {"table": call.get("table"), "query_id": call.get("query_id"), "error": ref_err,
                        **({"retry": True} if retry else {})}
@@ -1998,6 +2209,7 @@ async def structured_evidence(
                     if sub.get("_fanout_cut"):
                         rec["fanout_cut"] = sub["_fanout_cut"]
                 rec["listing"] = bool(sub.get("listing"))
+                rec["call"] = n
                 if sub.get("scope"):
                     rec["scope"] = str(sub["scope"])
                 missing = await _value_failures(rec, res) or rec.get("missing_values") or []
@@ -2011,10 +2223,11 @@ async def structured_evidence(
                 # Retry only a call shown to be wrong (selection error, invalid or
                 # absent parameter value). A valid query returning no rows is an
                 # answer, and a note about the data is evidence, not an error.
-                if (err or missing) and not retry:
+                dropped = [] if err else rec.get("invalid_values") or []
+                if (err or missing or dropped) and not retry:
                     failures.append({"call": {k: v for k, v in call.items() if k in
-                                              ("table", "query_id", "params", "listing", "reshape")},
-                                     "error": err or "value(s) not found in their column (see missing_values)",
+                                              ("table", "query_id", "form", "params", "listing", "reshape")},
+                                     "error": err or "value(s) not found in their column (see missing_values / invalid_values)",
                                      **{k: rec[k] for k in ("invalid_values", "unsupported_identifiers",
                                                             "value_combinations", "missing_values", "action",
                                                             "total_alternatives")
@@ -2027,7 +2240,45 @@ async def structured_evidence(
                     results.append((rec, res))
                     if res.rows:
                         done.setdefault(n, []).append(res)
+                        if not retry:
+                            first_done.setdefault(n, []).append(res)
                         seen_values.update(_norm_value(v) for r in res.rows for v in r if v is not None)
+
+    if preview and calls:
+        # PREVIEW: run the proposed calls, show the model what they select
+        # (row counts, rows each fixed condition leaves out, the rows only
+        # for a one-row result or a short list), then take its final calls.
+        await _run_calls(calls, retry=False)
+        entries = await _preview_entries(plan["calls"], results, by_table, partners, all_tables,
+                                         timeout_ms=timeout_ms)
+        plan["preview"] = {"proposed": [{k: v for k, v in c.items() if not k.startswith("_")} for c in calls],
+                           "entries": entries}
+        plan["calls"] = []
+        results.clear()
+        first_done.clear()
+        failures.clear()
+        seen_values.clear()
+        for e in entries:
+            if isinstance(e.get("rows"), list):
+                seen_values.update(_norm_value(v) for r in e["rows"] for v in r if v is not None)
+        system, user = PROMPTS["table_query_select"](question, catalogs, max_calls=max_calls,
+                                                     doc_context=doc_context, relevance=relevance,
+                                                     inventory=inventory, preview=entries)
+        out = await router.chat("table_query_select", system=system, user=user)
+        final = _parse(out.text)
+        if "needed" not in final:
+            plan["preview"]["error"] = (f"final reply unreadable (finish_reason="
+                                        f"{getattr(out, 'finish_reason', None)}); the proposed calls run")
+        else:
+            plan["preview"]["reason"] = final.get("reason")
+            no_match = [{"part": str(m.get("part") or m.get("question") or ""),
+                         "reason": str(m.get("reason") or "")}
+                        for m in (final.get("no_match") or []) if isinstance(m, dict)]
+            plan["no_match"] = no_match
+            if not plan["no_match"]:
+                plan.pop("no_match")
+            calls = _final_calls(final.get("calls")) if final.get("needed") else []
+            plan["preview"]["final"] = [{k: v for k, v in c.items() if not k.startswith("_")} for c in calls]
 
     await _run_calls(calls, retry=False)
 
@@ -2042,13 +2293,7 @@ async def structured_evidence(
             if isinstance(m, dict):
                 no_match.append({"part": str(m.get("part") or ""), "reason": str(m.get("reason") or "")})
                 plan["no_match"] = no_match
-        retry_calls = cap_listings([c for c in (retry.get("calls") or []) if isinstance(c, dict)][:max_calls],
-                                   plan)
-        for call in retry_calls:
-            meta_c = (by_table.get(call.get("table")) or {}).get("meta")
-            adj = anchor_relative_periods(question, call, meta_c, today_year=today_year) if meta_c else None
-            if adj:
-                plan.setdefault("period_adjustments", []).append({"table": call.get("table"), **adj})
+        retry_calls = _final_calls(retry.get("calls"))
         await _run_calls(retry_calls, retry=True)
 
     # The retry may repeat a statement that already succeeded; keep one copy.
@@ -2072,6 +2317,9 @@ async def structured_evidence(
         frag = f"SqlResult_{rec['table']}_{rec.get('query_id') or 'q'}_{digest}"
         stats = _listing_stats(rec, res, meta)
         units = await _result_units(rec, res, by_table, timeout_ms=timeout_ms)
+        effect = await _filter_effect(rec, res, meta, timeout_ms=timeout_ms)
+        if effect:
+            rec["filter_effect"] = effect
         evidence.append({
             "kind": "sql_result",
             "node_id": node,
@@ -2091,7 +2339,8 @@ async def structured_evidence(
             "sql_source": rec.get("source"),
         })
     evidence += value_check_evidence(plan["calls"], by_table, len(evidence) + 1, char_cap=char_cap)
-    evidence += no_match_evidence(no_match, len(evidence) + 1)
+    evidence += no_match_evidence(no_match, len(evidence) + 1,
+                                  [rec for rec, res in results if res.rows and not rec.get("lookup")])
     evidence += describe_evidence(describe, inv, len(evidence) + 1)
     plan["seconds"] = round(time.monotonic() - t0, 3)
     if verbose:

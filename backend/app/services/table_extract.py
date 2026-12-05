@@ -750,6 +750,15 @@ async def _vision_call_openai(
         raise VisionCallError(f"no API key for vision provider {provider!r}")
     if max_retries is not None:
         client = client.with_options(max_retries=max_retries)
+    # GPT-5.x/6.x and o-series reject `max_tokens` and sampling params (400
+    # "Unsupported parameter: 'max_tokens'"): same rule as the router.
+    from backend.app.services.llm_router import _openai_uses_completion_tokens
+
+    limits: dict[str, Any] = (
+        {"max_completion_tokens": max_tokens}
+        if provider != "deepinfra" and _openai_uses_completion_tokens(model)
+        else {"temperature": temperature, "max_tokens": max_tokens}
+    )
     try:
         resp = await client.chat.completions.create(
             model=model,
@@ -766,8 +775,7 @@ async def _vision_call_openai(
                     ],
                 },
             ],
-            temperature=temperature,
-            max_tokens=max_tokens,
+            **limits,
             timeout=timeout,
             response_format={"type": "json_object"},
         )

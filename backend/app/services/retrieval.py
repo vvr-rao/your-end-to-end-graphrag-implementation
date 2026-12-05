@@ -72,7 +72,7 @@ from backend.app.services.embeddings import Embedder
 from backend.app.services.llm_router import LLMRouter
 from backend.app.services.predicates import GRAPHRAG_RELATED_TO
 from backend.app.services.prompts import PROMPTS
-from backend.app.services import retrieval_sql
+from backend.app.services import bracket_links, keyword_search, retrieval_sql
 from backend.app.services.question_places import places_in_question
 from backend.app.services.retrieval_ranking import (
     cap_per_source,
@@ -1469,6 +1469,39 @@ async def retrieve_and_answer(
                 if sq.strip() and sq.strip() != resolved_query.strip():
                     probes.append(sq)
 
+    # Keyword route: the passages whose WORDS match each probe, from every
+    # active chunk. They join the candidates (so the probes score them too) and
+    # each list is its own vote below. Runs on the probes as written: other
+    # names join a word's group (see keyword_search) instead of the probe text.
+    keyword_rankings: list[list[uuid.UUID]] = []
+    if _qa_flag("keyword_search", True) and mode != "artifact_only":
+        async with session_scope() as session:
+            if await keyword_search.available(session):
+                _names = await keyword_search.entity_names(
+                    session, parsed.get("entities") or [])
+                _names += [keyword_search.Name(t, x, keyword_search.ALIAS_WEIGHT)
+                           for t, xs in (aliases or {}).items() for x in xs]
+                for p in probes:
+                    hits = await keyword_search.search(
+                        session, p, names=_names,
+                        limit=int(_qa_cfg("keyword_top_k", 30)))
+                    if hits:
+                        keyword_rankings.append([cid for cid, _ in hits])
+            elif verbose:
+                print("[query] keyword search is on but the database has no keyword "
+                      "index -- run db-migrate")
+        _have = set(candidate_chunk_ids)
+        _kw_new = [c for c in dict.fromkeys(c for lst in keyword_rankings for c in lst)
+                   if c not in _have]
+        candidate_chunk_ids = list(candidate_chunk_ids) + _kw_new
+        _trace["keyword_search"] = {
+            "lists": len(keyword_rankings),
+            "chunks": len({c for lst in keyword_rankings for c in lst}),
+            "new_candidates": len(_kw_new),
+        }
+        if verbose:
+            print(f"[query] keyword search: {_trace['keyword_search']}")
+
     # Alias injection, applied to whichever probe set was built above.
     # The chunk that broke the reported query says "MOUNJARO" and never
     # "tirzepatide"; without the brand name in a probe, no probe can
@@ -1572,6 +1605,9 @@ async def retrieve_and_answer(
         if _doc_ranking:
             chunk_rankings.append(_doc_ranking)
             chunk_weights.append(float(_qa_cfg("rrf_weight_document", 1.0)))
+    for _kw in keyword_rankings:
+        chunk_rankings.append(_kw)
+        chunk_weights.append(float(_qa_cfg("rrf_weight_keyword", 1.0)))
     if artifact_candidates:
         artifact_rankings.append([aid for aid, _ in artifact_candidates])
     if time_artifacts:
@@ -1662,6 +1698,37 @@ async def retrieve_and_answer(
                 relevance_ratio=float(_qa_cfg("diversity_relevance_ratio", 0.0)),
             )
         fused_chunks = _fused_all[:top_k]
+        # -------- step 10c: full-text source of each summary chunk found --------
+        # A summary chunk the retrieval found may have lost the link the
+        # question needs (a summary lists "Companies: X" and "Locations: Y"
+        # apart; the source line says "made by X, Y"). Each summary chunk in
+        # the final list brings the full-text passage(s) it was written from:
+        # the passages of its document sharing its rarest words (names,
+        # numbers, codes), the question's words breaking ties among them.
+        # A source goes right after its summary, with its score; at most
+        # `keyword_bridge_max_added` sources are added on top of top_k.
+        if _qa_flag("keyword_bridge", True) and fused_chunks:
+            async with session_scope() as session:
+                if await keyword_search.available(session):
+                    _kb_names = await keyword_search.entity_names(
+                        session, parsed.get("entities") or [])
+                    _kb_names += [keyword_search.Name(t, x, keyword_search.ALIAS_WEIGHT)
+                                  for t, xs in (aliases or {}).items() for x in xs]
+                    _src = await keyword_search.source_passages(
+                        session, [c for c, _ in fused_chunks], question=resolved_query,
+                        names=_kb_names,
+                        per_summary=int(_qa_cfg("keyword_bridge_per_summary", 1)),
+                        pool=int(_qa_cfg("keyword_bridge_pool", 6)))
+                    fused_chunks, _kb_added = keyword_search.place_sources(
+                        fused_chunks, _src,
+                        max_added=int(_qa_cfg("keyword_bridge_max_added", 8)))
+                    _trace["keyword_bridge"] = {
+                        "summaries": len(_src),
+                        "sources_found": sum(len(v) for v in _src.values()),
+                        "added": len(_kb_added),
+                    }
+                    if verbose:
+                        print(f"[query] keyword bridge: {_trace['keyword_bridge']}")
     # artifact_only packs a full artifact context (not top_k//2).
     _art_k = top_k if mode == "artifact_only" else top_k // 2
     fused_artifacts = rrf_fuse(artifact_rankings)[:_art_k]
@@ -1855,6 +1922,7 @@ async def retrieve_and_answer(
                 doc_context=structured_doc_context(
                     evidence, items=int(_qa_cfg("structured_doc_context_items", 6)),
                     chars=int(_qa_cfg("structured_doc_context_chars", 4000))),
+                preview=_qa_flag("structured_preview", True),
             )
         except Exception as exc:  # never lose the text answer to a table problem
             log.warning("structured-data step failed: %s", exc)
@@ -2560,13 +2628,16 @@ async def _ontology_match(
                     SELECT oc.id, 0 FROM graphrag.ontology_classes oc
                      WHERE oc.id = ANY(CAST(:ids AS uuid[]))
                   UNION
-                    SELECT gr.source_node_id, down.depth + 1
+                    SELECT gr.source_node_id, down.depth + CASE WHEN gr.predicate_label = 'owl:equivalentClass' THEN 0 ELSE 1 END
                       FROM down
                       JOIN graphrag.graph_relationships gr
                         ON gr.target_node_id = down.id
                        AND gr.source_node_type = 'ontology_class'
                        AND gr.target_node_type = 'ontology_class'
-                       AND gr.predicate_label = 'rdfs:subClassOf'
+                       -- owl:equivalentClass is a free hop: every member of a
+                       -- source-class equivalence group (edges both ways) is
+                       -- reached, whichever copy the question matched.
+                       AND (gr.predicate_label = 'rdfs:subClassOf' OR gr.predicate_label = 'owl:equivalentClass')
                      WHERE down.depth < :max_depth
                 )
                 SELECT DISTINCT oc.id, oc.iri, oc.label
@@ -2839,14 +2910,20 @@ def _rank_relationships(
     q_stem = {_stem(t) for t in q}
 
     def _score(rel: dict[str, Any]) -> tuple[float, int, int]:
-        pred_s = {_stem(t) for t in _toks(rel.get("predicate") or "")}
+        # A bracket link (`A (B)` in the text) states no relationship, so its
+        # phrase is not matched against what the question asks for.
+        bracket = rel.get("found_by") == bracket_links.FOUND_BY
+        pred_s = set() if bracket else {
+            _stem(t) for t in _toks(rel.get("predicate") or "")}
         ends_t = _toks(rel.get("subject") or "") | _toks(rel.get("object") or "")
         # The predicate is what the question is ASKING FOR, so it counts far
         # more than an incidental name collision in the endpoints.
         s = 3.0 * len(pred_s & q_stem) + 1.0 * len(ends_t & q)
         # At equal relevance an ontology predicate outranks the relatedTo
-        # fallback: it was chosen from a typed menu and says more.
-        specific = int(rel.get("predicate_iri") != GRAPHRAG_RELATED_TO)
+        # fallback: it was chosen from a typed menu and says more. A bracket
+        # link says least and comes last.
+        specific = 0 if bracket else 1 + int(
+            rel.get("predicate_iri") != GRAPHRAG_RELATED_TO)
         return (s, specific, int(rel.get("support") or 1))
 
     return sorted(rels, key=_score, reverse=True)
