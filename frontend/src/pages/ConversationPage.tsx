@@ -5,6 +5,7 @@ import { Send } from "lucide-react";
 import { api } from "../api/client";
 import { AnswerView } from "../components/AnswerView";
 import { LoadingSpinner } from "../components/LoadingSpinner";
+import { TablesToggle, useTablesPreference } from "../components/TablesToggle";
 import type { ConversationTurn, Mode } from "../api/types";
 
 export function ConversationPage() {
@@ -13,6 +14,7 @@ export function ConversationPage() {
   const qc = useQueryClient();
   const [followUp, setFollowUp] = useState("");
   const [mode, setMode] = useState<Mode>("deep_research");
+  const [tables, setTables] = useTablesPreference();
 
   const conv = useQuery({
     queryKey: ["conversation", decoded],
@@ -25,6 +27,7 @@ export function ConversationPage() {
         question: followUp,
         mode,
         max_cost_usd: 0.2,
+        use_structured_data: tables,
       }),
     onSuccess: () => {
       setFollowUp("");
@@ -119,6 +122,7 @@ export function ConversationPage() {
             <option value="deep_research">deep_research</option>
             <option value="simple_qa">simple_qa</option>
           </select>
+          <TablesToggle value={tables} onChange={setTables} />
           <button
             type="submit"
             disabled={addTurn.isPending || !followUp.trim()}

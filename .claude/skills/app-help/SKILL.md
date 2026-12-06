@@ -127,6 +127,32 @@ Points users regularly get wrong:
 One thing subsetting does NOT speed up: `stage4-apply` (~20% of wall time) is
 pure CPU and scales with ONTOLOGY size, not document count.
 
+## Keyword (BM25) search -- ON by default
+
+Two keyword routes sit beside the graph walk and the vector search. Both are
+plain SQL (no model calls) and need migration `0016_chunk_keywords`; on a
+database without it they are skipped silently (`db-migrate` adds it, filling the
+keyword column for existing chunks: no re-ingest).
+
+- **Corpus-wide search** (`qa.keyword_search`): for every probe (the question
+  and its sub-questions), BM25 over every chunk's words. Hits join the
+  candidates and each probe's keyword list is one more vote in the RRF fusion.
+  Finds a fact stated in one line of a chunk about something else.
+- **Summary -> full-text source bridge** (`qa.keyword_bridge`): each summary
+  chunk in the final evidence brings the full-text passage it was written from
+  (the passage of its document sharing its rarest words: names, numbers,
+  codes), placed right after it. At most `keyword_bridge_max_added` (8) extra
+  items.
+- **Identity layer:** an entity's other names (brand / generic names, aliases)
+  count as the same word, so a question saying "Ozempic" matches a passage
+  saying "semaglutide".
+- **Measured (2026-12-05, ~1M-token text corpus, 72 questions, two runs):** every
+  gold document found 52/52 vs 42/40 with both off; answers ranked higher
+  (answer MRR 0.81 vs 0.70); correct answers 60.0/59.2 vs 57.6/55.0.
+- **Cost:** no money; about 0-3 s per question on a single question, more when
+  many questions share a small database server (the scoring is CPU work).
+- Turn either off in `config/config.yaml` under `qa:` if a corpus shows a loss.
+
 ## Retrieval precision: the `--rerank` flag
 
 `query --rerank` re-sorts the fused chunk pool by distance to the **question**

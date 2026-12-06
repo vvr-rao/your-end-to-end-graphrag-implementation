@@ -6,6 +6,7 @@ import { api } from "../api/client";
 import { AnswerView } from "../components/AnswerView";
 import { EvidenceList } from "../components/EvidenceList";
 import { LoadingSpinner } from "../components/LoadingSpinner";
+import { TablesToggle, useTablesPreference } from "../components/TablesToggle";
 import type { Mode, TurnResponse } from "../api/types";
 
 /** Asking a question creates a new conversation (so it shows up in
@@ -14,6 +15,7 @@ export function AskPage() {
   const navigate = useNavigate();
   const [question, setQuestion] = useState("");
   const [mode, setMode] = useState<Mode>("deep_research");
+  const [tables, setTables] = useTablesPreference();
   const [result, setResult] = useState<TurnResponse | null>(null);
 
   const ask = useMutation({
@@ -25,6 +27,7 @@ export function AskPage() {
         question,
         mode,
         max_cost_usd: 0.2,
+        use_structured_data: tables,
       });
     },
     onSuccess: (data) => setResult(data),
@@ -57,6 +60,7 @@ export function AskPage() {
             <option value="deep_research">deep_research (default)</option>
             <option value="simple_qa">simple_qa</option>
           </select>
+          <TablesToggle value={tables} onChange={setTables} />
           <button
             type="submit"
             disabled={ask.isPending || !question.trim()}

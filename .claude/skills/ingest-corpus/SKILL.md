@@ -791,6 +791,20 @@ Then review the output as in "Verify the judge's output" above. If it fails,
 or the pair count is 0 on a real corpus, say so rather than reporting a clean
 finish.
 
+## Keyword (BM25) search on an existing graph (migration 0016)
+Retrieval's two keyword routes (corpus-wide BM25 and the summary -> full-text
+source bridge, both using entity aliases; `qa.keyword_search` /
+`qa.keyword_bridge`, ON by default) read a keyword column that migration
+`0016_chunk_keywords` adds. A new build gets it from `db-migrate` in the setup
+steps. A graph built before it (e.g. the Supabase graph behind a Render deploy)
+answers without keyword search until migrated -- no error, just the routes
+skipped. Fix it once, with the user's OK on a production database:
+```
+uv run python -m backend.app.cli db-migrate
+```
+It fills the column for every existing chunk itself: no re-ingest, no model
+calls, a few seconds per thousand chunks.
+
 ## Notes
 - **Scale ceiling:** at very large corpora both `extract-entities` and
   `generate-artifacts` currently fire all chunk LLM calls before committing, so

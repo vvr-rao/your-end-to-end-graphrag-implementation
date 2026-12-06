@@ -19,7 +19,6 @@ from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
-from sqlalchemy import text as sql_text
 
 from backend.app.services.structured.sql_guard import SqlGuardError, check_sql, count_sql, wrap_limit
 
@@ -133,7 +132,7 @@ async def run_sql(
     timeout_ms: int = 5000,
     declared_params: list[dict] | None = None,
 ) -> SqlResult:
-    from backend.app.db.engine import get_sessionmaker
+    from backend.app.services.structured.sql_reader import read_session
 
     started = time.monotonic()
     res = SqlResult(sql=sql, params=dict(params or {}))
@@ -153,27 +152,25 @@ async def run_sql(
     bound = {k: v for k, v in bound.items() if k in checked.params}
     res.params = {k: (v if isinstance(v, (int, float, bool, list)) or v is None else str(v))
                   for k, v in bound.items()}
-    async with get_sessionmaker()() as s:
-        try:
-            await s.execute(sql_text("SET TRANSACTION READ ONLY"))
-            await s.execute(sql_text(f"SET LOCAL statement_timeout = {int(timeout_ms)}"))
-            # Unqualified names resolve to the data tables (the guard has
-            # already limited which tables the statement may name).
-            await s.execute(sql_text("SET LOCAL search_path TO graphrag"))
-            out = await s.execute(sql_text(wrap_limit(checked.sql, max_rows + 1)), bound)
+    # Read-only, with a timeout; unqualified names resolve to the data tables
+    # (the guard has already limited which tables the statement may name).
+    # All settings go in one statement; inside sql_reader.reading() the
+    # transaction is shared by the caller's queries (build-time tests).
+    try:
+        async with read_session(timeout_ms) as s:
+            out = await s.execute(wrap_limit(checked.sql, max_rows + 1), bound)
             res.columns = list(out.keys())
             rows = out.fetchall()
             res.truncated = len(rows) > max_rows
             res.rows = [[_cell(v) for v in r] for r in rows[:max_rows]]
             res.row_count = len(res.rows)
-            if res.truncated:
-                try:
-                    res.total_rows = int((await s.execute(sql_text(count_sql(checked.sql)), bound)).scalar())
-                except Exception:
-                    res.total_rows = None
-        except Exception as exc:
-            res.error = _db_error(exc)
-        finally:
-            await s.rollback()
+    except Exception as exc:
+        res.error = _db_error(exc)
+    if res.truncated and not res.error:
+        try:
+            async with read_session(timeout_ms) as s:
+                res.total_rows = int((await s.execute(count_sql(checked.sql), bound)).scalar())
+        except Exception:
+            res.total_rows = None
     res.seconds = round(time.monotonic() - started, 3)
     return res

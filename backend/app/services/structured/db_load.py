@@ -23,6 +23,8 @@ table's edges after its metadata was edited.
 
 from __future__ import annotations
 
+import asyncio
+
 import copy
 import json
 import re
@@ -638,6 +640,7 @@ async def _finalize_catalogs(summary: LoadSummary, *, cache=None, log: Callable[
     from backend.app.services.structured.analysis import analyze_table
     from backend.app.services.structured.metadata import column_types
     from backend.app.services.structured.refine import ensure_tested
+    from backend.app.services.structured.sql_reader import sql_concurrency
 
     if not summary.nodes:
         return
@@ -648,11 +651,17 @@ async def _finalize_catalogs(summary: LoadSummary, *, cache=None, log: Callable[
     types = {n: column_types(m) for n, m in partners.items()}
     # analyse every table whose analysis is missing or measured other data
     # BEFORE any query is finalized (a lookup carries its partner's markers)
-    for meta in partners.values():
-        an = meta.get("analysis") or {}
-        if not an or an.get("file_sha") != (meta.get("source") or {}).get("file_sha"):
-            async with session_scope() as s:
-                meta["analysis"] = await analyze_table(s, meta)           # SQL only
+    # (tables are independent: analysed concurrently, each on its own session)
+    sem = asyncio.Semaphore(sql_concurrency())
+
+    async def _analyse(meta: dict) -> None:
+        async with sem, session_scope() as s:
+            meta["analysis"] = await analyze_table(s, meta)               # SQL only
+
+    await asyncio.gather(*(_analyse(meta) for meta in partners.values()
+                           if not (meta.get("analysis") or {})
+                           or (meta.get("analysis") or {}).get("file_sha")
+                           != (meta.get("source") or {}).get("file_sha")))
     # every registered table: a reloaded table invalidates the queries of
     # other tables that read it (lookups), even when their SQL is unchanged
     for name, meta in partners.items():

@@ -1145,6 +1145,10 @@ uv run python -m backend.app.cli conversation show --conv "$CONV"
 
 Or use the React UI / MCP server (see deploy section).
 
+**Keyword (BM25) search is on by default.** Beside the graph walk and vector search, retrieval runs two keyword routes, both plain SQL with no model calls: a corpus-wide BM25 search per probe (one more vote in the rank fusion), and a bridge that brings each summary chunk's full-text source passage into the evidence. An entity's other names (brand/generic names, aliases) count as the same word. On a ~1M-token test corpus (72 questions, two runs) every gold document was found for 52/72 questions vs 42/40 without, and answers ranked higher (answer MRR 0.81 vs 0.70). Both need migration `0016_chunk_keywords`; a database built before it answers without them until `db-migrate` runs (no re-ingest). Turn either off with `qa.keyword_search` / `qa.keyword_bridge`.
+
+**Data tables in the UI and MCP.** When the build loaded structured data, tick **Use data tables** in the UI (remembered per browser), or pass `use_structured_data: true` to the MCP tools `qa_ask` / `conversation_turn`. The evidence then includes the table, the stored query and the rows.
+
 ### 10. Automated Evaluation
 
 Supply it a flat file with test questions. Evaluation produces scores for hallucinations, completeness and consistency across multiple runs.
@@ -1190,6 +1194,16 @@ One command. Reads `render.yaml` + `.env` + your git origin/branch, creates both
 Add `--no-deploy` to create the services without auto-triggering builds.
 
 After ~5-8 min the backend reaches `live`. Open the printed frontend URL → /settings → paste your `BEARER_TOKEN` → /ask.
+
+Check the live backend (the bearer token is read from `.env`, never printed). `--list-only` makes no model calls; the full run asks one document question and one data-table question over REST and over MCP:
+
+```bash
+uv run python scripts/deploy_smoke.py --backend https://<backend>.onrender.com --list-only
+uv run python scripts/deploy_smoke.py --backend https://<backend>.onrender.com \
+  --doc-question "<a question the documents answer>" --table-question "<a question the tables answer>"
+```
+
+The deployed backend never migrates the database: run `db-migrate` against it first if it was built with older code (`db-status` shows the revision).
 
 ### 12. Monitor, suspend, terminate
 

@@ -703,8 +703,8 @@ def _done(item: dict, status: str, **detail) -> dict:
 async def _internal(sql: str, params: dict, declared: list[dict], *, timeout_ms: int = 20000) -> list | None:
     """One INTERNAL diagnostic statement (never an answer): read-only, timed
     out, parameters bound by the driver. None when it fails."""
-    from backend.app.db.engine import get_sessionmaker
     from backend.app.services.structured.sql_exec import coerce_params
+    from backend.app.services.structured.sql_reader import read_session
 
     bound = coerce_params(params or {}, declared)
     for p in declared or []:
@@ -712,16 +712,11 @@ async def _internal(sql: str, params: dict, declared: list[dict], *, timeout_ms:
             bound[p["name"]] = None
     names = set(re.findall(r"(?<![:\w]):([A-Za-z_]\w*)", sql))
     bound = {k: v for k, v in bound.items() if k in names}
-    async with get_sessionmaker()() as s:
-        try:
-            await s.execute(sql_text("SET TRANSACTION READ ONLY"))
-            await s.execute(sql_text(f"SET LOCAL statement_timeout = {int(timeout_ms)}"))
-            await s.execute(sql_text("SET LOCAL search_path TO graphrag"))
-            return [tuple(r) for r in (await s.execute(sql_text(sql), bound)).all()]
-        except Exception:
-            return None
-        finally:
-            await s.rollback()
+    try:
+        async with read_session(timeout_ms) as s:
+            return [tuple(r) for r in (await s.execute(sql, bound)).all()]
+    except Exception:
+        return None
 
 
 def _qi(c: str) -> str:
@@ -826,16 +821,11 @@ def _cond_sql(w: dict, binds: dict, name: str) -> str:
 
 async def _bound_internal(sql: str, binds: dict) -> list | None:
     """Read-only diagnostic with plain text binds (no declared parameters)."""
-    from sqlalchemy import text as sql_text
-
-    from backend.app.db.session import session_scope
+    from backend.app.services.structured.sql_reader import read_session
 
     try:
-        async with session_scope() as s:
-            await s.execute(sql_text("SET TRANSACTION READ ONLY"))
-            await s.execute(sql_text("SET LOCAL search_path TO graphrag"))
-            await s.execute(sql_text("SET LOCAL statement_timeout = 20000"))
-            return list((await s.execute(sql_text(sql), binds)).all())
+        async with read_session(20000) as s:
+            return list((await s.execute(sql, binds)).all())
     except Exception:  # a diagnostic that cannot run is reported as not exercised
         return None
 
@@ -1377,8 +1367,12 @@ async def ensure_tested(meta: dict, *, analysis: dict, all_types: dict[str, dict
     """Make every stored item's SQL final for the CURRENT metadata and tested:
     items whose SQL changed (or that were never tested at this catalog
     version) are re-tested. Sets ``catalog_version``. Returns counts."""
+    from backend.app.services.structured.sql_reader import reading, sql_concurrency
+
     counts = {"passed": 0, "failed": 0, "not_exercised": 0, "retested": 0}
-    for sec, it in list(items(meta)):
+    todo: list[tuple[str, dict]] = []
+    all_items = list(items(meta))
+    for sec, it in all_items:
         before = it.get("sql")
         if isinstance(it.get("query"), dict):
             err = finalize_item(meta, sec, it, all_types, partners=partners)
@@ -1394,8 +1388,19 @@ async def ensure_tested(meta: dict, *, analysis: dict, all_types: dict[str, dict
         if data_changed:
             it["verification"] = {**v, "status": "not_exercised", "note": "a table it reads changed"}
         if stale and (force or data_changed or v.get("status") != "failed"):
+            todo.append((sec, it))
+    # Tests write only their own item, so they run concurrently, each task on
+    # one read-only transaction of its own (a round trip per query instead of
+    # ~7: see sql_reader).
+    sem = asyncio.Semaphore(sql_concurrency())
+
+    async def _one(sec: str, it: dict) -> None:
+        async with sem, reading():
             await test_item(meta, sec, it, analysis, all_types, partners=partners)
-            counts["retested"] += 1
+
+    await asyncio.gather(*(_one(sec, it) for sec, it in todo))
+    counts["retested"] = len(todo)
+    for _sec, it in all_items:
         counts[(it.get("verification") or {}).get("status") or "failed"] += 1
     meta["catalog_version"] = CATALOG_VERSION
     review_duplicate_sql(meta)

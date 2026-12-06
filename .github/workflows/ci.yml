@@ -137,6 +137,13 @@ jobs:
           backend/tests/unit/test_table_page_vision.py
           backend/tests/unit/test_table_cache.py
           backend/tests/unit/test_generic_concepts.py
+          backend/tests/unit/test_config_yaml_cache.py
+          backend/tests/unit/test_question_eval_concurrency.py
+          backend/tests/unit/test_pe_report_op.py
+          backend/tests/unit/test_source_class_relations.py
+          backend/tests/unit/test_bracket_links.py
+          backend/tests/unit/test_deploy_smoke.py
+          backend/tests/unit/test_render_branch_sync.py
 
       # Structured-data support: discovery, profiling, the two-tier metadata
       # cache (atomic UTF-8 writes, cache hits make zero LLM calls), the SQL
