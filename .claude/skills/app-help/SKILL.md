@@ -40,7 +40,9 @@ domain_concepts) is ALWAYS merged in as well.
    database). DeepInfra GPUs are sized with `deepinfra_sizing.py` (preferred
    4x B200 → 4x H200, each as two 2-GPU instances, then 2x B200 → 2x H200 →
    2x H100; concurrency from the GPUs' memory and the local machine's), not
-   `tpm_check.py`. DeepSeek always runs serverless. Both sizing tools also check
+   `tpm_check.py`; `gpu_provision.py up` rents the GPU and, when DeepInfra
+   refuses new deployments, hosts the same 27B on Modal (2x H200, vLLM) for the
+   ingestion tasks only. DeepSeek always runs serverless. Both sizing tools also check
    that THIS machine's RAM fits the build's projected peak.
 2. **Database** — Supabase (prod) or local docker Postgres; `db-init` migrates.
 3. **Merge** ontologies (VIAO + 6 more core + a domain ontology) — deterministic, no LLM.
@@ -498,7 +500,10 @@ Once a folder is used, the later steps take matching flags (all listed below):
    Models: selection is `table_query_select` (gpt-6.1-terra; Claude Sonnet 5.5
    at medium effort in Anthropic mode, Haiku 5.5 as the budget option);
    profiling/refining gpt-6.2-sol (Sonnet 5.5 high); verify, lookups and
-   concept map gpt-6.1-terra (Haiku 5.5).
+   concept map gpt-6.1-terra (Haiku 5.5). DeepInfra mode: selection on
+   serverless DeepSeek-V4.1-Flash; profile/refine/verify/lookups/concept map on
+   the dedicated Qwen3.8-27B GPU (DeepInfra, or Modal when DeepInfra refuses
+   deployments) -- ingestion only, no GPU at question time.
 4. Review: `table-metadata-export -o <MD_DIR>`, edit, then
    `table-metadata-import <MD_DIR> [--dry-run]` (edit the ```json query specs;
    compiles them, validates with EXPLAIN, shows a diff, rebuilds the table's

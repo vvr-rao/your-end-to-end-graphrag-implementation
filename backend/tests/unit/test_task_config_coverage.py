@@ -118,6 +118,7 @@ _TIER = {
     # deepinfra preset: the dedicated Flash-Next deployment's id is filled in
     # by select_llm_mode.py; until then it is this placeholder.
     "__DEEPINFRA_FLASH_MODEL__": 2, "Qwen/Qwen3.8-27B": 2,
+    "modal/qwen27b": 2,  # the same model hosted on Modal (scripts/_dedicated.py)
 }
 
 

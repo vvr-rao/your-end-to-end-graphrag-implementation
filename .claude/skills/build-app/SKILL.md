@@ -148,12 +148,13 @@ another model.
 > options in the preferred order — **4x B200, 4x H200 (each as two 2-GPU
 > instances), then 2x B200, 2x H200, 2x H100** — with each one's hourly rate,
 > estimated hours/cost and its own concurrency, sized from that GPU's memory AND
-> this machine's memory. With the user's approval of the rates,
-> `deepinfra_deploy.py create --apply-concurrency` takes the first that has
-> capacity and writes THAT configuration's concurrency. Qwen3.8-27B runs on those
+> this machine's memory. With the user's approval of the rates (Modal 2x H200
+> ~$9.98/h included), `gpu_provision.py up --apply-concurrency` takes the first
+> DeepInfra option that has capacity -- or, if DeepInfra refuses deployments,
+> hosts the same model on Modal -- and writes THAT configuration's concurrency. Qwen3.8-27B runs on those
 > GPUs; DeepSeek-V4.1-Flash always stays serverless. Plan steps 3–4 to run back
-> to back inside ONE GPU window (spin-up is billed every time), and delete the
-> deployment the moment the last creation step finishes. The rest of this step
+> to back inside ONE GPU window (spin-up is billed every time), and stop the
+> GPU (`gpu_provision.py down`) the moment the last creation step finishes. The rest of this step
 > (tpm_check) does not apply.
 >
 > The same sizing also sets the memory-bound table knobs from THIS machine:

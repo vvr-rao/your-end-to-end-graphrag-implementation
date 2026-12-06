@@ -20,6 +20,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _skillutil import ROOT, env_present, env_value_nonsecret  # noqa: E402
 import build_state  # noqa: E402
+import _dedicated  # noqa: E402
 
 # mode -> (models preset relative to config/, required .env keys)
 MODES: dict[str, tuple[str, list[str]]] = {
@@ -35,7 +36,7 @@ MODES: dict[str, tuple[str, list[str]]] = {
 }
 
 # Placeholder in the deepinfra preset for the dedicated deployment's model id.
-_FLASH_PLACEHOLDER = "__DEEPINFRA_FLASH_MODEL__"
+_FLASH_PLACEHOLDER = _dedicated.PLACEHOLDER
 
 
 def _scaffold(src_rel: str, dst_rel: str) -> None:
@@ -63,13 +64,21 @@ def main(argv: list[str]) -> int:
         return 1
     text = src.read_text(encoding="utf-8")
     if _FLASH_PLACEHOLDER in text:
-        # The dedicated deployment's id is an identifier, not a secret. Without
-        # it, leave the placeholder: every creation task then fails loudly
-        # (404) instead of silently hitting some other model.
-        flash = env_value_nonsecret("DEEPINFRA_FLASH_MODEL")
-        if flash:
-            text = text.replace(_FLASH_PLACEHOLDER, flash)
-            print(f"  creation tasks -> dedicated deployment '{flash}'")
+        # Where the dedicated GPU runs (scripts/gpu_provision.py writes it):
+        # a DeepInfra deployment, or the same model on Modal when DeepInfra
+        # refuses deployments. The deployment id is an identifier, not a
+        # secret. Without it, leave the placeholder: every creation task then
+        # fails loudly (404) instead of silently hitting some other model.
+        backend = env_value_nonsecret("DEDICATED_BACKEND") or "deepinfra"
+        if backend == "modal":
+            text = _dedicated.render(text, backend="modal", flash=None)
+            required = [k for k in required if k != "DEEPINFRA_FLASH_MODEL"] + ["MODAL_LLM_BASE_URL"]
+            print(f"  creation tasks -> Modal-hosted '{_dedicated.MODAL_SERVED_MODEL}' (DEDICATED_BACKEND=modal)")
+        else:
+            flash = env_value_nonsecret("DEEPINFRA_FLASH_MODEL")
+            text = _dedicated.render(text, backend="deepinfra", flash=flash)
+            if flash:
+                print(f"  creation tasks -> dedicated deployment '{flash}'")
     (ROOT / "config" / "models.yaml").write_text(text, encoding="utf-8")
     print(f"  activated LLM mode '{mode}' -> config/models.yaml (from {preset})")
 

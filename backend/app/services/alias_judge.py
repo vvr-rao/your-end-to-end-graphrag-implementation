@@ -206,6 +206,11 @@ async def judge_batches(
     size = max(1, int(spec.get("pairs_per_call", 40)))
     sem = asyncio.Semaphore(max(1, concurrency or int(spec.get("concurrency", 8))))
     verdicts: dict[int, bool] = {}
+    # A Modal-hosted dedicated model's serverless fallback lives on DeepInfra
+    # (`fallback_provider`, written by select_llm_mode for the Modal backend).
+    extra: dict[str, Any] = {}
+    if model and model == spec.get("fallback_model") and spec.get("fallback_provider"):
+        extra["provider_override"] = str(spec["fallback_provider"])
 
     async def one(start: int) -> None:
         chunk = items[start:start + size]
@@ -213,7 +218,7 @@ async def judge_batches(
         system, user = build(ask)
         async with sem:
             try:
-                res = await router.chat(TASK, system=system, user=user, model=model)
+                res = await router.chat(TASK, system=system, user=user, model=model, **extra)
             except Exception as exc:
                 log(f"[alias-judge] call failed ({type(exc).__name__}: {exc}); "
                     f"{len(chunk)} pair(s) left unjudged")

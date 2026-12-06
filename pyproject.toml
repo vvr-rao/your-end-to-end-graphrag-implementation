@@ -72,6 +72,11 @@ structured = [
 hf = [
     "huggingface_hub>=0.30",
 ]
+# scripts/modal_gpu.py / gpu_provision.py: host the DeepInfra mode's dedicated
+# model on Modal when DeepInfra refuses deployments (or ad hoc: `uv run --with "modal>=1.0" python scripts/gpu_provision.py ...`).
+modal = [
+    "modal>=1.0",
+]
 dev = [
     "pytest>=8.3",
     "pytest-asyncio>=0.24",

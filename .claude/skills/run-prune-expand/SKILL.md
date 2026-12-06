@@ -227,7 +227,8 @@ default to Metric / Measure / Dimension / TimePeriod).
 
 - **Models:** `table_profile` on gpt-6.2-sol in the OpenAI presets
   (claude-sonnet-5-5 at high effort in Anthropic mode, the 27B in DeepInfra
-  mode); `table_lookups` on gpt-6.1-terra (claude-haiku-5-5). (Anthropic mode's
+  mode); `table_lookups` on gpt-6.1-terra (claude-haiku-5-5; the dedicated 27B
+  in DeepInfra mode -- every DeepInfra table-creation task needs the GPU up). (Anthropic mode's
   Stage-2 `class_proposal` runs on Opus 5.5 high, ~$0.40 per class-proposal
   chunk — see "Class-proposal chunk size" below; for a
   cheaper build offer Haiku 5.5 medium — see the choose-llm-mode skill,
@@ -311,9 +312,11 @@ uv run python scripts/tpm_check.py "<DOCS>"
 > does not size it. Run `uv run python scripts/deepinfra_sizing.py "<DOCS>"` instead
 > and show the preferred configurations — **4x B200, 4x H200 (each as two
 > 2-GPU instances), then 2x B200, 2x H200, 2x H100** — with their rates and
-> estimates. With the user's approval of those rates, `deepinfra_deploy.py
-> create --from-sizing .build/sizing.json --apply-concurrency --yes` rents the
-> first that has capacity and writes THAT configuration's concurrency, sized
+> estimates. With the user's approval of those rates (plus the Modal fallback,
+> 2x H200 ~$9.98/h), `uv run --with "modal>=1.0" python scripts/gpu_provision.py up
+> --from-sizing .build/sizing.json --apply-concurrency --yes` rents the first
+> DeepInfra option that has capacity -- or hosts the same model on Modal when
+> DeepInfra refuses deployments (503 "temporarily disabled" / no capacity) -- and writes THAT configuration's concurrency, sized
 > from its GPU memory and this machine's memory (class_proposal 192 on 4x B200,
 > 48 on 2x H200 — prune-expand ran ~1 h at the old 12 because only ~9 requests
 > were in flight). DeepSeek-V4.1-Flash stays serverless.

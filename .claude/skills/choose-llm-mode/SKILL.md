@@ -41,6 +41,18 @@ this mode, and never run a DeepInfra-mode step under another mode's
 `config/models.yaml` (e.g. a standalone `summarize-descriptions` while the
 active preset is OpenAI). `test_deepinfra_mode_uses_only_deepinfra` enforces it.
 
+**One exception — GPU hosting only (Modal fallback).** When DeepInfra refuses to
+create a dedicated deployment (503 "New custom LLM deployments are temporarily
+disabled", or no GPU in the chain has capacity), `scripts/gpu_provision.py`
+hosts the SAME Qwen3.8-27B-FP8 checkpoint on Modal (vLLM, 2x H200 by default).
+Only the tasks on the dedicated model (`__DEEPINFRA_FLASH_MODEL__` in the preset:
+ingestion/creation, incl. table profile/refine/verify/lookups) move; Q&A,
+`table_query_select`, judges, embeddings and table vision stay on DeepInfra
+serverless. It needs `MODAL_TOKEN_ID` / `MODAL_TOKEN_SECRET` in `.env` (user adds
+them: modal.com → Settings → API Tokens → New Token; billing must be set up).
+Modal is never a model provider in its own right, and the deployed app never
+needs it.
+
 | Mode | `<mode>` arg | Keys required in `.env` | Notes |
 |---|---|---|---|
 | **Groq + OpenAI** (default) | `groq-openai` | `OPENAI_API_KEY`, `GROQ_API_KEY` | Groq runs chunk_classification (best disambiguation); OpenAI everything else. |
@@ -129,17 +141,29 @@ is created. The account needs a DeepInfra display name (username) first —
    Show the user the preferred rows and their rates. Several corpora: pass them
    comma-separated to size ONE window (spin-up is billed per deployment).
 3. **Only with explicit approval of the hourly rates** (all of them — a
-   fallback may be the one that runs):
-   `uv run python scripts/deepinfra_deploy.py create --from-sizing .build/sizing.json --apply-concurrency --yes`
-   It tries 4x B200, 4x H200, 2x B200, 2x H200, then 2x H100: a 409 "currently unavailable"
-   or a deployment that fails with `no-gpu-available` is deleted at once and the
-   next is tried; it waits for `running` (weights load in ~4-8 min). It records
-   the winner as `active` in the sizing file and writes **that GPU's**
-   concurrency into `config/config.yaml`. Exit 3 = nothing had capacity and
-   nothing is left running — tell the user, and offer to retry every ~10 min
-   (capacity comes and goes within the hour). Logs to `.build/gpu_ledger.jsonl`.
-4. User sets `DEEPINFRA_FLASH_MODEL=<username>/<printed model_name>` in `.env`;
-   re-run `select_llm_mode.py deepinfra`. Record:
+   fallback may be the one that runs, including Modal 2x H200 at ~$9.98/hour):
+   `uv run --with "modal>=1.0" python scripts/gpu_provision.py up --from-sizing .build/sizing.json --apply-concurrency --yes`
+   It first asks DeepInfra's free `gpu_availability` endpoint which configurations
+   can be rented now (re-priced at its live rate; nothing available -> straight to
+   Modal, no create attempted), then tries DeepInfra (`deepinfra_deploy.py create`:
+   a private deployment of the PUBLIC model via `base_model`, e.g.
+   `Qwen/Qwen3.8-27B` -- custom weights (`hf`) are refused since 2026-12; 4x B200,
+   4x H200, 2x B200, 2x H200, then 2x H100; a 409 "currently unavailable" or a deployment
+   that fails with `no-gpu-available`/`wont-start` is deleted at once and the
+   next is tried; it waits for `running`, weights load in ~4-8 min). The create
+   attempt is the final test (availability can change in between). **If DeepInfra
+   refuses** (exit 4: deployments disabled; exit 3: nothing had capacity) it
+   starts the model on Modal instead (`modal_gpu.py up`: weights download once
+   on a CPU container into a Modal Volume, then the GPU server starts behind a
+   Modal tunnel — no 150 s request limit — and it waits for `/v1/models`). Any
+   other DeepInfra error stops without falling back. It records the winner as
+   `active` in the sizing file, writes **that GPU's** concurrency into
+   `config/config.yaml`, writes `DEDICATED_BACKEND` (+ `DEEPINFRA_FLASH_MODEL`
+   = `deploy_id:<id>`, or `MODAL_LLM_BASE_URL` / generated `MODAL_LLM_API_KEY`)
+   into `.env`, and re-renders `config/models.yaml`. Logs to `.build/gpu_ledger.jsonl`.
+   Force a backend with `--backend deepinfra|modal`.
+4. Confirm `config/models.yaml` routes creation tasks to the winner
+   (`provider: modal`, `model: modal/qwen27b` on Modal). Record:
    `uv run python scripts/build_state.py record sizing applied=<yes|custom|kept>`.
    **Check the concurrency actually in use before the first paid step.**
    `--apply-concurrency` writes `config/config.yaml`; any OTHER config the
@@ -159,11 +183,12 @@ is created. The account needs a DeepInfra display name (username) first —
 6. Run the creation steps back to back (prune-expand, register-documents,
    extract-entities, enrich-time, enrich-geo, generate-artifacts, and the final
    real `mine-aliases`) — the GPU bills while idle.
-7. **Delete the deployment as soon as the last creation step finishes**:
-   `uv run python scripts/deepinfra_deploy.py delete <deploy_id>` (the id is in
-   the sizing file's `active`). Q&A keeps working with no GPU — it runs on
-   serverless DeepSeek-V4.1-Flash. `deepinfra_deploy.py status` shows billed
-   hours per deployment and flags any still running.
+7. **Stop the GPU as soon as the last creation step finishes** (either backend):
+   `uv run --with "modal>=1.0" python scripts/gpu_provision.py down`. Q&A keeps
+   working with no GPU — it runs on serverless DeepSeek-V4.1-Flash.
+   `gpu_provision.py status` shows billed hours per deployment and flags any
+   still running. (Direct: `deepinfra_deploy.py delete <deploy_id>` /
+   `modal_gpu.py down`.)
 
 **Where each model runs (fixed by the preset, not by sizing):** Qwen3.8-27B on
 the dedicated GPUs for every knowledge-creation task (summaries, classification,

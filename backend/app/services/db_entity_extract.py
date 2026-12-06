@@ -510,6 +510,22 @@ def _relationship_prompt(router: Any) -> Any:
     return PROMPTS["relationship_extract"]
 
 
+def _verify_prompt(router: Any) -> Any:
+    """The relationship_verify prompt builder: `prompt_set: qwen` selects the
+    Qwen version (prompts_qwen.py), which also reads a claim's
+    `evidence_context` (the heading the quote sits under); otherwise the
+    shared one."""
+    try:
+        prompt_set = router.task_spec("relationship_verify").get("prompt_set")
+    except (AttributeError, KeyError):  # test doubles without a task map
+        prompt_set = None
+    if prompt_set == "qwen":
+        from backend.app.services.prompts_qwen import qwen_relationship_verify
+
+        return qwen_relationship_verify
+    return PROMPTS["relationship_verify"]
+
+
 def _repair_prompt(router: Any) -> Any:
     """The relationship_repair prompt builder: `prompt_set: deepseek` selects
     DeepSeek's own (prompts_deepseek.py); otherwise the shared one."""
@@ -1041,6 +1057,32 @@ _WEAK_NAME_TOKENS: frozenset[str] = frozenset({
 })
 
 
+_HEADING_LINE = re.compile(r"^\s*(#{1,6}\s.*|\*\*[^*].*?\*\*\s*:?\s*)$")
+
+
+def _heading_context(chunk_text: str, evidence: str) -> str:
+    """The chunk's ``[Document: ...]`` line plus the nearest heading line above
+    the line holding `evidence` ("" when the quote cannot be located).
+
+    For summaries written as bullet lists under headings: the subject of
+    "- **Inactive Ingredients:** ... phenol" is named only in the heading
+    ("**OZEMPIC (semaglutide) ... Prescribing Information**"). Measured
+    2026-12-06 on Qwen pharma summaries: 81% of one-sided drops named the
+    missing end there. Opt-in per preset (relationship_extract
+    `evidence_context: heading`)."""
+    lines = chunk_text.splitlines()
+    probe = _evidence_norm(evidence)[:40]
+    if not probe:
+        return ""
+    at = next((i for i, line in enumerate(lines) if probe in _evidence_norm(line)), None)
+    if at is None:
+        return ""
+    doc = next((line for line in lines if line.startswith("[Document:")), "")
+    head = next((line for line in reversed(lines[:at])
+                 if _HEADING_LINE.match(line) and not line.startswith("[Document:")), "")
+    return f"{doc} {head}".strip()
+
+
 def _evidence_names(evidence: str, ent: dict[str, Any]) -> bool:
     """Is `ent` actually NAMED in this evidence span?
 
@@ -1557,10 +1599,12 @@ async def _verify_relationships(
             "domain_label": "" if generic else dom_lbl,
             "range_label": "" if generic else rng_lbl,
             "evidence": r["evidence"],
+            **({"evidence_context": r["evidence_context"]}
+               if r.get("evidence_context") else {}),
         })
 
     try:
-        v_sys, v_user = PROMPTS["relationship_verify"](chunk_text, claims)
+        v_sys, v_user = _verify_prompt(router)(chunk_text, claims)
         v_out = await router.chat(
             "relationship_verify", system=v_sys, user=v_user
         )
@@ -2123,6 +2167,8 @@ def _build_relationship_payloads(
                 **({"relation": rel["relation"]}
                    if rel.get("relation") else {}),
                 # Which relationship step found it: pass1, gap, orphan_check.
+                **({"evidence_context": rel["evidence_context"]}
+                   if rel.get("evidence_context") else {}),
                 **({"found_by": rel["found_by"]}
                    if rel.get("found_by") else {}),
             },
@@ -2281,6 +2327,11 @@ async def _relationships_for_chunk(
             if form:
                 _by_norm.setdefault(_normalize_name(form), e)
     hay = _evidence_norm(txt)
+    try:
+        heading_context = (router.task_spec("relationship_extract").get("evidence_context")
+                           == "heading")
+    except Exception:  # test doubles without task specs
+        heading_context = False
     rejects: list[dict[str, Any]] = []
     _pred_label = {p["iri"]: (p.get("label") or p["iri"]) for p in pred_list}
     _pred_index = _predicate_menu_index(pred_list)
@@ -2338,7 +2389,18 @@ async def _relationships_for_chunk(
                 rel_drops["overlong_evidence"] += 1
                 continue
             # ...and the quote must NAME BOTH ends.
-            if not (_evidence_names(ev, s_ent) and _evidence_names(ev, o_ent)):
+            s_named, o_named = _evidence_names(ev, s_ent), _evidence_names(ev, o_ent)
+            rescued_ctx = ""
+            if not (s_named and o_named) and heading_context:
+                # Opt-in (DeepInfra preset): an end named only in the
+                # document line / nearest heading above the quote counts.
+                ctx = _heading_context(txt, ev)
+                if ctx and ((s_named or _evidence_names(ctx, s_ent))
+                            and (o_named or _evidence_names(ctx, o_ent))):
+                    s_named = o_named = True
+                    rescued_ctx = ctx
+                    rel_repairs["heading_context"] = rel_repairs.get("heading_context", 0) + 1
+            if not (s_named and o_named):
                 rel_drops["one_sided_evidence"] += 1
                 continue
             # Types fit the other way round: swap, and let the verifier
@@ -2370,6 +2432,9 @@ async def _relationships_for_chunk(
                 "evidence": ev[:_MAX_EVIDENCE_CHARS],
                 "found_by": found_by,
                 **({"relation": relation} if relation else {}),
+                # The heading/document line that names an end the quote
+                # leaves out: the verifier is shown it with the quote.
+                **({"evidence_context": rescued_ctx} if rescued_ctx else {}),
             })
         return out
 
@@ -2845,7 +2910,8 @@ async def extract_entities(
     rel_pass_stats: dict[str, int] = {}
     orphan_flags: list[dict[str, str]] = []
     rel_repairs = {"direction_swapped": 0, "rescued": 0,
-                   "predicate_recovered": 0, "type_swapped": 0}
+                   "predicate_recovered": 0, "type_swapped": 0,
+                   "heading_context": 0}
     cost_limit_hit = asyncio.Event()
 
     # Progress reporting -- mirrors generate-artifacts pattern.
@@ -4220,6 +4286,9 @@ async def extract_entities(
                if rel_repairs["direction_swapped"] else "")
             + (f", {rel_repairs['type_swapped']} claim(s) swapped to fit the "
                f"predicate's types" if rel_repairs["type_swapped"] else "")
+            + (f", {rel_repairs['heading_context']} end(s) named only in the "
+               f"document line / heading above the quote accepted"
+               if rel_repairs.get("heading_context") else "")
             + (f", {rel_repairs['predicate_recovered']} predicate IRI(s) "
                f"recovered from label/case" if rel_repairs["predicate_recovered"]
                else "")

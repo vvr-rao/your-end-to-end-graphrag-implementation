@@ -277,7 +277,15 @@ class PromptTooLargeError(ValueError):
     """
 
 
+# Self-hosted Qwen3.8-27B: DeepInfra dedicated ids "<user>/qwen27b-<gpu>-<stamp>"
+# (scripts/deepinfra_deploy.py) and the Modal vLLM server's "modal/qwen27b"
+# (served with --max-model-len 262144). Unlisted, they fell to the 128k default.
+_DEDICATED_27B = re.compile(r"(^|/)qwen27b(-|$)")
+
+
 def context_window_for(model: str) -> int:
+    if model not in _MODEL_CONTEXT_WINDOW and _DEDICATED_27B.search(model):
+        return _MODEL_CONTEXT_WINDOW["Qwen/Qwen3.8-27B"]
     return _MODEL_CONTEXT_WINDOW.get(model, _DEFAULT_CONTEXT_WINDOW)
 
 
@@ -717,6 +725,21 @@ class DeepInfraProvider(OpenAIProvider):
         return text
 
 
+class ModalProvider(DeepInfraProvider):
+    """The DeepInfra mode's dedicated Qwen model self-hosted on Modal (vLLM's
+    OpenAI-compatible server, scripts/modal_vllm_app.py) -- used only when
+    DeepInfra refuses to create a dedicated deployment. Same chat template,
+    so the same thinking switch and reply cleaning as DeepInfra. Billed per
+    GPU-second by Modal, not per token: the router records $0 (the model id
+    has no pricing row) and the GPU ledger holds the real cost."""
+
+    provider_name = "modal"
+    cache_read_mult = 0.0
+
+    def __init__(self, api_key: str, base_url: str) -> None:
+        self._client = AsyncOpenAI(api_key=api_key, base_url=base_url, max_retries=0)
+
+
 def _build_providers(settings: Settings) -> dict[str, Provider]:
     providers: dict[str, Provider] = {}
     if settings.openai_api_key:
@@ -727,6 +750,10 @@ def _build_providers(settings: Settings) -> dict[str, Provider]:
         providers["anthropic"] = AnthropicProvider(api_key=settings.anthropic_api_key)
     if settings.deepinfra_api_key:
         providers["deepinfra"] = DeepInfraProvider(api_key=settings.deepinfra_api_key)
+    if settings.modal_llm_base_url:
+        providers["modal"] = ModalProvider(
+            api_key=settings.modal_llm_api_key or "none", base_url=settings.modal_llm_base_url,
+        )
     return providers
 
 
@@ -838,11 +865,12 @@ class LLMRouter:
             )
 
     def _validate_thinking(self) -> None:
-        """`thinking` is a Qwen chat-template switch; only deepinfra reads it."""
+        """`thinking` is a Qwen chat-template switch; only deepinfra (and its
+        Modal fallback, same template) reads it."""
         bad = [
             name
             for name, spec in self._tasks.items()
-            if "thinking" in spec and spec.get("provider") != "deepinfra"
+            if "thinking" in spec and spec.get("provider") not in ("deepinfra", "modal")
         ]
         if bad:
             raise ValueError(
@@ -1007,12 +1035,15 @@ class LLMRouter:
     async def chat(
         self, task: str, *, system: str, user: str, cache_prefix: str | None = None,
         model: str | None = None, max_tokens: int | None = None,
+        provider_override: str | None = None,
     ) -> ChatResult:
         """`model` overrides the task's model for this call only (same
-        provider and settings) -- e.g. a dedicated deployment with a
-        serverless fallback, chosen by the caller at run time."""
+        settings) -- e.g. a dedicated deployment with a serverless fallback,
+        chosen by the caller at run time. `provider_override` sends that call
+        to another provider too (a Modal-hosted dedicated model whose
+        serverless fallback lives on DeepInfra)."""
         spec = self.task_spec(task)
-        provider_name = spec["provider"]
+        provider_name = provider_override or spec["provider"]
         if provider_name not in self._providers:
             raise RuntimeError(
                 f"Provider '{provider_name}' for task '{task}' not configured. "
@@ -1097,7 +1128,7 @@ class LLMRouter:
                 write = result.cache_write_tokens or 0
                 prompt = result.prompt_tokens or 0
                 # DeepInfra is OpenAI-compatible: prompt_tokens includes cached.
-                full = (prompt - read) if result.provider in ("openai", "deepinfra") else prompt
+                full = (prompt - read) if result.provider in ("openai", "deepinfra", "modal") else prompt
                 self._cache_read_tokens += read
                 self._cache_write_tokens += write
                 self._input_full_tokens += max(0, full)
