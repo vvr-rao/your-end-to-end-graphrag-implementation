@@ -370,13 +370,18 @@ def apply_concurrency(path: Path, values: dict[str, int]) -> list[str]:
 
     A line edit, not a YAML round-trip: config.yaml is mostly comments that
     record measurements, and a dump would erase them. Missing keys are added at
-    the end of the block. Returns a line per change.
+    the end of the block. Returns a line per change. The file keeps its own
+    line endings (newline="": no translation, so a LF file stays LF on
+    Windows and a CRLF file stays CRLF).
     """
-    lines = path.read_text(encoding="utf-8").splitlines(keepends=True)
+    with open(path, encoding="utf-8", newline="") as fh:
+        text = fh.read()
+    nl = "\r\n" if "\r\n" in text else "\n"
+    lines = text.splitlines(keepends=True)
     try:
         start = next(i for i, ln in enumerate(lines) if ln.rstrip() == "concurrency:")
     except StopIteration:
-        lines.append("\nconcurrency:\n")
+        lines.append(f"{nl}concurrency:{nl}")
         start = len(lines) - 1
     end = start + 1
     while end < len(lines) and (
@@ -386,20 +391,21 @@ def apply_concurrency(path: Path, values: dict[str, int]) -> list[str]:
     changes: list[str] = []
     pending = dict(values)
     for i in range(start + 1, end):
-        m = re.match(r"^(\s+)([a-z_]+):\s*(\S+)(.*)$", lines[i].rstrip("\n"))
+        m = re.match(r"^(\s+)([a-z_]+):\s*(\S+)(.*)$", lines[i].rstrip("\r\n"))
         if m and m.group(2) in pending:
             new = pending.pop(m.group(2))
             if str(new) != m.group(3):
                 changes.append(f"concurrency.{m.group(2)}: {m.group(3)} -> {new}")
-            lines[i] = f"{m.group(1)}{m.group(2)}: {new}{m.group(4)}\n"
+            lines[i] = f"{m.group(1)}{m.group(2)}: {new}{m.group(4)}{nl}"
     insert_at = end
     while insert_at > start + 1 and not lines[insert_at - 1].strip():
         insert_at -= 1
     for k, v in pending.items():
-        lines.insert(insert_at, f"  {k}: {v}\n")
+        lines.insert(insert_at, f"  {k}: {v}{nl}")
         insert_at += 1
         changes.append(f"concurrency.{k}: (unset) -> {v}")
-    path.write_text("".join(lines), encoding="utf-8")
+    with open(path, "w", encoding="utf-8", newline="") as fh:
+        fh.write("".join(lines))
     return changes
 
 

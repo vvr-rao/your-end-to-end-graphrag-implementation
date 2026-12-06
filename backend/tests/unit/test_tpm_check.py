@@ -229,6 +229,23 @@ def test_apply_keeps_non_ascii_comments_byte_for_byte(tmp_path):
     assert "  entity_extraction: 64\n" in out
 
 
+@pytest.mark.parametrize("nl", ["\n", "\r\n"])
+def test_apply_keeps_the_files_line_endings(tmp_path, nl):
+    """A LF config stays LF on Windows and a CRLF one stays CRLF, including
+    edited and added lines (a translated file would show every line changed)."""
+    f = tmp_path / "config.yaml"
+    f.write_bytes(_CFG.replace("\n", nl).encode("utf-8"))
+    tpm.apply_concurrency(f, {"entity_extraction": 64, "brand_new_stage": 3})
+    out = f.read_bytes().decode("utf-8")
+    assert f"  entity_extraction: 64{nl}" in out
+    assert f"  brand_new_stage: 3{nl}" in out
+    other = "\r\n" if nl == "\n" else None
+    if other:
+        assert other not in out
+    else:
+        assert out.count("\n") == out.count("\r\n")
+
+
 def test_apply_adds_missing_keys_inside_the_block(tmp_path):
     f = tmp_path / "config.yaml"
     f.write_text(_CFG)
