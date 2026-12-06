@@ -185,6 +185,14 @@ class RenderClient:
             return data["service"]
         return data or {}
 
+    async def update_service(self, service_id: str, patch: dict[str, Any]) -> dict[str, Any]:
+        """PATCH /v1/services/{id} -- change service settings such as the
+        deployed `branch` or `autoDeploy`."""
+        data = await self._request("PATCH", f"/services/{service_id}", json=patch)
+        if isinstance(data, dict) and "service" in data:
+            return data["service"]
+        return data or {}
+
     async def update_env_vars(
         self, service_id: str, env_vars: list[dict[str, str]]
     ) -> list[dict[str, Any]]:

@@ -2111,7 +2111,9 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_ri.add_argument(
         "--branch", default=None,
-        help="Git branch to track (default: current local branch).",
+        help=("Git branch to deploy (default: current local branch). Also moves "
+              "EXISTING services to this branch, e.g. --branch main after a "
+              "feature branch is merged and deleted."),
     )
     p_ri.add_argument(
         "--repo", default=None,
@@ -3912,6 +3914,24 @@ def _render_backend_env(env_file: dict[str, str], mode: str, frontend_origin: st
     return env
 
 
+async def _render_sync_branch(client, svc: dict, branch: str, explicit: bool) -> None:
+    """An existing service keeps the branch it was created with. `--branch`
+    moves it (e.g. to main after a feature branch is merged and deleted);
+    without the flag a mismatch is only reported, so running render-init from
+    a feature branch never repoints a live service by accident."""
+    current = svc.get("branch")
+    if not current or current == branch:
+        return
+    name = svc.get("name")
+    if explicit:
+        await client.update_service(svc["id"], {"branch": branch})
+        svc["branch"] = branch
+        print(f"~ {name}: deploy branch {current} -> {branch}")
+    else:
+        print(f"! {name} deploys branch '{current}', not '{branch}'. "
+              f"Pass --branch {branch} to switch it.")
+
+
 def _cmd_render_init(args: argparse.Namespace) -> int:
     """Create backend + frontend services on Render from render.yaml +
     .env, no dashboard click-through. Idempotent: skips services that
@@ -3989,6 +4009,7 @@ def _cmd_render_init(args: argparse.Namespace) -> int:
         backend = existing.get("backend")
         if backend:
             print(f"= backend already exists: {backend.get('id')}")
+            await _render_sync_branch(client, backend, branch, bool(args.branch))
         else:
             bdef = svc_defs["backend"]
             backend_env = _render_backend_env(env_file, mode, "http://localhost:5173")
@@ -4033,6 +4054,7 @@ def _cmd_render_init(args: argparse.Namespace) -> int:
         frontend = existing.get("frontend")
         if frontend:
             print(f"= frontend already exists: {frontend.get('id')}")
+            await _render_sync_branch(client, frontend, branch, bool(args.branch))
         else:
             fdef = svc_defs["frontend"]
             payload = {

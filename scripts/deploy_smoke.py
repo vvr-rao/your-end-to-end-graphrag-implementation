@@ -88,7 +88,7 @@ def rest_question(client: httpx.Client, c: Checks, name: str, question: str,
         c.report(f"{name}: table rows in evidence", kinds.get("sql_result", 0) > 0, f"evidence {kinds}")
     else:
         c.report(f"{name}: document passages in evidence", kinds.get("chunk", 0) > 0, f"evidence {kinds}")
-    print("      answer: " + " ".join((body.get("answer") or "").split())[:400])
+    print("      answer: " + " ".join((body.get("answer") or "").split()))
 
 
 def mcp_session(client: httpx.Client, c: Checks) -> dict[str, str] | None:
@@ -120,15 +120,16 @@ def mcp_tools(client: httpx.Client, c: Checks, headers: dict[str, str]) -> None:
 
 
 def mcp_question(client: httpx.Client, c: Checks, headers: dict[str, str],
-                 question: str, mode: str) -> None:
+                 question: str, mode: str, tables: bool = True) -> None:
+    name = f"MCP: qa_ask ({'tables' if tables else 'documents'})"
     r = client.post("/mcp", headers=headers, json={
         "jsonrpc": "2.0", "id": 3, "method": "tools/call",
         "params": {"name": "qa_ask", "arguments": {
-            "question": question, "mode": mode, "use_structured_data": True}}})
+            "question": question, "mode": mode, "use_structured_data": tables}}})
     msg = sse_or_json(r)
     result = msg.get("result") or {}
     text = "".join(part.get("text", "") for part in result.get("content", []) if isinstance(part, dict))
-    if not c.report("MCP: qa_ask with tables answered",
+    if not c.report(f"{name} answered",
                     r.status_code == 200 and bool(text) and not result.get("isError"),
                     f"status {r.status_code}"):
         print("      " + (text or json.dumps(msg))[:300])
@@ -138,7 +139,12 @@ def mcp_question(client: httpx.Client, c: Checks, headers: dict[str, str],
     except ValueError:
         body = {}
     kinds = evidence_kinds(body.get("evidence"))
-    c.report("MCP: table rows in evidence", kinds.get("sql_result", 0) > 0, f"evidence {kinds}")
+    if tables:
+        c.report(f"{name}: table rows in evidence", kinds.get("sql_result", 0) > 0, f"evidence {kinds}")
+    else:
+        c.report(f"{name}: document passages in evidence", kinds.get("chunk", 0) > 0, f"evidence {kinds}")
+    print(f"      {body.get('wall_seconds', 0):.1f}s, ${body.get('cost_usd', 0):.4f}")
+    print("      answer: " + " ".join((body.get("answer") or "").split()))
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -171,7 +177,8 @@ def main(argv: list[str] | None = None) -> int:
             rest_question(client, c, "REST document question", args.doc_question, args.mode, False)
             rest_question(client, c, "REST table question", args.table_question, args.mode, True)
             if headers:
-                mcp_question(client, c, headers, args.table_question, args.mode)
+                mcp_question(client, c, headers, args.doc_question, args.mode, tables=False)
+                mcp_question(client, c, headers, args.table_question, args.mode, tables=True)
     print(f"\n{'ALL PASSED' if not c.failed else f'{c.failed} CHECK(S) FAILED'}")
     return 1 if c.failed else 0
 

@@ -215,6 +215,11 @@ concurrency:
   # 3-6 min per table one at a time). A table looked up by another always
   # finishes first; DB writes stay one table at a time.
   table_refine: 3
+  # Table analysis + stored-query tests after a table load (SQL only, no
+  # LLM): how many run at once, each on its own pooled connection. Capped at
+  # the database pool minus 2. Matters against a cloud database: each query
+  # waits one network round trip (~230 ms laptop -> Supabase).
+  table_sql: 8
   # prune-expand --tables / register-documents --tables: how many PDFs are
   # extracted CONCURRENTLY. Each PDF runs in its own subprocess
   # (table_extract_worker) so the kernel reclaims its memory on exit -- the

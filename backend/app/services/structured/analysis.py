@@ -38,6 +38,8 @@ from typing import Any
 
 from sqlalchemy import text as sql_text
 
+from backend.app.services.structured.sql_reader import read_session, reading
+
 log = logging.getLogger(__name__)
 
 MAX_KEY_COLUMNS = 8
@@ -77,9 +79,8 @@ def _cols(cols: list[str]) -> str:
 
 async def _scalar(session, sql: str, binds: dict | None = None):
     try:
-        async with session.begin_nested():
-            await session.execute(sql_text(f"SET LOCAL statement_timeout = {TIMEOUT_MS}"))
-            return (await session.execute(sql_text(sql), binds or {})).scalar()
+        async with read_session(TIMEOUT_MS) as rs:
+            return (await rs.execute(sql, binds or {})).scalar()
     except Exception as exc:  # a slow or odd column must not stop the analysis
         log.info("analysis query skipped: %s", str(exc).splitlines()[0][:200])
         return None
@@ -107,6 +108,15 @@ async def _distinct(session, ref: str, cols: list[str]) -> int | None:
 
 
 async def analyze_table(session, meta: dict) -> dict[str, Any]:
+    """Measure the table's structure (SQL only). Every check runs on
+    ``session`` in one transaction, its timeout set once: a check costs one
+    round trip, not four (SAVEPOINT, SET, query, RELEASE). A check that fails
+    rolls the session back, so ``session`` must hold no pending writes."""
+    async with reading(session, read_only=False, search_path=None):
+        return await _analyze_table(session, meta)
+
+
+async def _analyze_table(session, meta: dict) -> dict[str, Any]:
     table = meta["table_name"]
     ref = f"graphrag.{_q(table)}"
     rows = await _scalar(session, f"SELECT COUNT(*) FROM {ref}") or 0
@@ -236,9 +246,8 @@ async def analyze_table(session, meta: dict) -> dict[str, Any]:
             continue
         order = f"COUNT(DISTINCT {_q(ent)}) DESC, " if ent and ent != c else ""
         try:
-            async with session.begin_nested():
-                await session.execute(sql_text(f"SET LOCAL statement_timeout = {TIMEOUT_MS}"))
-                vals = (await session.execute(sql_text(
+            async with read_session(TIMEOUT_MS) as rs:
+                vals = (await rs.execute(sql_text(
                     f"SELECT {_q(c)} FROM {ref} WHERE {_q(c)} IS NOT NULL GROUP BY 1 "
                     f"ORDER BY {order}COUNT(*) DESC, 1 LIMIT {TOP_VALUES}"))).scalars().all()
         except Exception:
@@ -284,12 +293,11 @@ async def detect_total_rows(session, meta: dict, key: list[str], types: dict[str
         if types.get(c) != "text":
             continue
         try:
-            async with session.begin_nested():
-                await session.execute(sql_text(f"SET LOCAL statement_timeout = {TIMEOUT_MS}"))
-                top = (await session.execute(sql_text(
+            async with read_session(TIMEOUT_MS) as rs:
+                top = (await rs.execute(sql_text(
                     f"SELECT {_q(c)} FROM {ref} WHERE {_q(c)} IS NOT NULL GROUP BY 1 "
                     f"ORDER BY COUNT(*) DESC, 1 LIMIT {TOTAL_CANDIDATE_VALUES}"))).scalars().all()
-                named = (await session.execute(sql_text(
+                named = (await rs.execute(sql_text(
                     f"SELECT DISTINCT {_q(c)} FROM {ref} WHERE {_q(c)} ~* :w LIMIT {TOTAL_CANDIDATE_VALUES}"),
                     {"w": TOTAL_WORDS})).scalars().all()
         except Exception as exc:
@@ -413,9 +421,8 @@ async def _compare_total(session, ref: str, c: str, value: Any, m: str,
     """(groups compared, groups where total == sum of parts, groups with >= 2
     parts) for one candidate value, measure and grouping."""
     try:
-        async with session.begin_nested():
-            await session.execute(sql_text(f"SET LOCAL statement_timeout = {TIMEOUT_MS}"))
-            rows = (await session.execute(sql_text(f"""
+        async with read_session(TIMEOUT_MS) as rs:
+            rows = (await rs.execute(sql_text(f"""
                 SELECT tot, rest, nt FROM (
                   SELECT SUM({_q(m)}) FILTER (WHERE {_q(c)} = :v) AS tot,
                          SUM({_q(m)}) FILTER (WHERE {_q(c)} IS DISTINCT FROM :v) AS rest,

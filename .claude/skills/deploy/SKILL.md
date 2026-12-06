@@ -186,6 +186,18 @@ question returns table rows (`sql_result` evidence) over REST and over MCP
 questions in the UI, ticking **Use data tables** for the table question; the
 evidence list shows the table, the stored query and the rows.
 
+## Deployed from a feature branch? Move to main before deleting it
+`render-init` pins each service to the branch it was created from, with
+auto-deploy on that branch. After the branch is merged, move both services to
+`main` BEFORE deleting the branch -- otherwise the app keeps running its last
+build but pushes to main never deploy and manual redeploys fail:
+```bash
+uv run python -m backend.app.cli render-init --branch main
+```
+On existing services this changes only the deployed branch (and pushes the
+env vars, as always); without `--branch` a mismatch is only reported. Then
+confirm with `render-status` and delete the branch.
+
 ## Managing a running deployment
 - `render-status` — current state of both services.
 - `render-logs --service <backend|frontend> --since 10m` — tail logs.
