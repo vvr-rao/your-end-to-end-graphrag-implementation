@@ -397,9 +397,12 @@ def test_deploy_payload_matches_the_sized_option() -> None:
                      "repo": "Qwen/Qwen3.8-Flash-Next-FP8"},
           "concurrency": {"class_proposal": 40, "summarization": 96}}
     p = deploy.build_payload(sz, "flash-next")
-    assert p == {"model_name": "flash-next", "gpu": "H200-141GB", "num_gpus": 2, "max_batch_size": 96,
-                 "hf": {"repo": "Qwen/Qwen3.8-Flash-Next-FP8"},
+    assert p == {"model_name": "flash-next", "gpu": "H200-141GB", "num_gpus": 2,
+                 "base_model": "Qwen/Qwen3.8-Flash-Next-FP8",
+                 "standard_args": {"max_concurrent_requests": 96},
                  "settings": {"min_instances": 1, "max_instances": 1}}
+    sz["option"]["repo"] = "Qwen/Qwen3.8-27B-FP8"
+    assert deploy.build_payload(sz, "q")["base_model"] == "Qwen/Qwen3.8-27B"
 
 
 def test_create_walks_the_fallback_chain_until_one_runs(tmp_path, monkeypatch) -> None:
@@ -425,7 +428,8 @@ def test_create_walks_the_fallback_chain_until_one_runs(tmp_path, monkeypatch) -
     states = {"d-H200": ("failed", "no-gpu-available"), "d-H100": ("running", "")}
     monkeypatch.setattr(deploy, "_call", fake_call)
     monkeypatch.setattr(deploy, "wait_until_running", lambda did, minutes: states[did])
-    rc = deploy.main(["create", "--from-sizing", str(sp), "--yes", "--ledger", str(tmp_path / "l.jsonl")])
+    rc = deploy.main(["create", "--from-sizing", str(sp), "--yes", "--skip-availability",
+                      "--ledger", str(tmp_path / "l.jsonl")])
     assert rc == 0
     assert ("DELETE", "/deploy/d-H200", None) in calls
     active = json.loads(sp.read_text())["active"]
@@ -532,12 +536,13 @@ def test_preset_selects_qwen_prompt_only_for_class_proposal() -> None:
     tasks = yaml.safe_load(open(PRESET, encoding="utf-8"))["tasks"]
     assert tasks["class_proposal"]["prompt_set"] == "qwen"
     assert tasks["relationship_extract"]["prompt_set"] == "deepseek"
+    assert tasks["relationship_verify"]["prompt_set"] == "qwen"  # heading shown with rescued quotes
     assert tasks["relationship_extract"]["model"] == "deepseek-ai/DeepSeek-V4.1-Flash"
     assert sorted(t for t, v in tasks.items() if v.get("prompt_set")) == [
         "alias_judge", "class_proposal", "class_synonym_judge", "concept_head_judge", "concept_kind_judge",
         "concept_review", "endpoint_class_review", "eval_definition_judge", "eval_typing_judge",
         "judge_comprehensiveness", "judge_consistency",
-        "judge_gap_detection", "judge_no_hallucination", "relationship_extract", "relationship_repair",
+        "judge_gap_detection", "judge_no_hallucination", "relationship_extract", "relationship_repair", "relationship_verify",
         "source_class_relation_judge",
         "table_profile"]
 
@@ -611,7 +616,9 @@ def test_qwen_relationship_prompt_is_separate_and_selected_by_preset() -> None:
     from backend.app.services.db_entity_extract import _relationship_prompt
     from backend.app.services.prompts import PROMPTS
     from backend.app.services.prompts_qwen import (
-        QWEN_RELATIONSHIP_RULES, qwen_class_proposal, qwen_relationship_extract,
+        QWEN_RELATIONSHIP_RULES,
+        qwen_class_proposal,
+        qwen_relationship_extract,
     )
 
     args = ("**Ozempic:** Approved for type 2 diabetes.",

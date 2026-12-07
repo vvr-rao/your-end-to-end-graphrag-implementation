@@ -388,6 +388,12 @@ tasks:
     temperature: 0.0
     max_tokens: 16384   # up to one relationship per entity (ceiling 100) per chunk, each with a quote
     prompt_set: deepseek
+    # Qwen writes summaries as bullets under headings; a bullet rarely repeats
+    # its section's subject, so DeepSeek's quote names only one end. Measured
+    # 2026-12-06 (pharma): 733 of 1,048 drops were one_sided_evidence and 81%
+    # of those named the missing end in the [Document: ...] line or nearest
+    # heading. `heading` lets that context count; the verifier still checks.
+    evidence_context: heading
   # Third pass: does each relationship's quoted evidence actually SUPPORT the
   # claim, in the stated direction? The structural checks verify a quote occurs
   # in the chunk and names both ends; they cannot tell that "lawsuits filed
@@ -401,6 +407,7 @@ tasks:
     timeout: 420
     temperature: 0.0
     max_tokens: 8192   # a verdict per claim; up to ~100 claims per dense chunk
+    prompt_set: qwen   # shows the heading a heading-rescued quote sits under (relationship_extract evidence_context)
   # Orphan check: after both relationship passes, the chunk's entities that
   # still have no relationship are listed and the model either returns a
   # relationship the passage states for each or flags why there is none

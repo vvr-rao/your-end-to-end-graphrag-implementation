@@ -886,3 +886,57 @@ def qwen_table_profile(profile_md: str, candidate_classes: list[dict[str, str]])
 
     system, user = table_profile(profile_md, candidate_classes)
     return system + _QWEN_TABLE_OUTPUT_RULES, user
+
+
+def qwen_table_profile_capabilities(header: dict, digest: list[dict], evidence: dict,
+                                    candidates: list[dict], sample_rows: list[dict]) -> tuple[str, str]:
+    """Wide-table profiling step 3 for Qwen3.8-27B (`prompt_set: qwen`).
+
+    Measured 2026-12-06 (CMS Part D `study_drugs`, 54 columns, 7 candidates,
+    Modal 2x H200): the shared prompt got the 2-token reply `{}` every time,
+    with or without JSON mode; thinking on ran to the 32k cap. Naming every
+    candidate id and the opening of the reply made it write all records
+    (4.5k tokens). The shared prompt is unchanged for OpenAI / Anthropic."""
+    from backend.app.services.prompts import table_profile_capabilities
+
+    system, user = table_profile_capabilities(header, digest, evidence, candidates, sample_rows)
+    ids = ", ".join(str(c.get("id")) for c in candidates)
+    return system, (user + "\n\nWrite one complete record for EACH of these candidate ids: " + ids
+                    + '. Start your reply with {"capabilities": [{"id": ')
+
+
+def qwen_relationship_verify(
+    chunk_text: str,
+    claims: list[dict[str, Any]],
+) -> tuple[str, str]:
+    """Qwen-only relationship_verify: the shared prompt, plus the section
+    heading for claims the evidence gate accepted through it.
+
+    Qwen writes summaries as bullets under headings, and a bullet does not
+    repeat its section's subject ("- **Inactive Ingredients:** ... phenol"
+    under "**OZEMPIC (semaglutide) ...**"). The gate (relationship_extract
+    `evidence_context: heading`) accepts such a claim; the shared verifier
+    judges ONLY the quote and rejected 79 of them on the finance smoke
+    (2026-12-06). Here the heading travels with the quote, marked, and one
+    rule says how to read it. Claims without a context render exactly as in
+    the shared prompt.
+    """
+    from backend.app.services.prompts import relationship_verify
+
+    shown = []
+    for c in claims:
+        ctx = (c.get("evidence_context") or "").strip()
+        shown.append({**c, "evidence": f"[SECTION: {ctx}] {c['evidence']}"} if ctx else c)
+    system, user = relationship_verify(chunk_text, shown)
+    system += (
+        "\n\nSECTION HEADINGS: some quotes begin with [SECTION: ...] -- the "
+        "document line and the heading the quoted line sits under in the "
+        "passage. The quoted line is a bullet or row ABOUT that section's "
+        "subject. Treat the subject named in [SECTION: ...] as named in the "
+        "quote: \"[SECTION: **Acme X200 drill**] - **Battery:** 18 V lithium "
+        "pack\" supports \"Acme X200 drill --hasPart--> 18 V lithium pack\". "
+        "Everything else still applies: the quoted line itself must state the "
+        "relationship, a bare list is still not an assertion, and a [SECTION] "
+        "naming a different subject than the claim does not support it."
+    )
+    return system, user

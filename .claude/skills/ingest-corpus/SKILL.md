@@ -103,9 +103,10 @@ All commands use `uv run python …`, which works on Linux, macOS, and Windows.
   > it (its concurrency is already written). Otherwise run `uv run python
   > scripts/deepinfra_sizing.py "<DOCS>"`, show the preferred configurations —
   > **4x B200, 4x H200 (each as two 2-GPU instances), then 2x B200, 2x H200,
-  > 2x H100** — and with approval of their rates run `deepinfra_deploy.py
-  > create --from-sizing .build/sizing.json --apply-concurrency --yes` (takes
-  > the first with capacity, writes that configuration's concurrency, sized from
+  > 2x H100** — and with approval of their rates (Modal 2x H200 ~$9.98/h is the
+  > fallback) run `uv run --with "modal>=1.0" python scripts/gpu_provision.py up
+  > --from-sizing .build/sizing.json --apply-concurrency --yes` (takes the first
+  > DeepInfra option with capacity, or Modal when DeepInfra refuses deployments, writes that configuration's concurrency, sized from
   > its GPU memory and THIS machine's memory — the sizing's `Local memory` line;
   > if it reports a value "capped by local memory", say so; it also writes
   > `table_extraction` + `table_page_vision`, sized from this machine's free
@@ -114,7 +115,7 @@ All commands use `uv run python …`, which works on Linux, macOS, and Windows.
   > **enrich-geo** (its `geographic_containment` task is on the dedicated model) and
   > generate-artifacts all call the GPU: run them back to back -- Step 4b included,
   > and the final real **`mine-aliases`** (its `alias_judge` uses the deployment
-  > while it runs) -- then **delete the deployment** (`deepinfra_deploy.py delete <deploy_id>`). If the
+  > while it runs) -- then **stop the GPU** (`gpu_provision.py down`, either backend). If the
   > deployment is already gone when Step 4b runs, point `geographic_containment` at
   > serverless `Qwen/Qwen3.8-27B` (same weights, ~19 tok/s: 19 calls took ~25 min on
   > a 66-document corpus) rather than skipping the step. Measured on 2x B200:
@@ -338,7 +339,9 @@ first; the report's `judge (...)` line names the route). Serverless 27B decodes 
   uv run python scripts/deepinfra_deploy.py create --from-sizing .build/sizing_1gpu.json --name qwen27b-alias --yes
   ```
   It tries 1x H100 ($2.20/h) -> 1x H200 ($2.69/h) -> 1x B200 ($3.69/h) and loads in
-  ~5-8 min. Ask the user to put the printed model id in `.env` as
+  ~5-8 min. If DeepInfra refuses deployments (exit 3/4), use Modal instead:
+  `uv run --with "modal>=1.0" python scripts/gpu_provision.py up --backend modal --from-sizing .build/sizing_1gpu.json --modal-num-gpus 1 --modal-gpu H100 --yes`
+  (no model id to copy: it writes `DEDICATED_BACKEND=modal` and re-renders models.yaml; stop with `gpu_provision.py down`). Ask the user to put the printed model id in `.env` as
   `DEEPINFRA_FLASH_MODEL` (an identifier, not a secret -- they edit `.env`, you
   never read it), then activate it and run the refresh:
   ```
@@ -573,7 +576,10 @@ reloaded and its old metadata node marked STALE.
 After loading, each table is refined (`table_refine`: gpt-6.2-sol; Sonnet 5.5
 high in Anthropic mode) and then VERIFIED (paid, `table_verify`: gpt-6.1-terra;
 Haiku 5.5 in Anthropic mode — one call for the columns plus one per 8 stored
-queries). The
+queries). In DeepInfra mode table_profile / table_refine / table_verify /
+table_lookups / table_concept_map all run on the dedicated 27B (DeepInfra or its
+Modal fallback), so keep the GPU up until the structured load in extract-entities
+finishes; `table_query_select` at question time is serverless DeepSeek-V4.1-Flash. The
 verification is an independent check: column descriptions/roles/units against
 the measured data, and every stored query's SQL against its label and
 description (ok / re-described / query fixed and re-tested / dropped). Report

@@ -57,6 +57,14 @@ class Settings(BaseSettings):
     groq_api_key: str | None = None
     anthropic_api_key: str | None = None
     deepinfra_api_key: str | None = None
+    # Modal fallback for the DeepInfra mode's dedicated GPU (scripts/gpu_provision.py).
+    # MODAL_TOKEN_ID / MODAL_TOKEN_SECRET authenticate the Modal client (user
+    # sets them). MODAL_LLM_BASE_URL (".../v1") and MODAL_LLM_API_KEY (the
+    # vLLM server's own key) are written by scripts/modal_gpu.py up.
+    modal_token_id: str | None = None
+    modal_token_secret: str | None = None
+    modal_llm_base_url: str | None = None
+    modal_llm_api_key: str | None = None
     # Evaluations only (eval-dataset, eval-questions --langsmith).
     langsmith_api_key: str | None = None
 

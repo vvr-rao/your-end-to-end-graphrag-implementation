@@ -53,7 +53,7 @@ def env_present(key: str, env_path: Path | None = None) -> bool:
 
 
 # Keys whose VALUE a script may read: identifiers, never credentials.
-_NON_SECRET_KEYS = frozenset({"DEEPINFRA_FLASH_MODEL"})
+_NON_SECRET_KEYS = frozenset({"DEEPINFRA_FLASH_MODEL", "DEDICATED_BACKEND", "MODAL_LLM_BASE_URL"})
 
 
 def env_value_nonsecret(key: str, env_path: Path | None = None) -> str | None:
@@ -89,3 +89,29 @@ def latest_version_dir(suffix: str, root: Path | None = None) -> Path | None:
         key=lambda d: d.name,
     )
     return dirs[-1] if dirs else None
+
+
+def set_env_values(values: dict[str, str], env_path: Path | None = None) -> list[str]:
+    """Set `KEY=value` lines in .env (replace in place, else append), keeping
+    every other line and the file's line endings. Returns the KEYS changed --
+    never the values, so a script may store a generated secret without it
+    reaching the console."""
+    p = env_path or (ROOT / ".env")
+    raw = p.read_bytes().decode("utf-8") if p.exists() else ""
+    nl = "\r\n" if "\r\n" in raw else "\n"
+    lines = raw.splitlines()
+    changed: list[str] = []
+    for key, val in values.items():
+        new = f"{key}={val}"
+        for i, line in enumerate(lines):
+            if line.strip().startswith(f"{key}="):
+                if line != new:
+                    lines[i] = new
+                    changed.append(key)
+                break
+        else:
+            lines.append(new)
+            changed.append(key)
+    if changed:
+        p.write_bytes((nl.join(lines) + nl).encode("utf-8"))
+    return changed

@@ -13,6 +13,14 @@ skills pass only after the user approved in chat). Every create/delete is
 appended to the GPU ledger (--ledger, default .build/gpu_ledger.jsonl) so
 actual GPU-hours can be reconciled against the sizing estimate.
 
+BASE MODEL: deployments are private copies of a PUBLIC DeepInfra model
+(`base_model`, e.g. Qwen/Qwen3.8-27B); custom weights (`hf`) are refused.
+
+AVAILABILITY: before creating anything, `create` asks the free, read-only
+GET /deploy/llm/gpu_availability?base_model=... and keeps only the
+configurations it reports available (re-priced at its rate); none -> exit 3
+without a create (--skip-availability tries the whole chain anyway).
+
 CAPACITY: DeepInfra often has no free GPUs of a type -- the create answers
 409 "currently unavailable", or the deployment is accepted and then fails
 with `no-gpu-available`. `create` walks the sizing file's preference chain
@@ -20,7 +28,9 @@ with `no-gpu-available`. `create` walks the sizing file's preference chain
 `running`, deletes any that fail, and stops at the first that runs. It
 records which one in the sizing file (`active`), and --apply-concurrency
 writes THAT configuration's concurrency into config/config.yaml. Exit 3 =
-no configuration had capacity (nothing left running); retry later.
+no configuration had capacity (nothing left running); exit 4 = DeepInfra
+refuses new deployments altogether (503 "temporarily disabled"). On 3 or 4,
+scripts/gpu_provision.py hosts the same model on Modal instead.
 
 After `create`, put the printed model id in .env as DEEPINFRA_FLASH_MODEL
 (an identifier, not a secret) and re-run select_llm_mode.py deepinfra.
@@ -64,6 +74,19 @@ def _no_capacity(exc: DeployHTTPError) -> bool:
     return exc.code == 409 and "unavailable" in exc.body.lower()
 
 
+def _deployments_disabled(exc: DeployHTTPError) -> bool:
+    """DeepInfra has switched off new custom deployments account- or
+    platform-wide (503 "New custom LLM deployments are temporarily
+    disabled", 2026-11-27). No GPU type can be created, so the chain stops
+    and the caller (gpu_provision.py) falls back to Modal."""
+    body = exc.body.lower()
+    return exc.code == 503 or "temporarily disabled" in body or "deployments are disabled" in body
+
+
+EXIT_NO_CAPACITY = 3
+EXIT_DISABLED = 4
+
+
 def _call(method: str, path: str, body: dict | None = None) -> dict | list:
     req = urllib.request.Request(
         API + path, method=method,
@@ -86,9 +109,31 @@ def _call(method: str, path: str, body: dict | None = None) -> dict | list:
     return json.loads(raw) if raw else {}
 
 
+# Public DeepInfra model behind each deployable checkpoint. Since 2026-12
+# DeepInfra rejects custom weights (`hf`, HTTP 422 "deploying custom weights is
+# temporarily disabled; deploy a public model as private via base_model"); a
+# private deployment of a PUBLIC model is created with `base_model` instead.
+# Both public ids are `is_custom_deployable` and serve FP8 (checked 2026-12-06).
+BASE_MODELS = {
+    "Qwen/Qwen3.8-27B-FP8": "Qwen/Qwen3.8-27B",
+    "Qwen/Qwen3.8-27B": "Qwen/Qwen3.8-27B",
+    "Qwen/Qwen3-VL-235B-A22B-Instruct-FP8": "Qwen/Qwen3-VL-235B-A22B-Instruct",
+    "Qwen/Qwen3-VL-235B-A22B-Instruct": "Qwen/Qwen3-VL-235B-A22B-Instruct",
+}
+
+
+def base_model_for(opt: dict) -> str:
+    """The public model to deploy privately for a sized option (its own
+    `base_model`, else the checkpoint's public id, else the repo itself)."""
+    return opt.get("base_model") or BASE_MODELS.get(opt["repo"], opt["repo"])
+
+
 def build_payload(sizing: dict, name: str, max_batch_size: int | None = None) -> dict:
     """The POST /deploy/llm body for one sized option (the sizing file's top
-    level, or one of its `fallbacks`). Pure (unit-tested)."""
+    level, or one of its `fallbacks`). Pure (unit-tested).
+
+    `max_batch_size` is gone from the deploy API; the same limit is
+    `standard_args.max_concurrent_requests` (1-1024)."""
     opt = sizing["option"]
     conc = sizing.get("concurrency") or {}
     batch = max_batch_size or sizing.get("max_batch_size") or max(
@@ -97,12 +142,41 @@ def build_payload(sizing: dict, name: str, max_batch_size: int | None = None) ->
         "model_name": name,
         "gpu": opt["gpu"],
         "num_gpus": int(opt["num_gpus"]),
-        "max_batch_size": int(batch),
-        "hf": {"repo": opt["repo"]},
+        "base_model": base_model_for(opt),
+        "standard_args": {"max_concurrent_requests": max(1, min(1024, int(batch)))},
         # min == max: a benchmark/ingest window wants the capacity it sized
         # for, not scale-to-zero cold starts mid-stage. Delete when done.
         "settings": {"min_instances": int(opt["instances"]), "max_instances": int(opt["instances"])},
     }
+
+
+def gpu_config(opt: dict) -> str:
+    """The availability endpoint's name for one instance, e.g. '2xH200-141GB'."""
+    return f"{int(opt['num_gpus'])}x{opt['gpu']}"
+
+
+def gpu_availability(base_model: str) -> dict[str, dict]:
+    """GET /deploy/llm/gpu_availability: {'2xH200-141GB': {available, usd_per_hour}}.
+    Free and read-only -- the check that replaces a billed create attempt."""
+    from urllib.parse import quote
+
+    res = _call("GET", f"/deploy/llm/gpu_availability?base_model={quote(base_model, safe='')}")
+    rows = res.get("gpus", []) if isinstance(res, dict) else []
+    return {r["gpu_config"]: r for r in rows if isinstance(r, dict) and r.get("gpu_config")}
+
+
+def filter_available(cands: list[dict], avail: dict[str, dict]) -> tuple[list[dict], list[str]]:
+    """Keep the candidates whose per-instance GPU config is available now,
+    re-priced at the endpoint's rate x instances. Pure (unit-tested)."""
+    keep, skipped = [], []
+    for c in cands:
+        row = avail.get(gpu_config(c["option"]))
+        if row and row.get("available"):
+            usd = round(float(row.get("usd_per_hour") or 0) * int(c["option"].get("instances", 1)), 2)
+            keep.append({**c, "option": {**c["option"], "usd_hr": usd or c["option"]["usd_hr"]}})
+        else:
+            skipped.append(c["option"]["label"])
+    return keep, skipped
 
 
 def candidates(sizing: dict, fallback: bool = True) -> list[dict]:
@@ -133,7 +207,7 @@ def wait_until_running(did: str, minutes: float, poll_s: float = 30.0,
     deadline = time.monotonic() + minutes * 60
     while True:
         st, why = state(did)
-        if st in ("running", "failed", "deleted", "missing"):
+        if st in ("running", "failed", "deleted", "missing", "wont-start"):
             return st, why
         if time.monotonic() >= deadline:
             return "timeout", ""
@@ -188,6 +262,14 @@ def main(argv: list[str]) -> int:
         mbs = _arg(argv, "--max-batch-size")
         base = _arg(argv, "--name", "qwen27b")
         cands = candidates(sizing, fallback="--no-fallback" not in argv)
+        if "--skip-availability" not in argv:
+            bm = base_model_for(cands[0]["option"])
+            cands, skipped = filter_available(cands, gpu_availability(bm))
+            for label in skipped:
+                print(f"- {label}: not available now (gpu_availability, {bm})")
+            if not cands:
+                print("\nDeepInfra reports no capacity for any configuration in the chain; nothing created.")
+                return EXIT_NO_CAPACITY
         print("Will try, in order, until one has capacity and reaches `running`:")
         for i, c in enumerate(cands, 1):
             o = c["option"]
@@ -207,6 +289,10 @@ def main(argv: list[str]) -> int:
                 if _no_capacity(exc):
                     print(f"- {opt['label']}: no capacity (409); next")
                     continue
+                if _deployments_disabled(exc):
+                    print(f"- DeepInfra refused new deployments (HTTP {exc.code}): {exc.body[:200]}")
+                    print("Nothing was created. Exit 4: deployments disabled (gpu_provision.py falls back to Modal).")
+                    return EXIT_DISABLED
                 raise
             did = res.get("deploy_id") or res.get("id")
             ledger(led, {"event": "create", "deploy_id": did, "usd_hr": opt["usd_hr"],
@@ -241,7 +327,7 @@ def main(argv: list[str]) -> int:
             print("Optional, ~5 GPU-minutes: deepinfra_sizing.py --probe measures the real throughput knee.")
             return 0
         print("\nNo configuration in the chain had capacity; nothing is left running. Retry later.")
-        return 3
+        return EXIT_NO_CAPACITY
     if cmd == "status":
         print(json.dumps(_call("GET", "/deploy/list"), indent=2)[:4000])
         for row in gpu_hours(led):

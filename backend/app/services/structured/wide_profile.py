@@ -154,6 +154,13 @@ def _valid_capability(_id: str, r: dict) -> str | None:
     return None
 
 
+def _prompt_set(router) -> str | None:
+    try:
+        return router.task_spec("table_profile").get("prompt_set")
+    except Exception:
+        return None
+
+
 def candidate_id(c: dict, i: int) -> str:
     """Stable id of a profiled candidate: its own id, else from its label."""
     if str(c.get("candidate_id") or "").startswith("cand_"):
@@ -247,11 +254,14 @@ async def profile_wide(src, profile, router, *, cands: list[dict], cache=None,
 
     # ---- 3. query capabilities, batched by candidate id
     by_id = {c["id"]: c for c in candidates}
+    caps_prompt = PROMPTS["table_profile_capabilities"]
+    if _prompt_set(router) == "qwen":
+        # Qwen answers the shared prompt with `{}` (2026-12-06); own version.
+        from backend.app.services.prompts_qwen import qwen_table_profile_capabilities as caps_prompt
 
     async def _caps(batch: list[str], _n: int):
-        system, user = PROMPTS["table_profile_capabilities"](header, digest, evidence,
-                                                              [by_id[i] for i in batch],
-                                                              profile.sample_rows[:5])
+        system, user = caps_prompt(header, digest, evidence, [by_id[i] for i in batch],
+                                   profile.sample_rows[:5])
         res = await router.chat("table_profile", system=system, user=user)
         obj, _s = parse_reply(res.text)
         return [r for r in obj.get("capabilities") or [] if isinstance(r, dict)], res

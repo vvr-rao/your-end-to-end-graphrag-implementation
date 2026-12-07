@@ -127,7 +127,7 @@ def pin_judges(doc: dict) -> dict:
     router's validation, 2026-12-01)."""
     import yaml
 
-    ref = yaml.safe_load(PRESETS["openai"].read_text())["tasks"]
+    ref = yaml.safe_load(PRESETS["openai"].read_text(encoding="utf-8"))["tasks"]
     for t in JUDGE_TASKS:
         if t in doc.get("tasks", {}) and t in ref:
             doc["tasks"][t] = dict(ref[t])
@@ -159,7 +159,7 @@ def models_file(arm: str, out: Path) -> Path:
         # A model-specific prompt set is kept only for its own family.
         import yaml
 
-        doc = yaml.safe_load(PRESETS["qwen"].read_text())
+        doc = yaml.safe_load(PRESETS["qwen"].read_text(encoding="utf-8"))
         family = {"qwen": "Qwen/", "deepseek": "deepseek-ai/DeepSeek-V4.1-Flash"}
         for name, spec in doc["tasks"].items():
             if spec.get("provider") != "deepinfra" or name == "embeddings":
@@ -169,20 +169,22 @@ def models_file(arm: str, out: Path) -> Path:
             if ps and not sl.startswith(family.get(ps, "\0")):
                 spec.pop("prompt_set")
         pin_judges(doc)
-        (out / "models.yaml").write_text(yaml.safe_dump(doc, sort_keys=False))
+        (out / "models.yaml").write_text(yaml.safe_dump(doc, sort_keys=False), encoding="utf-8")
         return out / "models.yaml"
-    src = PRESETS[arm].read_text()
+    src = PRESETS[arm].read_text(encoding="utf-8")
     if arm in CREATION_MODEL_OVERRIDE:
         src = src.replace("__DEEPINFRA_FLASH_MODEL__", CREATION_MODEL_OVERRIDE[arm])
     if "__DEEPINFRA_FLASH_MODEL__" in src:
+        import _dedicated
         from _skillutil import env_value_nonsecret
 
         # Process env wins over .env, so a run can target a just-created
         # deployment before the user has edited .env.
+        backend = os.environ.get("DEDICATED_BACKEND") or env_value_nonsecret("DEDICATED_BACKEND") or "deepinfra"
         flash = os.environ.get("DEEPINFRA_FLASH_MODEL") or env_value_nonsecret("DEEPINFRA_FLASH_MODEL")
-        if not flash:
+        if backend == "deepinfra" and not flash:
             raise SystemExit("set DEEPINFRA_FLASH_MODEL in .env (the dedicated deployment id) first")
-        src = src.replace("__DEEPINFRA_FLASH_MODEL__", flash)
+        src = _dedicated.render(src, backend=backend, flash=flash)
     import yaml
 
     doc = yaml.safe_load(src)
@@ -190,7 +192,7 @@ def models_file(arm: str, out: Path) -> Path:
         doc["tasks"][task].update(patch)
     src = yaml.safe_dump(pin_judges(doc), sort_keys=False)
     dst = out / "models.yaml"
-    dst.write_text(src)
+    dst.write_text(src, encoding="utf-8")
     return dst
 
 
@@ -275,7 +277,8 @@ def main(argv: list[str]) -> int:
     print(f"arm={arm} op={op} corpus={corpus} docs={docs} limit={limit or 'ALL'} cap=${cap}/step"
           f" structured={structured or '-'} testset={testset or '-'} pdf-tables={'yes' if pdf_tables else 'no'}\n"
           f"{' table-mining' if table_mining else ''} app-config={_arg(argv, '--app-config') or 'default'}\n"
-          f"steps: {' -> '.join(plan)}\nout: {out}")
+          f"steps: {' -> '.join(plan)}\nout: {out}"
+          + (f"\nstop after: {_arg(argv, '--stop-after')}" if _arg(argv, "--stop-after") else ""))
     if "--go" not in argv:
         print("\n(dry run -- add --go to execute; PAID)")
         return 0
@@ -294,6 +297,7 @@ def main(argv: list[str]) -> int:
     (out / "costs" / "corpus.json").write_text(json.dumps(
         {"documents": n, "tokens": tok, "docs": docs, "limit": limit}))
     resume = _arg(argv, "--resume-from")  # a post-prune-expand step name
+    stop_after = _arg(argv, "--stop-after")  # a post-prune-expand step name
     prior = json.loads((out / "steps.json").read_text()) if resume and (out / "steps.json").exists() else []
     rows = [r for r in prior if r["exit"] == 0] if resume else []
     if not resume:
@@ -352,6 +356,11 @@ def main(argv: list[str]) -> int:
             rows.append(step(name, args, env, out / "logs", to))
             if rows[-1]["exit"] != 0:
                 print(f"stopping: {name} failed (see {out / 'logs' / (name + '.log')})")
+                break
+            if name == stop_after:
+                # e.g. stop before the evals so a dedicated GPU can be taken
+                # down first; continue later with --resume-from <next step>.
+                print(f"stopping after {name} (--stop-after); resume with --resume-from <next step>")
                 break
     (out / "steps.json").write_text(json.dumps(rows, indent=2))
     print(f"\nwrote {out / 'steps.json'}")

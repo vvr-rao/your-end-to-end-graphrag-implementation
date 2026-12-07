@@ -129,6 +129,8 @@ jobs:
           backend/tests/unit/test_stage2_streaming.py
           backend/tests/unit/test_semantic_grouping.py
           backend/tests/unit/test_deepinfra_mode.py
+          backend/tests/unit/test_modal_fallback.py
+          backend/tests/unit/test_evidence_heading_context.py
           backend/tests/unit/test_tpm_check.py
           backend/tests/unit/test_alias_mining.py
           backend/tests/unit/test_alias_judge.py
