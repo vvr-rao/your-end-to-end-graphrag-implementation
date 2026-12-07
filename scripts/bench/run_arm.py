@@ -127,7 +127,7 @@ def pin_judges(doc: dict) -> dict:
     router's validation, 2026-12-01)."""
     import yaml
 
-    ref = yaml.safe_load(PRESETS["openai"].read_text())["tasks"]
+    ref = yaml.safe_load(PRESETS["openai"].read_text(encoding="utf-8"))["tasks"]
     for t in JUDGE_TASKS:
         if t in doc.get("tasks", {}) and t in ref:
             doc["tasks"][t] = dict(ref[t])
@@ -159,7 +159,7 @@ def models_file(arm: str, out: Path) -> Path:
         # A model-specific prompt set is kept only for its own family.
         import yaml
 
-        doc = yaml.safe_load(PRESETS["qwen"].read_text())
+        doc = yaml.safe_load(PRESETS["qwen"].read_text(encoding="utf-8"))
         family = {"qwen": "Qwen/", "deepseek": "deepseek-ai/DeepSeek-V4.1-Flash"}
         for name, spec in doc["tasks"].items():
             if spec.get("provider") != "deepinfra" or name == "embeddings":
@@ -169,9 +169,9 @@ def models_file(arm: str, out: Path) -> Path:
             if ps and not sl.startswith(family.get(ps, "\0")):
                 spec.pop("prompt_set")
         pin_judges(doc)
-        (out / "models.yaml").write_text(yaml.safe_dump(doc, sort_keys=False))
+        (out / "models.yaml").write_text(yaml.safe_dump(doc, sort_keys=False), encoding="utf-8")
         return out / "models.yaml"
-    src = PRESETS[arm].read_text()
+    src = PRESETS[arm].read_text(encoding="utf-8")
     if arm in CREATION_MODEL_OVERRIDE:
         src = src.replace("__DEEPINFRA_FLASH_MODEL__", CREATION_MODEL_OVERRIDE[arm])
     if "__DEEPINFRA_FLASH_MODEL__" in src:
@@ -192,7 +192,7 @@ def models_file(arm: str, out: Path) -> Path:
         doc["tasks"][task].update(patch)
     src = yaml.safe_dump(pin_judges(doc), sort_keys=False)
     dst = out / "models.yaml"
-    dst.write_text(src)
+    dst.write_text(src, encoding="utf-8")
     return dst
 
 

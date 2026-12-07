@@ -149,7 +149,8 @@ def test_rendered_modal_preset_loads_in_the_router(monkeypatch, tmp_path) -> Non
     from backend.app.services import llm_router
 
     out = tmp_path / "models.yaml"
-    out.write_text(_dedicated.render(PRESET.read_text(encoding="utf-8"), backend="modal", flash=None))
+    out.write_text(_dedicated.render(PRESET.read_text(encoding="utf-8"), backend="modal", flash=None),
+                   encoding="utf-8")
     monkeypatch.setenv("MODELS_CONFIG_PATH", str(out))
     from backend.app.core.config import get_settings
 
@@ -172,7 +173,7 @@ def test_select_llm_mode_renders_modal_backend(tmp_path, monkeypatch) -> None:
     monkeypatch.setattr(sel, "env_present", lambda k: k != "DEEPINFRA_FLASH_MODEL")
     monkeypatch.setattr(sel.build_state, "record_step", lambda *a, **k: None)
     assert sel.main(["deepinfra"]) == 0      # no DEEPINFRA_FLASH_MODEL needed on Modal
-    doc = yaml.safe_load((tmp_path / "config" / "models.yaml").read_text())
+    doc = yaml.safe_load((tmp_path / "config" / "models.yaml").read_text(encoding="utf-8"))
     assert doc["tasks"]["a"] == {"provider": "modal", "model": "modal/qwen27b"}
 
 
