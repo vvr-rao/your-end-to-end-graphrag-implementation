@@ -66,8 +66,8 @@ from backend.app.services.fulltext_bridge import (
     rank_documents,
     route_scores,
 )
-from backend.app.services.db_artifact_gen import _extract_json
-from backend.app.services.db_temporal_enrich import extract_time_identifiers
+from backend.app.services.text_utils import _extract_json
+from backend.app.services.time_identifiers import extract_time_identifiers
 from backend.app.services.embeddings import Embedder
 from backend.app.services.llm_router import LLMRouter
 from backend.app.services.predicates import GRAPHRAG_RELATED_TO

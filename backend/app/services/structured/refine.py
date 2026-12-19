@@ -69,6 +69,9 @@ from backend.app.services.structured.metadata import (
 )
 from backend.app.services.structured.query_builder import QuerySpecError, build_sql, compact
 from backend.app.services.structured.sql_exec import run_sql
+from backend.app.services.structured.table_facts import (  # noqa: F401  (moved there; CHAT uses them too)
+    observation_key,
+)
 
 REFINE_VERSION = "tr-1"
 MAX_MEASURES = 400               # safety net only: the inventory is batched, never truncated
@@ -404,17 +407,6 @@ def _semantics(raw: dict, cols: dict) -> dict:
         unit_col = next((c for c in cols.values() if c.get("name") == raw.get("value_column")), {})
         out["unit"] = unit_col.get("unit")
     return out
-
-
-def observation_key(m: dict) -> list[str]:
-    """Columns that identify one observation of the measure: every identity
-    column, the item column when the measure covers several item values, the
-    period columns and the qualifiers. Deduplication uses exactly this key."""
-    ident = m.get("identity_columns") or (m.get("entity_columns") or [])[:1]
-    item = m.get("item") or {}
-    item_col = [item["column"]] if item.get("column") and len(item.get("values") or []) > 1 else []
-    return list(dict.fromkeys([*ident, *(m.get("param_columns") or []), *item_col,
-                               *m.get("period_columns", []), *m.get("qualifier_columns", [])]))
 
 
 def measure_item(m: dict, meta: dict) -> dict:

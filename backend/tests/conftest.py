@@ -53,3 +53,12 @@ def _no_network_class_embeddings(monkeypatch):
         raise RuntimeError("network embeddings are disabled in tests")
 
     monkeypatch.setattr(_scr, "_default_embedder", _blocked)
+
+
+@pytest.fixture(autouse=True)
+def _own_cache(monkeypatch, tmp_path_factory):
+    """Every test gets an empty cache: a scripted reply must never reach the
+    user's own cache, nor a saved one reach a test."""
+    import uuid
+
+    monkeypatch.setenv("GRAPHRAG_CACHE_ROOT", str(tmp_path_factory.getbasetemp() / "cache" / uuid.uuid4().hex))

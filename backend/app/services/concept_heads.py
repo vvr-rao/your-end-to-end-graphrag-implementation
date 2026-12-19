@@ -243,7 +243,7 @@ async def generalize_concept_heads(router: Any, payload: dict[str, Any], *, log=
     max_members = int(spec.get("max_members_per_group", 30))
     batch = int(spec.get("groups_per_call", 25))
     accepted: list[dict[str, Any]] = []
-    from backend.app.services.db_artifact_gen import _extract_json
+    from backend.app.services.text_utils import _extract_json
 
     for start in range(0, len(ordered), batch):
         chunk = ordered[start:start + batch]

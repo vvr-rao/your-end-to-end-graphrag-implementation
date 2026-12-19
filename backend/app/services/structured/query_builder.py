@@ -53,8 +53,8 @@ from dataclasses import dataclass, field
 from datetime import date
 from typing import Any
 
-from backend.app.services.structured.profiling import PG_TYPES
 from backend.app.services.structured.sql_guard import PG_RESERVED
+from backend.app.services.structured.table_facts import PG_TYPES
 
 AGGS = {"sum": "SUM", "avg": "AVG", "min": "MIN", "max": "MAX", "count": "COUNT",
         "count_distinct": "COUNT"}

@@ -34,7 +34,7 @@ def granularity(value: Any) -> str | None:
     """year / quarter / month / day of one period value, or None."""
     from datetime import date
 
-    from backend.app.services.structured.graph_links import period_of
+    from backend.app.services.structured.table_facts import period_of
 
     p = period_of(value)
     if p is None:
@@ -51,7 +51,7 @@ def granularity(value: Any) -> str | None:
 def period_ranges(values: list[Any]) -> dict[str, list]:
     """{granularity: [earliest, latest]} over the parseable values, in the
     values' own spelling."""
-    from backend.app.services.structured.graph_links import period_of
+    from backend.app.services.structured.table_facts import period_of
 
     best: dict[str, list] = {}
     for v in values:
@@ -77,7 +77,7 @@ def period_ranges(values: list[Any]) -> dict[str, list]:
 
 
 def time_like_columns(meta: dict) -> list[str]:
-    from backend.app.services.structured.graph_links import period_columns
+    from backend.app.services.structured.table_facts import period_columns
 
     cols = list(period_columns(meta))
     for c in meta.get("columns") or []:

@@ -132,12 +132,12 @@ async def test_build_pipeline_mocked(tmp_path: Path, monkeypatch: pytest.MonkeyP
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("compact", [True, False])
-async def test_prune_expand_compacts_the_input_by_default(
+async def test_prune_expand_compacts_descriptions_by_default(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, compact: bool,
 ) -> None:
-    """summarize-descriptions is a default step of prune-expand: the input
-    merge gains compact_description fields (saved in place, so the next run
-    skips them); --no-summarize-descriptions leaves the input untouched."""
+    """summarize-descriptions is a default step of prune-expand. The result has
+    the short texts, the input folder never changes, and the next run from the
+    same merge takes them from the cache."""
     from backend.app.services.llm_router import LLMRouter
 
     docs_dir = tmp_path / "docs"
@@ -147,19 +147,26 @@ async def test_prune_expand_compacts_the_input_by_default(
     out_root = tmp_path / "out"
     out_root.mkdir()
     merged_dir = run_merge(input_ontologies=[TRIALS_ZIP], output_root=out_root)
-    before = (merged_dir / "merged.json").read_text()
+    before = {f.name: f.read_bytes() for f in merged_dir.iterdir()}
+    asked: list[str] = []
+    stub = LLMRouter.chat
 
-    await pipeline_llm.prune_and_expand_async(
-        input_folder=merged_dir, documents_dir=docs_dir, output_root=out_root,
-        max_hops=1, max_cost_usd=10.0, dry_run=False, compact_descriptions=compact,
-    )
+    async def counting(self, task, **kw):
+        asked.append(task)
+        return await stub(self, task, **kw)
 
-    classes = json.loads((merged_dir / "merged.json").read_text())["classes_dict"]
-    compacted = [c for c in classes.values() if c.get("compact_description")]
-    if compact:
-        assert compacted and all(c["compact_description"] == "Mock short text." for c in compacted)
-    else:
-        assert not compacted and (merged_dir / "merged.json").read_text() == before
+    monkeypatch.setattr(LLMRouter, "chat", counting)
+    for run in (1, 2):
+        out = await pipeline_llm.expand_only_full_async(  # keeps every class
+            input_folder=merged_dir, documents_dir=docs_dir, output_root=out_root,
+            max_hops=1, max_cost_usd=10.0, dry_run=False, compact_descriptions=compact,
+        )
+        classes = json.loads((out / "merged.json").read_text())["classes_dict"]
+        texts = {c["compact_description"] for c in classes.values() if c.get("compact_description")}
+        assert texts == ({"Mock short text."} if compact else set())
+        assert ("compact_description" in asked) is (compact and run == 1), f"run {run}"
+        asked.clear()
+    assert {f.name: f.read_bytes() for f in merged_dir.iterdir()} == before
 
 
 @pytest.mark.asyncio

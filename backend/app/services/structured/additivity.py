@@ -89,8 +89,8 @@ def collapsed_dimensions(meta: dict, item: dict, desc: dict, base: str, closed: 
 def unproven_dimensions(meta: dict, section: str, item: dict, desc: dict, base: str, dims: set[str],
                         closed: set[str]) -> set[str]:
     """The ``dims`` nothing shows to list non-overlapping parts."""
-    from backend.app.services.structured.analysis import total_markers
     from backend.app.services.structured.metadata import describe_query, item_spec, items, selectable
+    from backend.app.services.structured.table_facts import total_markers
 
     marked = set(total_markers(meta))
     left = set(dims) - marked
@@ -143,8 +143,8 @@ def sum_refusal(meta: dict, section: str, item: dict, params: dict, column: str,
                 groups: list[str]) -> str | None:
     """Why the rows of this call may not be added up over ``column`` (within
     the ``groups``), or None when they may."""
-    from backend.app.services.structured.analysis import total_markers
     from backend.app.services.structured.metadata import describe_query, item_spec, time_columns
+    from backend.app.services.structured.table_facts import total_markers
     from backend.app.services.structured.units import VARIES, base_column_unit
 
     spec = item_spec(section, item)

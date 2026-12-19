@@ -46,7 +46,7 @@ def parse_param_args(pairs: list[str] | None) -> dict[str, Any]:
 async def prepare(table: str, *, query_id: str | None = None, spec: dict | None = None) -> QueryRun:
     """Compile (no database write, no LLM). Raises QueryRunError."""
     from backend.app.db.session import session_scope
-    from backend.app.services.structured.db_load import registered_tables
+    from backend.app.services.structured.table_facts import registered_tables
 
     async with session_scope() as s:
         reg = await registered_tables(s)
@@ -54,7 +54,7 @@ async def prepare(table: str, *, query_id: str | None = None, spec: dict | None 
         raise QueryRunError(f"table {table!r} is not loaded (loaded: {', '.join(sorted(reg)) or 'none'})")
     meta = reg[table]["meta"]
     types = {n: column_types(r["meta"]) for n, r in reg.items()}
-    from backend.app.services.structured.analysis import total_groups, total_markers
+    from backend.app.services.structured.table_facts import total_groups, total_markers
 
     totals = {n: total_markers(r["meta"]) for n, r in reg.items()}
     groups = {n: total_groups(r["meta"]) for n, r in reg.items()}

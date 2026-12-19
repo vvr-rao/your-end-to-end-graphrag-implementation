@@ -22,6 +22,7 @@ from typing import Any
 from pgvector.sqlalchemy import Vector
 from sqlalchemy import Boolean, CheckConstraint, ForeignKey, Integer, Numeric, Text
 from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Mapped, mapped_column
 
 from backend.app.db.base import (
@@ -33,6 +34,8 @@ from backend.app.db.base import (
 
 
 class GraphRelationship(Base):
+    # Migration 0017 adds the unique index `rel_unique_idx` over a hash of the
+    # ten columns that identify a relationship.
     __tablename__ = "graph_relationships"
     __table_args__ = (
         CheckConstraint(
@@ -80,3 +83,9 @@ class GraphRelationship(Base):
     # (ontology TBox rows, and any graph built before 0008).
     embedding: Mapped[list[float] | None] = mapped_column(Vector(1024))
     created_at: Mapped[datetime] = timestamp_column()
+
+
+def insert_relationships(rows: Any) -> Any:
+    """INSERT for graph_relationships rows. A relationship that is already
+    stored (see migration 0017 for what counts as the same) is left as it is."""
+    return pg_insert(GraphRelationship).values(rows).on_conflict_do_nothing()

@@ -34,6 +34,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from backend.app.services.rented_models import cache_identity
 from backend.app.services.structured.continuation import Budget, parse_reply, run_by_ids
 
 WIDE_VERSION = "wide-1"
@@ -106,7 +107,7 @@ def _batch_markdown(profile, names: list[str], max_sample: int = 8) -> str:
 def _fingerprint(src, model: str, column_batch: int) -> str:
     from backend.app.services.structured.profiler import PROMPT_VERSION
 
-    raw = f"{src.file_sha}|{PROMPT_VERSION}|{WIDE_VERSION}|{column_batch}|{CANDIDATE_BATCH}|{model}"
+    raw = f"{src.file_sha}|{PROMPT_VERSION}|{WIDE_VERSION}|{column_batch}|{CANDIDATE_BATCH}|{cache_identity(model)}"
     return hashlib.sha256(raw.encode()).hexdigest()[:24]
 
 

@@ -123,7 +123,7 @@ async def classify_concept_kinds(
     if not items:
         log("[concept-kinds] nothing to classify")
         return stats
-    from backend.app.services.db_artifact_gen import _extract_json
+    from backend.app.services.text_utils import _extract_json
 
     size = int(spec.get("entities_per_call", 25))
     sem = asyncio.Semaphore(int(spec.get("concurrency", 8)))

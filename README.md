@@ -86,7 +86,7 @@ YEGI includes a set of [Claude Code](https://claude.com/claude-code) skills so y
 
 ### Prerequisites
 
-A `git clone` gets you everything in the repo — the skills, config templates, the credential firewall, the durable-run harness, and the bundled OCRe + FIBO ontologies. You supply a few things the clone can't:
+A `git clone` gets you everything in the repo — the skills, config templates, the credential firewall, the durable-run harness, and the bundled FIBO ontology. You supply a few things the clone can't:
 
 **Install once** (per machine):
 
@@ -124,7 +124,7 @@ Claude then walks you through, one step at a time:
 
 1. **Pick an LLM mode** — Groq+OpenAI, OpenAI-only, Anthropic+OpenAI, or DeepInfra/Qwen — and activate the matching config preset.
 2. **Set up the database** — paste your own Postgres/Supabase connection string, or let Claude bring up a local docker-compose Postgres automatically.
-3. **Merge the ontology** — choose a supported domain (Pharma → OCRe, Finance → FIBO, Manufacturing / Supply-chain → OntoCAPE), bring your own `.owl` / `.rdf`, or use just the core ontologies. Claude fetches the domain ontology and merges it with the core set, then asks you to eyeball the result in Protégé.
+3. **Merge the ontology** — choose a supported domain (Pharma → OCRe, Finance → FIBO, Manufacturing / Supply-chain → OntoCAPE), bring your own `.owl` / `.rdf`, or use just the core ontologies. OCRe has no stated license: you confirm that you may use it, then download it with a free BioPortal key or supply a file. Claude fetches the domain ontology and merges it with the core set, then asks you to eyeball the result in Protégé.
 4. **prune-expand → ingest → enrich → generate artifacts** — the long, paid steps run **detached** (they survive a closed session) and Claude monitors them, reporting progress and cost.
 5. **Deploy to Render.**
 
@@ -641,7 +641,7 @@ and the model is required to (a) treat listed pairs as one entity, (b) treat *un
 
 #### Operating it
 
-The table refreshes **automatically** whenever the corpus changes — `register-documents`, `update-document`, and `delete-document` all re-mine on completion. It's free and idempotent, so re-running always converges.
+The table refreshes **automatically** whenever the corpus changes — `register-documents`, `update-document`, and `delete-document` all re-mine on completion. If the refresh fails, the document change is kept and the command ends with exit code 3; run `mine-aliases` to repeat it. Finding the pairs is free; with the `alias_judge` task on, new pairs are checked by an LLM. Re-running always converges.
 
 ```bash
 # Inspect before writing (free, writes nothing)
@@ -929,6 +929,9 @@ uv run python -m backend.app.cli merge \
   --ontology source_ontologies/finance_ontologies/prod.rdf.zip
 
 #EXAMPLE FROM PHARMA DOMAIN
+#OCRe has no stated license and is not part of this repo. If you may use it, fetch it
+#once (BIOPORTAL_API_KEY in .env, or add --file <your copy>):
+uv run python source_ontologies/fetch_ontology.py pharma --accept-license
 uv run python -m backend.app.cli merge \
   --ontology source_ontologies/core_ontologies/viao_intelligence_artifact_ontology_v2.owl \
   --ontology source_ontologies/core_ontologies/foaf.rdf \
@@ -937,7 +940,7 @@ uv run python -m backend.app.cli merge \
   --ontology source_ontologies/core_ontologies/time.ttl \
   --ontology source_ontologies/core_ontologies/skos.rdf \
   --ontology source_ontologies/core_ontologies/domain_concepts.owl \
-  --ontology source_ontologies/pharma_ontologies/OCRe.zip \
+  --ontology source_ontologies/downloaded/pharma/OCRe.rdf \
   --ontology source_ontologies/pharma_ontologies/hp.owl
 
 #EXAMPLE FROM SUPPLY CHAIN/GLOBAL GEOPOLITICS
@@ -951,12 +954,8 @@ uv run python -m backend.app.cli merge \
   --ontology source_ontologies/core_ontologies/domain_concepts.owl \
   --ontology source_ontologies/manufacturing_supplychain_ontologies/OntoCAPE_domain+ontology.zip
 
-#Summarize Descriptions in the merged ontology (DEFAULT: prune-expand also
-#does this itself on an uncompacted input; --no-summarize-descriptions skips it)
-uv run python -m backend.app.cli summarize-descriptions \
-  --input output_ontologies/v<TS>-merge
-
-
+# prune-expand and expand-only shorten long class descriptions themselves (once per
+# class and model); --no-summarize-descriptions skips it.
 
 # LLM-driven prune-expand against a document corpus.
 # Drops classes the corpus doesn't reference; proposes new classes for
@@ -973,7 +972,7 @@ uv run python -m backend.app.cli prune-expand \
   --tables
 ```
 
-Each subcommand writes a versioned folder `output_ontologies/v<UTC-timestamp>-<subcommand>/` containing `merged.owl` (Protégé-readable), `merged.json` (canonical re-loadable form), `manifest.json`, `stats.json`, and `llm_audit.jsonl`.
+Each subcommand writes a new versioned folder and never changes its input: `output_ontologies/v<UTC-timestamp>-<subcommand>/` containing `merged.owl` (Protégé-readable), `merged.json` (canonical re-loadable form), `manifest.json`, `stats.json`, and `llm_audit.jsonl`.
 
 Hand-suggesting additional classes via `--suggested-new-classes`:
 
@@ -1031,7 +1030,8 @@ A successful ingest ends by re-mining corpus synonyms into `graphrag.term_aliase
 (free, no LLM, ~1 min per 2,500 chunks) so brand/generic pairs and acronym
 expansions in the new documents are immediately searchable — see
 **[Identity Layer](#identity-layer)**. `update-document` and `delete-document`
-refresh it too. Inspect what was found, or refresh by hand, with:
+refresh it too. A document that is already complete is skipped; one left without its
+chunks by a killed run is completed; one that was deleted is restored. Inspect what was found, or refresh by hand, with:
 
 ```bash
 uv run python -m backend.app.cli mine-aliases --dry-run --show 40   # writes nothing
@@ -1592,9 +1592,19 @@ uv run python source_ontologies/download_ontology.py \
   "./source_ontologies/pharma_ontologies"
 ```
 
-## Inspecting an ontology
+## Inspecting and editing an ontology
 
 Open any generated `merged.owl` directly in [Protégé](https://protege.stanford.edu/). The full class taxonomy, properties, and instances are visible there with no further setup.
+
+You can also edit it there and save. The next step that reads the folder finds the edits and stops; this command lists them and, after your confirmation, writes a new version folder with them:
+
+```bash
+uv run python -m backend.app.cli apply-ontology-edits --input output_ontologies/v<TS>-merge
+```
+
+Supported edits: rename a class, change its descriptions or comments, move it under other parents, add or delete a class, change a class address. Any other change is named and nothing is applied. `merged.json` stays the complete form: the OWL file leaves out the short descriptions, which is why edits are applied to the JSON and the OWL is not read back in. (`--use-owl` did that and was removed.)
+
+When you load a changed ontology into an existing database (`db-init`), unused classes that were deleted are removed. A deleted class that entities or tables still use needs your decision: `--removed-class ADDRESS=keep`, `=parent`, or `=<address of a parent>`.
 
 ## Layout
 
@@ -1638,7 +1648,13 @@ The Stage 1 → Stage 2 narrowing is the whole reason this scales. Without it ev
 - `.zip` archives (e.g. FIBO, OntoCAPE) — extracted to a temp directory; each file loaded into its own per-file `World()` so triples don't accumulate across files.
 - Cross-file `owl:imports` — resolved to local copies via an IRI map (OASIS `catalog-v001.xml`, FIBO's HTTPS imports, OntoCAPE's `file:/C:/...` Windows-style imports).
 - HTTP(S) imports owlready2 doesn't already know about — stripped from the extracted copies so owlready2 doesn't hang on a TCP SYN trying to fetch them.
-- Per-file failures (defective XML, owlready2 incompatibility) — logged and skipped so one bad file doesn't kill the whole merge.
+- A file that cannot be read (defective XML, owlready2 incompatibility) — stops the merge, naming every such file. Repair it or leave it out.
+
+## Third-party ontologies
+
+OCRe (Ontology of Clinical Research) has no stated license. Before its first use YEGI tells you so and asks you to confirm that you may use it. Earlier commits of this repository contain a copy of the Ontology of Clinical Research (OCRe), taken from its public source. It is no longer included. If its authors ask, it will also be removed from the history.
+
+OntoCAPE is not included either; `fetch_ontology.py manufacturing` says where to request it. See [NOTICE](NOTICE) for what is included.
 
 ## Changelog
 
@@ -1647,7 +1663,7 @@ The Stage 1 → Stage 2 narrowing is the whole reason this scales. Without it ev
 - **Claude Code skills** — clone the repo, open Claude Code, and build end-to-end conversationally (LLM mode → database → ontology merge → prune-expand → ingestion → deploy). See [Build it by chatting with Claude Code](#build-it-by-chatting-with-claude-code).
 - **Durable-run harness** — long, paid steps run detached (`scripts/run_detached.py`) so they survive a closed/killed session; monitor with `scripts/job_status.py`. Pure-Python (no `setsid`/bash), so it works on Linux, macOS and native Windows (WSL2 is still the smoothest Windows path; see [Platform support](#platform-support)).
 - **Cross-session progress tracker** — completed steps are recorded to disk and resurfaced at the start of each session, so a restarted session knows what you did last ("what's the status" / "what did we do last").
-- **Verified ontology downloads** — FIBO downloads live from EDM Council; OCRe ships bundled (its upstream is gated); a small registry (`source_ontologies/fetch_ontology.py`) handles fetching with vendored fallbacks.
+- **Verified ontology downloads** — FIBO downloads live from EDM Council; OCRe ships bundled (its upstream is gated; no longer true, see [Third-party ontologies](#third-party-ontologies)); a small registry (`source_ontologies/fetch_ontology.py`) handles fetching with vendored fallbacks.
 - **Credential firewall** — Claude is blocked from reading `.env` / secret files; keys are only presence-checked, never shown in chat.
 
 ### v2 — 2026-07-07 · added support for OpenAI-only mode and additional enhanced Artifact Generation

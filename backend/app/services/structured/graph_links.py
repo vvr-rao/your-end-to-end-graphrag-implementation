@@ -28,11 +28,17 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Awaitable, Callable
-from datetime import date
 from itertools import pairwise
 from typing import Any
 
 from sqlalchemy import text as sql_text
+
+from backend.app.services.structured.table_facts import (  # noqa: F401  (moved there; CHAT uses them too)
+    PLACE_WORDS,
+    period_columns,
+    period_of,
+    place_level,
+)
 
 SCHEMA = "graphrag"
 TIME_LEVELS = ("year", "quarter", "month")
@@ -41,13 +47,6 @@ MAX_PLACE_VALUES = 500          # per column
 MAX_PLACE_COMBOS = 5000
 VALUE_PLACE_MIN_SHARE = 0.5     # columns found by their values: share of distinct values that are places
 VALUE_PLACE_MIN_HITS = 3
-PLACE_WORDS = {
-    # word in a column's entity kind / class / name -> level (1 city .. 3 country)
-    "city": 1, "town": 1, "municipality": 1, "locality": 1,
-    "region": 2, "state": 2, "province": 2, "subdivision": 2, "county": 2,
-    "administrativearea": 2,
-    "country": 3, "nation": 3, "jurisdiction": 3,
-}
 CLASS_FOR_LEVEL = {
     3: ("Country",),
     2: ("AdministrativeArea", "State", "Province", "Region"),
@@ -61,44 +60,6 @@ def _q(ident: str) -> str:
 
 
 # ------------------------------------------------------------------ time
-
-
-_YEAR = r"(1[6-9]\d\d|20\d\d|21\d\d)"
-_PATTERNS = [
-    (re.compile(rf"^{_YEAR}$"), "year"),
-    (re.compile(rf"^{_YEAR}\s*[-/ ]?\s*[Qq]([1-4])$"), "quarter"),
-    (re.compile(rf"^[Qq]([1-4])\s*[-/ ]?\s*{_YEAR}$"), "quarter_rev"),
-    (re.compile(rf"^{_YEAR}\s*[-/ ]?\s*M?(0?[1-9]|1[0-2])$"), "month"),
-    (re.compile(rf"^{_YEAR}-(0[1-9]|1[0-2])-(\d\d)(?:[T ].*)?$"), "day"),
-    (re.compile(rf"^{_YEAR}(0[1-9]|1[0-2])(\d\d)$"), "day"),
-]
-
-
-def period_of(value: Any) -> tuple[int, int | None, int | None] | None:
-    """(year, quarter, month) of a period value, or None. Accepts dates,
-    years (int or text) and common period spellings: 2024, 2024Q3, Q3 2024,
-    2024M07, 2024-07, 2024-07-15."""
-    if value is None:
-        return None
-    if isinstance(value, date):
-        return value.year, (value.month - 1) // 3 + 1, value.month
-    if isinstance(value, int | float) and not isinstance(value, bool):
-        y = int(value)
-        return (y, None, None) if 1600 <= y <= 2199 and y == value else None
-    s = str(value).strip()
-    for rx, kind in _PATTERNS:
-        m = rx.match(s)
-        if not m:
-            continue
-        if kind == "year":
-            return int(m.group(1)), None, None
-        if kind == "quarter":
-            return int(m.group(1)), int(m.group(2)), None
-        if kind == "quarter_rev":
-            return int(m.group(2)), int(m.group(1)), None
-        y, mo = int(m.group(1)), int(m.group(2))
-        return y, (mo - 1) // 3 + 1, mo
-    return None
 
 
 def identifiers_for(periods: set[tuple[int, int | None, int | None]], level: str) -> set[str]:
@@ -160,29 +121,9 @@ async def ensure_time_instances(session, identifiers: set[str], gv: int) -> dict
                    'intervalDuring', 'TIME_ENRICHMENT', true, :gv, '{{}}'::jsonb
              WHERE NOT EXISTS (SELECT 1 FROM {SCHEMA}.graph_relationships
                                 WHERE source_node_id = :c AND target_node_id = :p AND predicate_iri = :pred)
+            ON CONFLICT DO NOTHING
         """), {"c": cid, "p": pid, "pred": TIME_INTERVAL_DURING, "gv": gv})
     return ids
-
-
-def period_columns(meta: dict) -> list[str]:
-    """Columns holding the period a VALUE covers: the measures' period
-    columns, else time columns in the measured grain; never a column a
-    measure definition confirmed as the version of a value. Empty before the
-    table is analysed."""
-    from backend.app.services.structured.analysis import version_columns
-
-    analysis = meta.get("analysis") or {}
-    report = set(version_columns(meta, analysis))
-    cols = []
-    for it in meta.get("measures") or []:
-        for c in (it.get("measure") or {}).get("period_columns") or []:
-            if c not in cols and c not in report:
-                cols.append(c)
-    if not cols:
-        timeish = {c["name"] for c in meta.get("columns") or [] if c.get("role") == "time"
-                   or c.get("type") in {"date", "timestamp"}}
-        cols = [c for c in analysis.get("grain") or [] if c in timeish and c not in report]
-    return cols
 
 
 async def table_periods(session, meta: dict) -> set[tuple[int, int | None, int | None]]:
@@ -206,23 +147,6 @@ async def table_periods(session, meta: dict) -> set[tuple[int, int | None, int |
 
 
 # ------------------------------------------------------------------ places
-
-
-def _words(s: str) -> list[str]:
-    return [w for w in re.split(r"[^a-z]+", re.sub(r"([a-z])([A-Z])", r"\1 \2", s or "").lower()) if w]
-
-
-def place_level(column: dict) -> int | None:
-    """1 city / 2 region / 3 country, from the column's entity kind, class
-    label or name; None for a column that does not hold places."""
-    if column.get("type", "text") != "text" or column.get("role") in {"measure", "text"}:
-        return None
-    for source in (column.get("entity_kind"), column.get("class_label"), column.get("name")):
-        joined = "".join(_words(source or ""))
-        for w in [*_words(source or ""), joined]:
-            if w in PLACE_WORDS:
-                return PLACE_WORDS[w]
-    return None
 
 
 def _pretty(s: str) -> str:
@@ -449,6 +373,7 @@ async def _write_containment(session, pairs, gv: int, table: str) -> int:
                    'DOCUMENT_EXTRACTION', true, :gv, CAST(:x AS jsonb)
              WHERE NOT EXISTS (SELECT 1 FROM {SCHEMA}.graph_relationships
                                 WHERE source_node_id = :c AND target_node_id = :p AND predicate_iri = :pred)
+            ON CONFLICT DO NOTHING
         """), {"c": child, "p": parent, "pred": GRAPHRAG_LOCATED_IN, "gv": gv,
                "x": json.dumps({"evidence_kind": "table_data", "found_by": "structured-data",
                                 "table": table, "evidence": why})})

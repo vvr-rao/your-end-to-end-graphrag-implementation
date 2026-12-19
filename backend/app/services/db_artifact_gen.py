@@ -28,23 +28,24 @@ Generic: works on any corpus that has been ingested via Milestone B.
 from __future__ import annotations
 
 import asyncio
-import json
 import re
 import time
 import uuid
 from dataclasses import dataclass, field
 from typing import Any
 
-from sqlalchemy import func, select, text as sql_text, update as sql_update
+from sqlalchemy import func, select
+from sqlalchemy import text as sql_text
+from sqlalchemy import update as sql_update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
-from backend.app.db.embedding_guard import ensure_embedding_model
 from backend.app.core.config import get_settings
+from backend.app.db.embedding_guard import ensure_embedding_model
 from backend.app.db.graph_version import bump_version, current_version
 from backend.app.db.models.artifacts import ArtifactSource, IntelligenceArtifact
 from backend.app.db.models.documents import Chunk, Document
 from backend.app.db.models.entities import Entity
-from backend.app.db.models.graph import GraphRelationship
+from backend.app.db.models.graph import GraphRelationship, insert_relationships
 from backend.app.db.models.ontology import OntologyClass
 from backend.app.db.session import session_scope
 from backend.app.services.embeddings import Embedder
@@ -56,10 +57,12 @@ from backend.app.services.predicates import (
     VIAO_SUMMARIZES,
 )
 from backend.app.services.prompts import PROMPTS
+from backend.app.services.text_utils import (  # noqa: F401  (moved there; CHAT uses them too)
+    _extract_json,
+)
 
 _VIAO_NS = "https://veerla-ramrao.ai/ontology/intelligence-artifact"
 _DEFAULT_PER_CHUNK_TYPES = ("Claim", "Finding", "Observation", "Event")
-
 
 
 def _task_model(router, task: str) -> str | None:
@@ -171,23 +174,6 @@ def _normalize_date_field(value: Any) -> str | None:
     if s is None or not _ISO_DATE_RE.match(s):
         return None
     return s
-
-
-def _extract_json(text: str) -> Any:
-    """Permissive JSON extractor: tries full string, then locates the
-    first {...} block. Returns parsed object or None on failure."""
-    text = text.strip()
-    try:
-        return json.loads(text)
-    except json.JSONDecodeError:
-        pass
-    m = re.search(r"\{.*\}", text, re.DOTALL)
-    if m:
-        try:
-            return json.loads(m.group(0))
-        except json.JSONDecodeError:
-            return None
-    return None
 
 
 def _unprocessed_chunk_filter(
@@ -646,7 +632,7 @@ async def generate_per_chunk_artifacts(
             )
         for i in range(0, len(edge_payloads), BATCH):
             await session.execute(
-                pg_insert(GraphRelationship).values(
+                insert_relationships(
                     edge_payloads[i : i + BATCH]
                 )
             )
@@ -1112,7 +1098,7 @@ async def generate_document_summaries(
             )
         for i in range(0, len(edge_payloads), 500):
             await session.execute(
-                pg_insert(GraphRelationship).values(edge_payloads[i : i + 500])
+                insert_relationships(edge_payloads[i : i + 500])
             )
 
     summary.sources_inserted = len(source_payloads)
@@ -1216,7 +1202,7 @@ async def relink_artifact_entities(*, dry_run: bool = False) -> dict[str, int]:
         async with session_scope() as session:
             for i in range(0, len(new_edges), 500):
                 await session.execute(
-                    pg_insert(GraphRelationship).values(new_edges[i: i + 500]))
+                    insert_relationships(new_edges[i: i + 500]))
     out = {"artifacts_checked": len(chunk_arts) + len(doc_arts),
            "edges_added": len(new_edges), "dry_run": int(dry_run)}
     print(f"[relink-artifact-entities] checked {out['artifacts_checked']} artifact(s); "

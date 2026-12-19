@@ -12,9 +12,9 @@ pay the extraction cost again. Two tiers:
    Reused across runs + by Phase 2 `register-documents` for docs that
    never went through a prune-expand. Same hash key shape.
 
-Cache key = `sha256(doc_bytes + EXTRACTOR_VERSION)`. Bumping
-`EXTRACTOR_VERSION` (when the prompt or routing logic changes)
-invalidates the cache automatically.
+Cache key = sha256 of `EXTRACTOR_VERSION`, the two vision models and the
+document bytes. Changing a vision model or bumping `EXTRACTOR_VERSION` (when
+the prompt or routing logic changes) therefore extracts again.
 
 The on-disk format is ONE JSON file per document:
 
@@ -47,6 +47,7 @@ from pathlib import Path
 from typing import Any
 
 from backend.app.core.config import cache_root, get_settings
+from backend.app.core.files import atomic_write_json
 
 
 # Bump when the extractor's routing logic or vision prompt changes
@@ -177,7 +178,7 @@ def save(
         "manifest": manifest or {},
         "failed_pages": sorted(set(failed_pages or [])),
     }
-    path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+    atomic_write_json(path, payload)
     return path
 
 

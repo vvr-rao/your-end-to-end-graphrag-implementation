@@ -39,9 +39,11 @@ from typing import Any
 from sqlalchemy import text as sql_text
 
 from backend.app.services.structured.metadata import describe_query, items, selectable
+from backend.app.services.structured.table_facts import (  # noqa: F401  (moved there; CHAT uses them too)
+    ROLES,
+    concept_class_refs,
+)
 
-ROLES = ("measures", "counts", "groups_by", "filters_by", "identifies", "qualifies")
-_LEGACY_ROLES = {"qualifiers": "qualifies"}
 STATUSES = ("reused", "minted", "proposed", "ambiguous", "unresolved")
 MAX_INDICATOR_CONCEPTS = 40       # indicator values of families mapped per table
 MAX_CONCEPTS_PER_CALL = 60
@@ -335,20 +337,6 @@ async def reconcile_concepts(meta: dict, router=None, *, base_iri: str | None = 
     return {"concepts": len(cmap), "status": counts, "llm_calls": calls}
 
 
-def concept_class_refs(meta: dict) -> list[dict]:
-    """Class links of the reconciled concepts: (kind, name, class_iri)."""
-    kind_of = {"measures": "tableMetric", "counts": "tableMetric", "filters_by": "tableFilter",
-               "groups_by": "tableColumn", "identifies": "tableColumn", "qualifies": "tableColumn"}
-    out = []
-    for key, e in (meta.get("concept_map") or {}).items():
-        if e.get("iri"):
-            have = [_LEGACY_ROLES.get(r, r) for r in e.get("roles") or []]
-            role = next((r for r in ROLES if r in have), "groups_by")
-            out.append({"kind": kind_of[role], "name": key, "class_iri": e["iri"],
-                        "class_label": e.get("class_label")})
-    return out
-
-
 async def apply_class_proposals(input_folder: Path, *, output_root: Path, base_iri: str,
                                 parent_iri: str | None, import_db: bool = True,
                                 log: Callable[[str], None] = print) -> dict:
@@ -359,7 +347,7 @@ async def apply_class_proposals(input_folder: Path, *, output_root: Path, base_i
     ``import_db``, upserted into the database class registry."""
     from backend.app.db.session import session_scope
     from backend.app.helpers.ontology_pruning import add_new_classes_from_match_not_found
-    from backend.app.services import folder_io, ontology_export, versioning
+    from backend.app.services import folder_io, versioning
     from backend.app.services.structured.db_load import registered_tables
 
     async with session_scope() as s:
@@ -380,8 +368,7 @@ async def apply_class_proposals(input_folder: Path, *, output_root: Path, base_i
             loaded_ontology=ontology, match_results={"MATCHES FOUND": [], "MATCH NOT FOUND": proposals},
             new_class_base_iri=base_iri, default_parent_iri=parent_iri, inplace=True)
     version_dir = versioning.new_version_dir(output_root, "table-concepts")
-    folder_io.write_merged_json(version_dir, ontology)
-    ontology_export.write_owl(ontology, version_dir / folder_io.MERGED_OWL)
+    folder_io.save_ontology(version_dir, ontology)
     versioning.write_manifest(version_dir, operation="table-concepts", parent_version=input_folder,
                               input_documents=[], model_ids={},
                               extra={"proposals": len(proposals), "created": len(created)})

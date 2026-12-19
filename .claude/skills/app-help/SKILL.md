@@ -23,14 +23,15 @@ instance (e.g. Supabase) or a local docker-compose database.
 ## Supported domains
 Out of the box the app targets three domains, each with a domain ontology, plus a
 generic path:
-- **Pharma / clinical research** → OCRe (bundled; BioPortal-gated upstream)
+- **Pharma / clinical research** → OCRe (not bundled: no stated license; the user confirms
+  they may use it, then a free BioPortal key or their own file)
 - **Finance** → FIBO (real live download from EDM Council; also bundled)
 - **Manufacturing supply chain** → OntoCAPE (NOT bundled — GPL + RWTH form-gated;
   user supplies the zip when prompted)
 - **Anything else** → core ontologies only (no domain ontology; still works)
 Domain ontologies are fetched by `source_ontologies/fetch_ontology.py`; a fixed
-set of 7 **core** ontologies (VIAO, FOAF, ORG, geography, time, SKOS,
-domain_concepts) is ALWAYS merged in as well.
+set of 8 **core** ontologies (VIAO, FOAF, ORG, geography, geography features,
+time, SKOS, domain_concepts) is ALWAYS merged in as well.
 
 ## The pipeline (order)
 1. **Choose LLM mode** — Groq+OpenAI (default) / OpenAI-only / Anthropic+OpenAI
@@ -45,13 +46,13 @@ domain_concepts) is ALWAYS merged in as well.
    ingestion tasks only. DeepSeek always runs serverless. Both sizing tools also check
    that THIS machine's RAM fits the build's projected peak.
 2. **Database** — Supabase (prod) or local docker Postgres; `db-init` migrates.
-3. **Merge** ontologies (VIAO + 6 more core + a domain ontology) — deterministic, no LLM.
-3b. **summarize-descriptions** (DEFAULT, cents) — compacts each
-   class's verbose descriptions into one line, which Stage 2 of prune-expand then
-   ships instead. prune-expand / expand / build run it automatically on their
-   input unless `--no-summarize-descriptions`; the standalone command does the
-   same thing ahead of time. Measured: 78% fewer description tokens, prune-expand $1.79 →
-   $1.44. Idempotent; edits the merge folder in place.
+3. **Merge** ontologies (VIAO + 7 more core + a domain ontology) — deterministic, no LLM.
+3b. **Short class descriptions** — prune-expand / expand-only / expand / build
+   shorten long class descriptions themselves before Stage 2 (78% fewer description
+   tokens, prune-expand $1.79 → $1.44 in testing). Saved per class and model; the
+   input folder is not changed. `--no-summarize-descriptions` skips it. Edits a user
+   makes to `merged.owl` are found automatically; `apply-ontology-edits` writes a new
+   folder with them.
 4. **prune-expand** — the paid, multi-hour ontology-building step (summarize →
    classify → propose → dedup → prune/extend). Caches summaries + tables on disk.
    Optionally (`--select-subset`) builds the ontology from a REPRESENTATIVE

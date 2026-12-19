@@ -386,7 +386,7 @@ async def retype_entities_by_term(
     """Type each concept entity named exactly by a domain concept (its label,
     prefLabel or altLabel) with that concept. Keeps a more specific class the
     entity already has: `SegmentRevenue` stays."""
-    from backend.app.services.db_entity_extract import _normalize_name
+    from backend.app.services.text_utils import _normalize_name
 
     stats = {"concepts": 0, "retyped": 0}
     labels = [r.strip().lower() for r in roots if r and r.strip()]

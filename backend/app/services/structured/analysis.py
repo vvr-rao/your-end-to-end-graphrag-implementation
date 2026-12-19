@@ -39,6 +39,12 @@ from typing import Any
 from sqlalchemy import text as sql_text
 
 from backend.app.services.structured.sql_reader import read_session, reading
+from backend.app.services.structured.table_facts import (  # noqa: F401  (moved there; CHAT uses them too)
+    summary_for_prompt,
+    total_groups,
+    total_markers,
+    version_columns,
+)
 
 log = logging.getLogger(__name__)
 
@@ -457,25 +463,6 @@ def _total_matches(tot: float, rest: float) -> bool:
     return unit > 1 and diff <= unit / 2 and diff <= TOTAL_ROUNDED_MAX * abs(tot)
 
 
-def total_groups(meta: dict | None) -> dict[str, list[str]]:
-    """{column: the columns its total rows are grouped by} (from the analysis):
-    a row's group HAS a total when a total row shares its values on them."""
-    out: dict[str, list[str]] = {}
-    for t in ((meta or {}).get("analysis") or {}).get("total_rows") or []:
-        if isinstance(t, dict) and t.get("column") and t.get("groups_by"):
-            out.setdefault(str(t["column"]), [str(g) for g in t["groups_by"]])
-    return out
-
-
-def total_markers(meta: dict | None) -> dict[str, str]:
-    """{column: total value} from a table's analysis (empty when none)."""
-    out: dict[str, str] = {}
-    for t in ((meta or {}).get("analysis") or {}).get("total_rows") or []:
-        if isinstance(t, dict) and t.get("column") and t.get("value") is not None:
-            out.setdefault(str(t["column"]), str(t["value"]))
-    return out
-
-
 def report_columns(analysis: dict, measure: str | None = None) -> list[str]:
     """Columns across which a measure's value often REPEATS (plus the columns
     they determine): candidates for report/version columns, not a verdict --
@@ -492,50 +479,3 @@ def report_columns(analysis: dict, measure: str | None = None) -> list[str]:
     return out
 
 
-def version_columns(meta: dict, analysis: dict | None = None) -> list[str]:
-    """Columns CONFIRMED to identify only the report/version of a value: the
-    ``version_column`` a measure definition names (with a reason), plus the
-    columns the analysis saw repeat together with it. Repeated values alone
-    are evidence, never a confirmation (:func:`report_columns` lists those)."""
-    an = analysis if analysis is not None else (meta.get("analysis") or {})
-    out: list[str] = []
-    for it in meta.get("measures") or []:
-        m = it.get("measure") or {}
-        v = m.get("version_column") or m.get("latest_by")
-        if not v:
-            continue
-        moved = [v]
-        for found in (an.get("repeats") or {}).values():
-            for f in found:
-                if f.get("column") == v:
-                    moved += list(f.get("with") or [])
-        for c in moved:
-            if c not in out:
-                out.append(c)
-    return out
-
-
-def summary_for_prompt(analysis: dict) -> dict:
-    """The parts of the analysis the LLM and the selection model need."""
-    out = {"grain": analysis.get("grain"), "grain_unique": analysis.get("grain_unique")}
-    if analysis.get("row_keys"):
-        out["row_keys"] = analysis["row_keys"]
-    if analysis.get("repeats"):
-        out["values_repeated_across"] = {
-            m: [{"columns": [f["column"], *f.get("with", [])],
-                 "share_of_groups_repeated": f.get("share_of_groups_repeated"),
-                 "share_identical": f.get("share_identical")} for f in found]
-            for m, found in analysis["repeats"].items()}
-    if analysis.get("dependencies"):
-        out["determines"] = analysis["dependencies"]
-    if analysis.get("near_dependencies"):
-        out["mostly_determines"] = analysis["near_dependencies"]
-    if analysis.get("item_columns"):
-        out["item_columns"] = analysis["item_columns"]
-    if analysis.get("total_rows"):
-        out["total_rows"] = [
-            {"column": t["column"], "value": t["value"],
-             "meaning": (f"rows with {t['column']} = {t['value']!r} hold the total of the other rows "
-                         f"with the same {', '.join(t.get('groups_by') or [])}")}
-            for t in analysis["total_rows"]]
-    return out

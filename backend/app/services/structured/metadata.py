@@ -135,7 +135,7 @@ def compile_item(meta: dict, section: str, item: dict,
     types.setdefault(meta["table_name"], column_types(meta))
     if totals is None:
         totals = item_totals(meta, section, item)
-    from backend.app.services.structured.analysis import total_groups
+    from backend.app.services.structured.table_facts import total_groups
 
     built = build_sql(spec, meta["table_name"], types,
                       time_columns={meta["table_name"]: time_columns(meta)}, totals=totals,
@@ -148,7 +148,7 @@ def item_totals(meta: dict, section: str, item: dict) -> dict[str, dict[str, str
     """Total-row markers for every table the item reads: its own table's (from
     the analysis) and, for a lookup, the partner's (``partner_totals``, set
     when the lookup is finalized with the partner's metadata at hand)."""
-    from backend.app.services.structured.analysis import total_markers
+    from backend.app.services.structured.table_facts import total_markers
 
     out = {meta["table_name"]: total_markers(meta)}
     if section == "lookups" and item.get("other_table"):
@@ -187,8 +187,8 @@ def finalize_item(meta: dict, section: str, item: dict,
     ``partners`` (table -> metadata) supplies a lookup's partner table, whose
     total-row markers become part of the SQL. A change of SQL text clears the
     item's verification: it must be tested again before retrieval may use it."""
-    from backend.app.services.structured.analysis import total_markers
     from backend.app.services.structured.query_builder import merge_params
+    from backend.app.services.structured.table_facts import total_markers
 
     if not isinstance(item.get("query"), dict):
         return "item has no query spec"
@@ -523,7 +523,7 @@ def describe_query(meta: dict, section: str, item: dict) -> dict:
     m = item.get("measure") if isinstance(item.get("measure"), dict) else None
     out: dict[str, Any] = {"kind": "measure" if m else section[:-1] if section != "queries" else "query"}
     if m:
-        from backend.app.services.structured.refine import observation_key
+        from backend.app.services.structured.table_facts import observation_key
 
         out["quantity"] = [m.get("value_column")]
         out["operation"] = "one value per observation (no aggregation)"
@@ -741,7 +741,7 @@ def catalog_for_prompt(meta: dict, max_items: int = 40,
     if meta.get("usage_notes"):
         cat["usage_notes"] = meta["usage_notes"]
     if meta.get("analysis"):
-        from backend.app.services.structured.analysis import summary_for_prompt
+        from backend.app.services.structured.table_facts import summary_for_prompt
 
         st = summary_for_prompt(meta["analysis"])
         st.pop("item_columns", None)     # the measures already name their items
@@ -786,7 +786,7 @@ def item_tags(meta: dict, section: str, item: dict) -> dict:
     """What a stored query is ABOUT, so retrieval can pick it from the graph:
     the ontology classes of the columns it uses (and its own class), the
     entity / place columns its parameters take, the period columns it reads."""
-    from backend.app.services.structured.graph_links import period_columns, place_level
+    from backend.app.services.structured.table_facts import period_columns, place_level
 
     table = meta["table_name"]
     cols = {c["name"]: c for c in meta.get("columns") or []}
@@ -832,7 +832,7 @@ def class_refs(meta: dict) -> list[dict]:
                 out.append({"kind": kind, "name": it["id"],
                             "class_iri": it.get("class_iri"), "class_label": it.get("class_label")})
     # concepts of the final verified catalog (structured.concepts), one per key
-    from backend.app.services.structured.concepts import concept_class_refs
+    from backend.app.services.structured.table_facts import concept_class_refs
 
     have = {(r["kind"], r.get("class_iri")) for r in out}
     out += [r for r in concept_class_refs(meta) if (r["kind"], r["class_iri"]) not in have]

@@ -12,6 +12,8 @@ closure (new behavior) is visible.
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from backend.app.helpers.ontology_pruning import (
     _build_isa_indexes,
     collect_full_class_hierarchy,
@@ -2935,20 +2937,15 @@ def test_repair_output_moves_foaf_squatters_to_project_namespace(tmp_path) -> No
         "instances_dict": {},
     }
     folder_io.write_merged_json(folder, loaded)
-    # write_owl needs a target -- use a dummy
-    (folder / "merged.owl").write_text(
-        '<?xml version="1.0"?><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"/>',
-        encoding="utf-8",
-    )
 
-    asyncio.run(run_repair_output(
+    done = asyncio.run(run_repair_output(
         input_folder=folder,
         do_foaf_cleanup=True,
         do_rebrand=False,
         do_person_convert=False,
     ))
 
-    after = folder_io.load_version_folder(folder)
+    after = folder_io.load_version_folder(Path(done["output_folder"]))
     classes = after["classes_dict"]
     # Canonical FOAF intact.
     assert "http://xmlns.com/foaf/0.1/Person" in classes
@@ -3000,12 +2997,8 @@ def test_repair_output_rebrands_local_iris_to_veerla_ramrao_ai(tmp_path) -> None
         "instances_dict": {},
     }
     folder_io.write_merged_json(folder, loaded)
-    (folder / "merged.owl").write_text(
-        '<?xml version="1.0"?><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"/>',
-        encoding="utf-8",
-    )
 
-    asyncio.run(run_repair_output(
+    done = asyncio.run(run_repair_output(
         input_folder=folder,
         do_foaf_cleanup=False,
         do_rebrand=True,
@@ -3021,7 +3014,7 @@ def test_repair_output_rebrands_local_iris_to_veerla_ramrao_ai(tmp_path) -> None
         "default_base_iri", "https://veerla-ramrao.ai/ontology/merged#"
     )
 
-    after = folder_io.load_version_folder(folder)
+    after = folder_io.load_version_folder(Path(done["output_folder"]))
     classes = after["classes_dict"]
     # No .local IRIs left.
     leftover = [iri for iri in classes if "your-personal-ontologist.local" in iri]

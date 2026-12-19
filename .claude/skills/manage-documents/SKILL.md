@@ -24,9 +24,12 @@ uv run python -m backend.app.cli list-documents --status ACTIVE  # or STALE / DE
 ```
 
 ## Add documents to an existing graph
-`register-documents` is **idempotent — it skips any doc already ingested (matched
-by sha256)**, so pointing it at a folder containing new files adds only the new
-ones. Smoke-test a big batch with `--limit` first, then launch detached (single-line
+`register-documents` **skips every document that is already complete (matched by
+sha256)**, so pointing it at a folder with new files adds only the new ones. Two more
+cases it handles: a document left without its chunks by a killed run is completed, and
+a document that was soft-deleted is **restored** with its chunks, at no cost, unless a
+newer version of it is active (then it stays deleted and is reported). If it ends with exit
+code 3, the documents are stored but the synonym refresh failed: run `mine-aliases`. Smoke-test a big batch with `--limit` first, then launch detached (single-line
 command; choose a fresh `RUN_ID`, e.g. `add_docs_<date+time>`):
 ```
 uv run python scripts/run_detached.py <RUN_ID> uv run python -m backend.app.cli register-documents --input "<folder-with-new-docs>" [--tables] [--no-full-text-chunks]
@@ -124,11 +127,15 @@ Replaces a document's content. **No-op if the new file's sha256 matches the old.
 ```bash
 uv run python -m backend.app.cli update-document --iri "<doc-iri>" --path "<new-file>"
 ```
-Effect (by design): the new file is ingested as a new version that supersedes the
-old, the old document → `DELETED`, and artifacts whose **ALL** sources were in that
-document → **STALE** (mixed-source artifacts stay `ACTIVE`). Follow up with
-`extract-entities` (covers the new chunks) and **`regenerate-stale-artifacts`**
-(regenerates artifacts for the new version + retires the stale rows) — see below.
+Only that one file is read. The new version is stored and the old one retired in one
+step, so a failure leaves the old version in use. The old document → `DELETED`, and
+artifacts whose **ALL** sources were in it → **STALE** (mixed-source artifacts stay
+`ACTIVE`). Going back to an earlier version works too: give its file, and the stored
+version is restored without paying again. A document that was already replaced, or a
+file without text, is refused. Follow up with `extract-entities` (covers the new
+chunks) and **`regenerate-stale-artifacts`** (regenerates artifacts for the new
+version + retires the stale rows) — see below. Exit code 3 means the change is stored
+but the synonym refresh failed: run `mine-aliases`.
 Corpus synonyms refresh automatically (this routes through the same ingest path).
 
 ## Repair: artifacts linked to the wrong entities

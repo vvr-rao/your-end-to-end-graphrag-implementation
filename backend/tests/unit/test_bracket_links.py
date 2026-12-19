@@ -119,9 +119,7 @@ class TestDatabase:
     @staticmethod
     async def run(ids, claims=(), pair=True, flip=False):
         """One extraction batch: real claims [(s, o, predicate)] + the A (B) text."""
-        from sqlalchemy import insert
-
-        from backend.app.db.models.graph import GraphRelationship
+        from backend.app.db.models.graph import insert_relationships
         from backend.app.db.session import session_scope
         from backend.app.services import db_entity_extract as x
         a, b, _ = ids
@@ -134,7 +132,7 @@ class TestDatabase:
         rows = [{**r, "source_chunk_id": None} for r in rel + got]
         if rows:
             async with session_scope() as s:
-                await s.execute(insert(GraphRelationship), rows)
+                await s.execute(insert_relationships(rows))
         return got
 
     @staticmethod

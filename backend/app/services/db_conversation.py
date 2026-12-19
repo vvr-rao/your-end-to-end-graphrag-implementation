@@ -28,7 +28,7 @@ from sqlalchemy import select, text as sql_text
 from backend.app.core.config import get_settings
 from backend.app.db.models.conversation import Conversation, ConversationTurn
 from backend.app.db.session import session_scope
-from backend.app.services.db_artifact_gen import _extract_json
+from backend.app.services.text_utils import _extract_json
 from backend.app.services.llm_router import LLMRouter
 from backend.app.services.prompts import PROMPTS
 from backend.app.services.retrieval import (

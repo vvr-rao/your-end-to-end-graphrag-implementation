@@ -21,8 +21,12 @@ from dataclasses import asdict, dataclass, field
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
+from typing import Any
 
 from backend.app.services.structured.discovery import TableSource, sanitize_identifier
+from backend.app.services.structured.table_facts import (  # noqa: F401  (moved there; CHAT uses them too)
+    PG_TYPES,
+)
 
 SAMPLE_ROWS = 20
 DISTINCT_CAP = 10_000
@@ -119,6 +123,23 @@ def _largest_record_list(data) -> list:
     raise ProfileError("JSON file is neither a list of records nor an object")
 
 
+class _Lines:
+    """The lines of a file, remembering whether the end was asked for."""
+
+    def __init__(self, fh: Any) -> None:
+        self._fh, self.ended = iter(fh), False
+
+    def __iter__(self) -> _Lines:
+        return self
+
+    def __next__(self) -> str:
+        try:
+            return next(self._fh)
+        except StopIteration:
+            self.ended = True
+            raise
+
+
 def iter_records(src: TableSource) -> Iterator[dict[str, str | None]]:
     """Yield each row as {source column name: text or None}."""
     path = src.path
@@ -127,15 +148,28 @@ def iter_records(src: TableSource) -> Iterator[dict[str, str | None]]:
         enc = _encoding(path)
         delim = _delimiter(path, enc)
         with path.open("r", encoding=enc, newline="", errors="replace") as fh:
-            reader = csv.reader(fh, delimiter=delim)
+            lines = _Lines(fh)
+            reader = csv.reader(lines, delimiter=delim)
             header = next(reader, None)
             if header is None:
                 return
             header = [h.strip() for h in header]
+            start, too_long, first_long = reader.line_num + 1, 0, 0
             for row in reader:
+                if lines.ended:
+                    # csv needs the end of the file for a row only when a quote is still open.
+                    raise ProfileError(
+                        f"{path.name}: a quote opened in the row at line {start} is never closed, so the rest of the "
+                        f"file (to line {reader.line_num}) would be read as one value. Correct that line.")
+                if any(c.strip() for c in row[len(header):]):
+                    too_long, first_long = too_long + 1, first_long or start
+                start = reader.line_num + 1
                 if not row or all(not c.strip() for c in row):
                     continue
                 yield {h: (row[i] if i < len(row) else None) for i, h in enumerate(header)}
+            if too_long:
+                print(f"[structured] WARNING {path.name}: {too_long} row(s) have more cells than the header, the first "
+                      f"at line {first_long}. The extra cells are ignored; check for a missing quote.")
     elif src.fmt == "jsonl":
         with path.open("r", encoding="utf-8-sig") as fh:
             for line in fh:
@@ -219,10 +253,6 @@ def convert_value(kind: str, raw: str | None):
     if kind == "timestamp":
         return datetime.fromisoformat(s.replace("Z", "+00:00"))
     return raw
-
-
-PG_TYPES = {"boolean": "boolean", "integer": "bigint", "numeric": "numeric",
-            "date": "date", "timestamp": "timestamptz", "text": "text"}
 
 
 # --------------------------------------------------------------- profile

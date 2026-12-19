@@ -81,44 +81,8 @@ def test_warn_threshold_boundary(scanned, failed, expected) -> None:
     assert _decide(scanned, failed) == expected
 
 
-# --------------------------------------------------------------------------- #
-# Bug 2 -- soft-deleted documents still own their identifier
-# --------------------------------------------------------------------------- #
-def _dup_check(rows: list[tuple[str, str]], candidates: list[str]):
-    """Mirrors db_document_ingest's dup check AFTER the fix: status-agnostic."""
-    existing = {r[0] for r in rows if r[0] in candidates}
-    revivable = sorted(r[0] for r in rows if r[0] in candidates and r[1] != "ACTIVE")
-    keep = [c for c in candidates if c not in existing]
-    return keep, existing, revivable
-
-
-def test_soft_deleted_document_is_not_treated_as_new() -> None:
-    """The bug: status=='ACTIVE' filtering made a DELETED row invisible, so the
-    insert collided with documents_document_identifier_key."""
-    rows = [("iri-a", "ACTIVE"), ("iri-b", "DELETED")]
-    keep, existing, revivable = _dup_check(rows, ["iri-a", "iri-b", "iri-c"])
-    assert "iri-b" not in keep, "a soft-deleted doc must not be re-inserted"
-    assert keep == ["iri-c"], "only the genuinely new document is inserted"
-    assert revivable == ["iri-b"]
-
-
-def test_superseded_document_also_blocks_reinsert() -> None:
-    rows = [("iri-a", "SUPERSEDED")]
-    keep, _, revivable = _dup_check(rows, ["iri-a"])
-    assert keep == []
-    assert revivable == ["iri-a"]
-
-
-def test_all_new_documents_are_kept() -> None:
-    keep, existing, revivable = _dup_check([], ["x", "y"])
-    assert keep == ["x", "y"]
-    assert not existing and not revivable
-
-
-def test_active_duplicates_still_skipped() -> None:
-    keep, _, revivable = _dup_check([("iri-a", "ACTIVE")], ["iri-a"])
-    assert keep == []
-    assert revivable == [], "an ACTIVE duplicate is not 'revivable', just a dup"
+# Bug 2 -- soft-deleted documents still own their identifier. They are restored
+# since 2026-12-19; tested on a real database in baseline/test_document_safety.py.
 
 
 # --------------------------------------------------------------------------- #

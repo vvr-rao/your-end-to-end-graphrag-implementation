@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import Any
 
 from backend.app.core.config import get_settings
-from backend.app.services.db_artifact_gen import _extract_json
+from backend.app.services.text_utils import _extract_json
 from backend.app.services.llm_router import LLMRouter
 from backend.app.services.prompts import PROMPTS
 from backend.app.services.retrieval import (

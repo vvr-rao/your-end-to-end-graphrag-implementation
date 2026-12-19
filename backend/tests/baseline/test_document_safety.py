@@ -1,0 +1,308 @@
+"""Adding, replacing, deleting and restoring documents: what is stored when a
+run is killed half-way, and what comes back. Scripted models, `_test` database."""
+from __future__ import annotations
+
+import importlib.util
+import uuid
+from pathlib import Path
+
+import pytest
+from sqlalchemy import text
+
+from backend.app.services import db_document_ingest as ingest
+from backend.app.services import db_document_lifecycle as life
+
+
+class Killed(BaseException):
+    """Not an Exception, like a real kill: nothing may swallow it."""
+
+
+@pytest.fixture
+def inbox(tmp_path: Path, monkeypatch, scripted) -> Path:
+    async def no_aliases(tag):
+        return True
+
+    monkeypatch.setattr(ingest, "_refresh_aliases", no_aliases)
+    monkeypatch.setattr(life, "_refresh_aliases", no_aliases)
+    d = tmp_path / "inbox"
+    d.mkdir()
+    for n in ("a", "b", "c"):
+        (d / f"{n}.txt").write_text(f"Note {n}: zelorin can cause headache.", encoding="utf-8")
+    return d
+
+
+async def _add(folder: Path, **kw):
+    return await ingest.ingest_documents_folder(folder, mine_aliases=False, **kw)
+
+
+async def _rows(db, sql: str, **kw) -> list[tuple]:
+    async with db() as s:
+        return [tuple(r) for r in (await s.execute(text(sql), kw)).all()]
+
+
+async def _documents(db) -> dict[str, tuple]:
+    """file name -> (status, active chunks, chunk links)"""
+    return {r[0]: r[1:] for r in await _rows(db, """
+        SELECT d.file_name, d.status, count(DISTINCT c.id) FILTER (WHERE c.status = 'ACTIVE'), count(DISTINCT r.id)
+        FROM graphrag.documents d LEFT JOIN graphrag.chunks c ON c.document_id = d.id
+        LEFT JOIN graphrag.graph_relationships r ON r.source_node_id = c.id AND r.relationship_type = 'chunkOf'
+        GROUP BY d.id, d.file_name, d.status""")}
+
+
+async def _iri(db, name: str) -> str:
+    return (await _rows(db, "SELECT document_identifier FROM graphrag.documents WHERE file_name = :n "
+                            "AND status = 'ACTIVE'", n=name))[0][0]
+
+
+async def _artifact(db, sources: list[uuid.UUID], status: str = "ACTIVE") -> uuid.UUID:
+    aid = uuid.uuid4()
+    async with db() as s:
+        await s.execute(text(
+            "INSERT INTO graphrag.intelligence_artifacts (id, artifact_identifier, artifact_type, text, status, "
+            "graph_version, extra_metadata) VALUES (:i, :n, 'Claim', 'x', :s, 1, '{}')"),
+            {"i": aid, "n": f"urn:{aid}", "s": status})
+        for c in sources:
+            await s.execute(text("INSERT INTO graphrag.artifact_sources VALUES (:a, :c)"), {"a": aid, "c": c})
+    return aid
+
+
+async def _chunk(db, name: str) -> uuid.UUID:
+    return (await _rows(db, "SELECT c.id FROM graphrag.chunks c JOIN graphrag.documents d ON d.id = c.document_id "
+                            "WHERE d.file_name = :n ORDER BY chunk_index LIMIT 1", n=name))[0][0]
+
+
+# --- killed runs --------------------------------------------------------------
+
+@pytest.mark.parametrize("fulltext", [False, True])
+async def test_a_run_killed_while_storing_resumes_where_it_stopped(db, inbox, monkeypatch, fulltext) -> None:
+    """One document per transaction: 'a' is kept whole, 'b' leaves nothing."""
+    monkeypatch.setattr(ingest, "_ROWS_PER_TRANSACTION", 1)
+    real, calls = ingest.insert_relationships, []
+
+    def links(rows):
+        calls.append(rows)
+        if len(calls) == 2:  # document and chunks of 'b' are already sent
+            raise Killed
+        return real(rows)
+
+    n = 2 if fulltext else 1
+    with monkeypatch.context() as m:
+        m.setattr(ingest, "insert_relationships", links)
+        with pytest.raises(Killed):
+            await _add(inbox, full_text_chunks=fulltext)
+    assert await _documents(db) == {"a.txt": ("ACTIVE", n, n)}
+    done = await _add(inbox, full_text_chunks=fulltext)
+    assert (done.docs_skipped_existing, done.docs_inserted) == (1, 2)
+    assert await _documents(db) == {f"{x}.txt": ("ACTIVE", n, n) for x in "abc"}
+
+
+async def test_documents_left_broken_by_older_versions_are_completed(db, inbox) -> None:
+    """Before this fix a killed run could leave a document without chunks, or
+    chunks without their links."""
+    await _add(inbox)
+    before = {r[0]: r[1] for r in await _rows(db, "SELECT file_name, id FROM graphrag.documents")}
+    async with db() as s:
+        await s.execute(text("DELETE FROM graphrag.graph_relationships"))
+        await s.execute(text("DELETE FROM graphrag.chunks WHERE document_id = :d"), {"d": before["a.txt"]})
+    done = await _add(inbox)
+    assert done.docs_repaired == 1
+    assert await _documents(db) == {f"{x}.txt": ("ACTIVE", 1, 1) for x in "abc"}
+    assert before == {r[0]: r[1] for r in await _rows(db, "SELECT file_name, id FROM graphrag.documents")}
+
+
+async def test_tables_missed_by_a_killed_run_are_extracted_next_time(db, inbox, monkeypatch) -> None:
+    pdf = Path(__file__).parents[1] / "fixtures/baseline/pdfs"
+    folder = inbox.parent / "pdfs"
+    folder.mkdir()
+    source = sorted(pdf.glob("*.pdf"))[0]
+    (folder / source.name).write_bytes(source.read_bytes())
+
+    async def killed(*_a, **_k):
+        raise Killed
+
+    with monkeypatch.context() as m:
+        m.setattr(ingest, "_ingest_tables_for_docs", killed)
+        with pytest.raises(Killed):
+            await _add(folder, extract_tables=True)
+    asked = []
+
+    async def tables(docs, *_a, **_k):
+        asked.extend(d.path.name for d in docs)
+
+    monkeypatch.setattr(ingest, "_ingest_tables_for_docs", tables)
+    await _add(folder)
+    assert asked == []  # not asked for tables
+    await _add(folder, extract_tables=True)
+    assert asked == [source.name]
+
+
+# --- replacing ----------------------------------------------------------------
+
+async def test_update_that_fails_at_the_last_moment_changes_nothing(db, inbox, monkeypatch) -> None:
+    await _add(inbox)
+    before, real = await _documents(db), life._retire
+
+    async def killed(*a, **k):
+        await real(*a, **k)
+        raise Killed
+
+    monkeypatch.setattr(life, "_retire", killed)
+    (inbox / "a2.txt").write_text("Note a, revised.", encoding="utf-8")
+    with pytest.raises(Killed):
+        await life.update_document(await _iri(db, "a.txt"), inbox / "a2.txt")
+    assert await _documents(db) == before
+
+
+async def test_update_keeps_the_kinds_of_text_the_document_had(db, inbox) -> None:
+    await _add(inbox, full_text_chunks=True)
+    (inbox / "a2.txt").write_text("Note a, revised.", encoding="utf-8")
+    out = await life.update_document(await _iri(db, "a.txt"), inbox / "a2.txt")
+    assert out["new_version"] == 2
+    assert sorted(r[0] for r in await _rows(
+        db, "SELECT kind FROM graphrag.chunks c JOIN graphrag.documents d ON d.id = c.document_id "
+            "WHERE d.file_name = 'a2.txt'")) == ["fulltext", "summary"]
+
+
+async def test_a_replaced_document_is_not_brought_back_by_a_rerun(db, inbox) -> None:
+    await _add(inbox)
+    (inbox.parent / "new.txt").write_text("Note a, revised.", encoding="utf-8")
+    old = await _iri(db, "a.txt")
+    await life.update_document(old, inbox.parent / "new.txt")
+    await _add(inbox)
+    docs = await _documents(db)
+    assert (docs["a.txt"][0], docs["new.txt"][0]) == ("DELETED", "ACTIVE")
+    with pytest.raises(ValueError, match="already replaced"):
+        await life.update_document(old, inbox / "b.txt")
+
+
+async def test_going_back_and_forth_never_makes_a_loop_of_versions(db, inbox) -> None:
+    await _add(inbox)
+    other = inbox.parent / "other.txt"
+    other.write_text("Note a, revised.", encoding="utf-8")
+    for name, path in (("a.txt", other), ("other.txt", inbox / "a.txt"), ("a.txt", other)):
+        await life.update_document(await _iri(db, name), path)
+    rows = {r[0]: r[1:] for r in await _rows(db, "SELECT id, version, supersedes_document_id, file_name, status "
+                                                "FROM graphrag.documents")}
+    at = next(i for i, r in rows.items() if r[2] == "other.txt")
+    assert rows[at][0] == 4 and rows[at][3] == "ACTIVE"
+    seen = []
+    while at is not None:
+        assert at not in seen
+        seen.append(at)
+        at = rows[at][1]
+    assert len(seen) == 2
+
+
+async def test_update_with_an_unreadable_file_is_refused(db, inbox) -> None:
+    await _add(inbox)
+    (inbox.parent / "empty.txt").write_text("  ", encoding="utf-8")
+    with pytest.raises(ValueError, match="nothing was changed"):
+        await life.update_document(await _iri(db, "a.txt"), inbox.parent / "empty.txt")
+    assert (await _documents(db))["a.txt"] == ("ACTIVE", 1, 1)
+
+
+# --- restoring ----------------------------------------------------------------
+
+async def test_restore_brings_back_artifacts_only_when_all_their_sources_are_active(db, inbox, scripted) -> None:
+    await _add(inbox)
+    a, b = await _chunk(db, "a.txt"), await _chunk(db, "b.txt")
+    own, mixed, retired = await _artifact(db, [a]), await _artifact(db, [a, b]), await _artifact(db, [a], "RETIRED")
+    for n in ("a.txt", "b.txt"):
+        await life.delete_document(await _iri(db, n))
+
+    async def status():
+        return {r[0]: r[1] for r in await _rows(db, "SELECT id, status FROM graphrag.intelligence_artifacts")}
+
+    async with db() as s:
+        await s.execute(text("UPDATE graphrag.intelligence_artifacts SET status = 'STALE' WHERE id = :m"), {"m": mixed})
+    only_a = inbox.parent / "only_a"
+    only_a.mkdir()
+    (only_a / "a.txt").write_bytes((inbox / "a.txt").read_bytes())
+    done = await _add(only_a)
+    assert (done.docs_restored, done.total_cost_usd) == (1, 0)
+    assert await status() == {own: "ACTIVE", mixed: "STALE", retired: "RETIRED"}
+    await _add(inbox)
+    assert (await status())[mixed] == "ACTIVE"
+
+
+async def test_update_with_the_same_file_restores_a_deleted_document(db, inbox) -> None:
+    await _add(inbox)
+    iri = await _iri(db, "a.txt")
+    await life.delete_document(iri)
+    assert (await life.update_document(iri, inbox / "a.txt"))["action"] == "restored"
+    assert (await _documents(db))["a.txt"] == ("ACTIVE", 1, 1)
+    assert (await life.update_document(iri, inbox / "a.txt"))["action"] == "no-op"
+
+
+# --- one row per relationship -------------------------------------------------
+
+def _edge(**kw) -> dict:
+    return {"source_node_type": "entity", "source_node_id": uuid.UUID(int=1), "target_node_type": "entity",
+            "target_node_id": uuid.UUID(int=2), "predicate_iri": "https://example.org/p", "relationship_type": "p",
+            "relationship_source": "DOCUMENT_EXTRACTION", "graph_version": 1, "extra_metadata": {}, **kw}
+
+
+async def test_storing_a_relationship_again_changes_nothing(db) -> None:
+    from backend.app.db.models.graph import insert_relationships
+
+    for _ in range(2):
+        async with db() as s:
+            await s.execute(insert_relationships([_edge(), _edge(), _edge(relationship_type="q"),
+                                                  _edge(relationship_type=None), _edge(relationship_type="")]))
+    assert await _rows(db, "SELECT count(*) FROM graphrag.graph_relationships") == [(4,)]
+
+
+async def test_hard_delete_merges_relationships_that_differed_only_in_that_document(db, inbox) -> None:
+    from backend.app.db.models.graph import insert_relationships
+
+    await _add(inbox)
+    doc = {r[0]: r[1] for r in await _rows(db, "SELECT file_name, id FROM graphrag.documents")}
+    a, b = await _chunk(db, "a.txt"), await _chunk(db, "b.txt")
+    async with db() as s:
+        await s.execute(insert_relationships([
+            _edge(source_document_id=doc["a.txt"], source_chunk_id=a),
+            _edge(source_document_id=doc["b.txt"], source_chunk_id=b),
+            _edge(source_document_id=None, source_chunk_id=None)]))
+    await life.delete_document(await _iri(db, "a.txt"), hard=True)
+    assert sorted(r[0] is None for r in await _rows(
+        db, "SELECT source_chunk_id FROM graphrag.graph_relationships WHERE predicate_iri = 'https://example.org/p'"
+    )) == [False, True]
+
+
+async def test_hard_delete_of_an_old_version_keeps_the_new_one(db, inbox) -> None:
+    await _add(inbox)
+    (inbox.parent / "new.txt").write_text("Note a, revised.", encoding="utf-8")
+    old = await _iri(db, "a.txt")
+    await life.update_document(old, inbox.parent / "new.txt")
+    await life.delete_document(old, hard=True)
+    assert (await _documents(db))["new.txt"] == ("ACTIVE", 1, 1)
+
+
+async def test_migration_stops_at_duplicates_and_names_them(db) -> None:
+    path = Path(ingest.__file__).parents[1] / "db/migrations/versions/0017_relationship_unique.py"
+    spec = importlib.util.spec_from_file_location("m0017", path)
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    index = f"CREATE UNIQUE INDEX rel_unique_idx ON graphrag.graph_relationships (({m.HASH}))"
+    async with db() as s:
+        await s.execute(text("DROP INDEX graphrag.rel_unique_idx"))
+        from backend.app.db.models.graph import insert_relationships
+        await s.execute(insert_relationships([_edge(), _edge()]))
+    try:
+        async with db() as s:
+            conn = await s.connection()
+
+            def run(sync_conn):
+                from alembic.migration import MigrationContext
+                from alembic.operations import Operations
+
+                with Operations.context(MigrationContext.configure(sync_conn)):
+                    m.upgrade()
+
+            with pytest.raises(RuntimeError, match="(?s)Nothing was changed.*copies=2"):
+                await conn.run_sync(run)
+        assert await _rows(db, "SELECT count(*) FROM graphrag.graph_relationships") == [(2,)]
+    finally:
+        async with db() as s:
+            await s.execute(text("TRUNCATE graphrag.graph_relationships"))
+            await s.execute(text(index))
