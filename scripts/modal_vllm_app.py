@@ -46,7 +46,8 @@ app = modal.App(APP_NAME)
 @app.function(image=image, timeout=3 * 3600, volumes={"/root/.cache/huggingface": hf_cache})
 def download(repo: str) -> str:
     """Fetch the weights into the volume on a CPU container, so GPU billing
-    starts with the weights already local (31 GB FP8; once per repo)."""
+    starts with the weights already local (31 GB FP8; once per repo). Returns the
+    snapshot's path, which holds the repo name and commit; `serve` loads it."""
     from huggingface_hub import snapshot_download
 
     path = snapshot_download(repo, ignore_patterns=["*.pt", "*.bin", "original/*"])

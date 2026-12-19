@@ -19,10 +19,10 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 from pathlib import Path
 
 from backend.app.core.config import cache_root
+from backend.app.core.files import atomic_write_json
 
 # Bump when the profile prompt or metadata shape changes so old entries miss.
 PROFILE_VERSION = "tp-3"   # tp-2: queries are JSON specs compiled to SQL; tp-3: coverage inventory
@@ -42,22 +42,6 @@ def table_key(file_sha: str) -> str:
 def lookups_key(table_keys: list[str]) -> str:
     joined = "|".join(sorted(table_keys))
     return hashlib.sha256(f"{PROFILE_VERSION}|lookups|{joined}".encode()).hexdigest()
-
-
-def atomic_write_json(path: Path, obj) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(f"{path.name}.tmp.{os.getpid()}")
-    try:
-        with tmp.open("w", encoding="utf-8", newline="\n") as fh:
-            json.dump(obj, fh, ensure_ascii=False, indent=2, sort_keys=False)
-            fh.write("\n")
-        os.replace(tmp, path)
-    finally:
-        if tmp.exists():
-            try:
-                tmp.unlink()
-            except OSError:
-                pass
 
 
 def read_json(path: Path):

@@ -4,7 +4,8 @@ own, or none), record the merge, and print the resulting version-folder path.
 
 Cross-platform replacement for the bash array + fetch + `merge` + `ls|head` block.
 
-    uv run python scripts/merge_ontology.py --domain pharma
+    uv run python scripts/merge_ontology.py --domain finance
+    uv run python scripts/merge_ontology.py --domain pharma --accept-license
     uv run python scripts/merge_ontology.py --ontology /path/to/mine.owl
     uv run python scripts/merge_ontology.py --core-only
 
@@ -53,8 +54,9 @@ CORE = [
 def _resolve_domain(args: argparse.Namespace) -> list[str]:
     if args.domain:
         sys.path.insert(0, str(ROOT / "source_ontologies"))
-        from fetch_ontology import fetch  # noqa: E402
-        return [str(fetch(args.domain))]
+        from fetch_ontology import fetch, load_env  # noqa: E402
+        load_env()
+        return [str(fetch(args.domain, accept_license=args.accept_license, own_file=args.file))]
     if args.ontology:
         out = []
         for p in args.ontology:
@@ -73,6 +75,10 @@ def main(argv: list[str]) -> int:
     g.add_argument("--domain", choices=["pharma", "finance", "manufacturing"])
     g.add_argument("--ontology", action="append", help="Path to your own ontology (repeatable).")
     g.add_argument("--core-only", action="store_true")
+    ap.add_argument("--accept-license", action="store_true",
+                    help="--domain pharma: OCRe has no stated license; confirm that you may use it.")
+    ap.add_argument("--file", type=Path, default=None,
+                    help="--domain pharma: your own copy of OCRe, used instead of the download.")
     ap.add_argument("--output-dir", default="output_ontologies")
     args = ap.parse_args(argv)
 

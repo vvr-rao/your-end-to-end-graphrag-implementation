@@ -61,7 +61,7 @@ async def judge_items(router: Any, task: str, items: list[dict[str, Any]],
                       *, log=print) -> dict[str, Any]:
     """Ask the judge about every item, in batches. Sets `verdict` and `reason`
     on each item (`unanswered` when the call failed or skipped it)."""
-    from backend.app.services.db_artifact_gen import _extract_json
+    from backend.app.services.text_utils import _extract_json
 
     spec = router.task_spec(task)
     size = int(spec.get("items_per_call", 20))

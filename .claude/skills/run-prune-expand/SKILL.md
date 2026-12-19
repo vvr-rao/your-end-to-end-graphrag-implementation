@@ -30,7 +30,7 @@ they accept, use the matching ontology and tell them how it's obtained:
 
 | Domain | Ontology | How it's obtained (verified 2026-07-21) |
 |---|---|---|
-| Pharma / clinical | OCRe | Bundled in the repo; real download if `BIOPORTAL_API_KEY` is set |
+| Pharma / clinical | OCRe | Not in the repo: no stated license. The user confirms, then it is downloaded with their free BioPortal key or they supply a file (Step 1) |
 | Finance | FIBO | Downloaded live from EDM Council (bundled fallback) |
 | Manufacturing / supply chain | OntoCAPE | **NOT bundled** — `fetch_ontology.py` prints the RWTH form URL + where to drop the zip; **pause until they supply it**, don't substitute another ontology |
 
@@ -44,9 +44,8 @@ owlready2 walks imports — and can exceed memory; smoke-test a big one before
 committing to a full run.
 
 **4. Modify a previously generated ontology** — ask for the prior version folder
-this tool produced (`output_ontologies/v*-.../`). Read "Step 1c — Re-ingesting an
-edited ontology" first: whether their hand-edits are honored depends on HOW it's
-fed back.
+this tool produced (`output_ontologies/v*-.../`). If they edited its `merged.owl`,
+follow "Step 1c — Using an edited ontology".
 
 The 8 core ontologies are ALWAYS merged in, on every path (VIAO, foaf, org,
 geography, geography-features-extension, time, skos, domain-concepts). The
@@ -68,8 +67,23 @@ uv run python scripts/merge_ontology.py --core-only
 uv run python scripts/merge_ontology.py --ontology "<path the user gave>"
 # Path 4 — modify a previously generated ontology: see Step 1c
 ```
-The 7 core ontologies are always included. Merge is deterministic; if a specific
-input fails, the error names it. Large zips like FIBO are slow (~4 min) — expected
+**Pharma (OCRe) needs the user's confirmation first.** Tell them, word for word:
+"OCRe has no stated license. Check that you may use it." Only after they say yes,
+run the command with the flag that records it:
+```
+uv run python scripts/merge_ontology.py --domain pharma --accept-license
+# or with a copy they already have:
+uv run python scripts/merge_ontology.py --domain pharma --accept-license --file "<path the user gave>"
+```
+Never add `--accept-license` on your own. Without `--file` it needs
+`BIOPORTAL_API_KEY` in `.env` (free: an account at https://bioportal.bioontology.org,
+key on the account page; the user adds it, never in chat). The file is kept with its
+source, date and hash in `source_ontologies/downloaded/pharma/` and used again
+without a download. If it stops, report the message; do not continue without OCRe
+unless the user chooses another path.
+
+The 8 core ontologies are always included. A file that cannot be read stops the
+merge and is named; nothing is merged without it. Merge is deterministic. Large zips like FIBO are slow (~4 min) — expected
 owlready2 import-walking, not a hang.
 
 ## Step 1b — Verify in Protégé before spending
@@ -79,20 +93,26 @@ Say: *"Open `<MERGE_DIR>/merged.owl` in Protégé (https://protege.stanford.edu/
 check the class hierarchy looks right before we run the paid prune-expand."* Pause
 for their confirmation.
 
-## Step 1c — Re-ingesting an edited ontology (IMPORTANT — silent-edit-loss gotcha)
-A version folder holds TWO representations: **`merged.json`** (the fast machine
-path downstream steps read BY DEFAULT) and **`merged.owl`** (what a human edits in
-Protégé). They can diverge. If a user edits `merged.owl` and feeds the folder back:
-- `prune-expand --input <folder>` alone reads `merged.json` → **the `.owl` edits are
-  silently ignored.**
-- `prune-expand --input <folder> --use-owl` re-parses the edited `merged.owl` → edits
-  honored, and it writes a fresh, consistent folder.
-- Universal + safest: re-merge the edited OWL —
-  `uv run python scripts/merge_ontology.py --ontology <edited_merged.owl>` — which
-  regenerates `merged.json` FROM the edited OWL, consistent for EVERY downstream
-  step (prune-expand AND `db-init`).
-So on Path 4, if they hand-edited the OWL, **re-merge it (or pass `--use-owl` to
-prune-expand); never just resubmit the folder and assume the edits took.**
+## Step 1c — Using an edited ontology
+A user may edit `merged.owl` in any version folder (Protégé, or another OWL editor)
+and save it. **Every step that reads the folder finds the edits by itself** and stops
+before any cost, listing them. Then:
+```
+uv run python -m backend.app.cli apply-ontology-edits --input "<FOLDER>"
+```
+It shows every change with its side effects (what is removed along with a deleted
+class, for example) and, after a yes, writes a NEW folder with them and prints its
+path. Read the list to the user, get their yes, run it again with `--yes`, and use the
+new folder from here on. The folder they edited is never changed. A save without
+edits is recognised as such; nothing has to be done.
+
+- **Supported:** rename, change descriptions or comments, move under other parents,
+  add or delete a class, change a class address.
+- **Anything else** (rules, properties, instances, equivalent classes) is named and
+  nothing is applied. The user undoes that part in the editor, or merges the edited
+  file as an ontology of their own (`merge_ontology.py --ontology <merged.owl>`),
+  which loses the short descriptions and the notes on where classes came from.
+- `--use-owl` was removed: it lost those same things without saying so.
 
 ## Step 1d — Ask for the corpus (now that the ontology is ready)
 Ask the user for the path to their documents folder — **REQUIRED, no default,
@@ -260,39 +280,14 @@ default to Metric / Measure / Dimension / TimePeriod).
   | queries and evals | `query` / `conversation turn` / `evaluate-queries` / `eval-questions` with `--use-structured-data` |
   | deploy | `qa.use_structured_data: true` in `config/config.example.yaml`, or the deployed app never reads the tables |
 
-## Step 2b — Compact the class descriptions first (cheap; cuts the big step)
-**This is a default step.** prune-expand (and expand / build) compacts any
-class in its input that has no `compact_description` yet, writes the result
-back into the input folder, and only then starts Stage 1; pass
-`--no-summarize-descriptions` to skip it. Running it on its own first, as
-below, is still recommended so its cost shows up separately (prune-expand then
-finds nothing left to do). It is fast, costs cents, and lowers the most
-expensive stage that follows:
-
-```
-uv run python -m backend.app.cli summarize-descriptions --input "<MERGE_DIR>" --max-cost-usd 2.0
-```
-
-It compresses each class's verbose `descriptions`/`comments` into a one-line
-`compact_description`, written back into the merge folder in place. Stage 2's
-`class_proposal` prompt then ships the compact text instead of the verbose
-original (`pipeline_llm._slice_ontology`).
-
-Measured on the 757-class pharma merge: **647 classes compacted for $0.025**,
-a **78% reduction** in description tokens, and prune-expand cost fell
-**$1.79 → $1.44** with the prompt-cache hit rate rising to 37%. Stage 2 is
-63-70% of prune-expand's spend, so this is the highest-leverage cheap step in
-the build.
-
-Notes:
-- **Idempotent.** Classes that already have a `compact_description` are skipped,
-  so re-running is free. Safe to run even if you are unsure.
-- It **modifies the merge folder in place** (merged.json + merged.owl). If the
-  user wants the original preserved, copy the folder first.
-- Skip only if the user explicitly wants the verbose descriptions in Stage 2:
-  then pass `--no-summarize-descriptions` to prune-expand as well, or it
-  compacts them anyway.
-
+## Step 2b — Class descriptions (nothing to run)
+prune-expand, expand-only, expand and build shorten long class descriptions before
+Stage 1 by themselves, in every LLM mode. Do NOT run `summarize-descriptions` as a
+separate step. Results are saved per class and model, so a second run from the same
+merge does not pay again, and the input folder is not changed. Measured on a
+757-class merge: $0.025, 78% fewer description tokens, prune-expand $1.79 -> $1.44.
+Only if the user wants the full descriptions in the prompts, pass
+`--no-summarize-descriptions`.
 
 ## Step 2c — MANDATORY GATE: size the run against THIS machine
 
@@ -915,8 +910,7 @@ ontology import into the DB is the first step of the **ingest-corpus** skill
 - prune-expand `--input` also accepts any prior version folder containing
   `merged.json`, so you can iterate without re-merging.
 - Ontology sourcing is handled by `source_ontologies/fetch_ontology.py` (a small
-  registry). FIBO downloads for real; OCRe (BioPortal-gated) and OntoCAPE
-  (RWTH form-gated) fall back to the vendored zips — the fetcher prints why. To
-  get a fresh OCRe, set `BIOPORTAL_API_KEY` in `.env`. Downloaded files land in
-  `source_ontologies/downloaded/<domain>/` (gitignored); vendored zips are the
-  guaranteed fallback so a clean clone never breaks.
+  registry). FIBO downloads for real, with the copy in the repo as a fallback. OCRe
+  and OntoCAPE are not in the repo: see Step 1 for OCRe; the user supplies OntoCAPE
+  (RWTH form). Files land in `source_ontologies/downloaded/<domain>/` (gitignored).
+  Never put OCRe, or anything built from it, into a published artifact.

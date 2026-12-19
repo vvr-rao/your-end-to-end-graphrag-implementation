@@ -35,7 +35,7 @@ from backend.app.db.graph_version import bump_version, current_version
 from backend.app.db.models.artifacts import ArtifactSource, IntelligenceArtifact
 from backend.app.db.models.graph import insert_relationships
 from backend.app.db.session import session_scope
-from backend.app.services.db_artifact_gen import _extract_json
+from backend.app.services.text_utils import _extract_json
 from backend.app.services.embeddings import Embedder
 from backend.app.services.llm_router import LLMRouter
 from backend.app.services.predicates import (

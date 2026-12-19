@@ -378,6 +378,31 @@ def _add_ontology_inputs(p: argparse.ArgumentParser) -> None:
     )
 
 
+class _UseOwlRemoved(argparse.Action):
+    def __call__(self, parser, namespace, values, option_string=None):  # noqa: ANN001
+        parser.error("--use-owl was removed. Edits to merged.owl are found automatically: run the command without "
+                     "it, and it tells you how to apply them.")
+
+
+def _removed_class_choice(value: str) -> tuple[str, str]:
+    iri, sep, choice = value.rpartition("=")
+    if not sep or not iri or not choice:
+        raise argparse.ArgumentTypeError("expected ADDRESS=keep, ADDRESS=parent or ADDRESS=<address of a parent>")
+    return iri, choice
+
+
+def _add_removed_class_flag(p: argparse.ArgumentParser) -> None:
+    p.add_argument(
+        "--removed-class", type=_removed_class_choice, action="append", default=[], metavar="ADDRESS=CHOICE",
+        help=(
+            "What to do with a class that is in the database and in use, but no longer in the ontology: "
+            "'keep' (it returns to the ontology, in a new folder), 'parent' (its entities move to its only "
+            "parent) or the address of one of its parents. ADDRESS may be 'all'. Repeatable. Without a choice "
+            "the load stops and lists the options. Unused classes are removed without asking."
+        ),
+    )
+
+
 def _add_llm_flags(p: argparse.ArgumentParser) -> None:
     p.add_argument("--max-hops", type=int, default=None, help="Override prune_max_hops")
     p.add_argument(
@@ -394,11 +419,7 @@ def _add_llm_flags(p: argparse.ArgumentParser) -> None:
             "then it stops before the class-proposal / expansion LLM stages."
         ),
     )
-    p.add_argument(
-        "--use-owl",
-        action="store_true",
-        help="Force re-parsing the prior merged.owl instead of using the fast merged.json path",
-    )
+    p.add_argument("--use-owl", action=_UseOwlRemoved, nargs=0, help=argparse.SUPPRESS)
     p.add_argument(
         "--no-concept-heads", action="store_true",
         help=(
@@ -413,8 +434,8 @@ def _add_llm_flags(p: argparse.ArgumentParser) -> None:
         help=(
             "Skip compacting the input's class descriptions. By default each "
             "class without a compact_description gets one (as "
-            "summarize-descriptions does: cents, saved into the input folder, "
-            "so later runs skip it), and Stage 2 ships the short text."
+            "summarize-descriptions does: cents, saved in the output and in a "
+            "cache, so later runs are free), and Stage 2 ships the short text."
         ),
     )
 
@@ -688,10 +709,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_sd = sub.add_parser(
         "summarize-descriptions",
         help=(
-            "One-time compression of class descriptions+comments into a "
+            "Optional: prune-expand and expand-only do this by themselves. "
+            "Compression of class descriptions+comments into a "
             "compact_description field on each class. Cuts Stage 2's per-"
             "class slice footprint by ~half for every subsequent prune-"
-            "expand run against the same merge. Idempotent."
+            "expand run. Writes a new folder."
         ),
     )
     _add_input_folder(p_sd)
@@ -703,6 +725,17 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_sd.set_defaults(func=_cmd_summarize_descriptions)
 
+    p_edits = sub.add_parser(
+        "apply-ontology-edits",
+        help=(
+            "Show what was changed in a folder's merged.owl (in Protégé, say) and, after a confirmation, write a "
+            "new version folder with those changes. The edited folder is not modified."
+        ),
+    )
+    _add_input_folder(p_edits)
+    p_edits.add_argument("--yes", action="store_true", help="Apply without asking (after you saw the list).")
+    p_edits.set_defaults(func=_cmd_apply_ontology_edits)
+
     p_audit = sub.add_parser(
         "audit-classifications",
         help=(
@@ -711,8 +744,8 @@ def build_parser() -> argparse.ArgumentParser:
             "parent, corporate-suffix label not under Organization, "
             "event-keyword label not under Event, person-name label "
             "as a class, role label not under Role) and ask gpt-4o-mini "
-            "to KEEP / RE_HOME / CONVERT_TO_INSTANCE each. Modifies "
-            "merged.json + merged.owl in place. Cached -- re-runs are "
+            "to KEEP / RE_HOME / CONVERT_TO_INSTANCE each. Writes a new "
+            "version folder. Cached -- re-runs are "
             "free."
         ),
     )
@@ -729,7 +762,7 @@ def build_parser() -> argparse.ArgumentParser:
             "placeholder IRIs to https://veerla-ramrao.ai/ontology/...; "
             "(3) convert person-name-shaped classes parented under "
             "Person/PersonRole/Role to instances of foaf:Person. $0 LLM "
-            "cost. Modifies merged.json + merged.owl in place."
+            "cost. Writes a new version folder."
         ),
     )
     _add_input_folder(p_repair)
@@ -772,6 +805,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--dry-run", action="store_true",
         help="Report what would be imported; skip all DB writes and LLM calls.",
     )
+    _add_removed_class_flag(p_import)
     p_import.set_defaults(func=_cmd_import_ontology)
 
     # ---------- Phase 2: monitor DB size (500 MB cap) ----------
@@ -1001,13 +1035,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--mode", choices=("upsert", "replace"), default="upsert",
         help=(
             "How to apply the import (default: upsert). "
-            "'upsert' = insert new rows + update existing rows by IRI, "
-            "leave any rows whose IRI is no longer in the new ontology "
-            "untouched (additive). "
+            "'upsert' = insert new rows, update changed ones and remove "
+            "those no longer in the ontology; a removed class that "
+            "entities use needs a decision (see --removed-class). "
             "'replace' = wipe ontology_classes + properties + instances "
-            "first, then import. Use this when re-importing an ontology "
-            "you've modified and want to drop classes that no longer "
-            "exist. Refuses to run if dependent tables (entities, "
+            "first, then import. Refuses to run if dependent tables (entities, "
             "relationships, etc.) have rows -- delete documents first."
         ),
     )
@@ -1023,6 +1055,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--yes", action="store_true",
         help="Skip the interactive confirmation prompt for --mode replace.",
     )
+    _add_removed_class_flag(p_init)
     p_init.set_defaults(func=_cmd_db_init)
 
     # ---------- Phase 2: clear-corpus (wipe all corpus-derived rows) ----------
@@ -2344,12 +2377,36 @@ def _cmd_summarize_descriptions(args: argparse.Namespace) -> int:
             max_cost_usd=args.max_cost_usd,
         )
     )
-    print(f"\nSUMMARIZE-DESCRIPTIONS DONE -> {args.input}")
+    print(f"\nSUMMARIZE-DESCRIPTIONS DONE -> {summary['output_folder']}")
     print(f"  classes total:       {summary['classes_total']}")
     print(f"  classes summarized:  {summary['classes_summarized']}")
     print(f"  classes skipped:     {summary['classes_skipped']}")
     print(f"  LLM calls:           {summary['llm_calls']}")
     print(f"  cost:                ${summary['cost_usd']:.4f}")
+    return 0
+
+
+def _cmd_apply_ontology_edits(args: argparse.Namespace) -> int:
+    from backend.app.services.ontology_edits import apply_changes, apply_edits, find_edits
+    from backend.app.services.folder_io import read_merged_json
+
+    changes = find_edits(args.input)
+    if not changes:
+        print(f"No edits in {args.input / 'merged.owl'}. Keep using this folder.")
+        return 0
+    apply_changes(read_merged_json(args.input), changes)  # stops here when something cannot be applied
+    print(f"Changes in {args.input / 'merged.owl'}:")
+    for line in changes.lines():
+        print(f"  {line}")
+    if not args.yes:
+        if not sys.stdin.isatty():
+            print("\nNothing was written. Check the list, then run the command again with --yes.")
+            return 1
+        if input("\nApply these changes to a new folder? [y/N] ").strip().lower() not in ("y", "yes"):
+            print("Nothing was written.")
+            return 1
+    out = apply_edits(args.input, args.input.resolve().parent, changes)
+    print(f"\nEDITED ontology written to: {out}\nUse this folder for the next step.")
     return 0
 
 
@@ -2379,6 +2436,7 @@ def _cmd_import_ontology(args: argparse.Namespace) -> int:
         input_folder=args.input,
         limit=args.limit,
         dry_run=args.dry_run,
+        removed_class_choices=dict(args.removed_class),
     ))
     print(f"\nDB-IMPORT SUMMARY -> {args.input}")
     print(f"  classes seen      : {summary.classes_total}")
@@ -2684,15 +2742,19 @@ def _cmd_db_init(args: argparse.Namespace) -> int:
     """One-shot: migrate -> (optional) wipe -> (optional) import -> status.
 
     Idempotent. Safe to re-run -- the migration is no-op if already
-    applied; default mode 'upsert' inserts new + updates existing rows.
-    Use --mode replace to wipe ontology tables before reimporting (when
-    you've modified the ontology and want stale rows removed).
+    applied; default mode 'upsert' makes the ontology tables match the folder.
     """
     from alembic import command
     from alembic.config import Config as AlembicConfig
 
     from backend.app.db.engine import reset_engine_cache
     from backend.app.services.db_status import report_db_status
+
+    if args.input is not None:
+        # Before the wipe of --mode replace.
+        from backend.app.services.ontology_edits import require_no_edits
+
+        require_no_edits(args.input)
 
     print("=" * 64)
     print("DB-INIT: step 1/4 -- migrate (alembic upgrade head)")
@@ -2745,6 +2807,7 @@ def _cmd_db_init(args: argparse.Namespace) -> int:
             input_folder=args.input,
             limit=args.limit,
             dry_run=False,
+            removed_class_choices=dict(args.removed_class),
         ))
         print()
         reset_engine_cache()
@@ -4353,7 +4416,15 @@ def main(argv: list[str] | None = None) -> int:
         from backend.app.services.concept_heads import DISABLE_ENV
 
         os.environ[DISABLE_ENV] = "1"
-    return args.func(args)
+    from backend.app.helpers.ontology_parsing import UnreadableOntologyError
+    from backend.app.services.ontology_edits import OntologyEditError, OntologyEditsFound
+    from backend.app.services.ontology_removals import RemovedClassesInUse
+
+    try:
+        return args.func(args)
+    except (OntologyEditError, OntologyEditsFound, RemovedClassesInUse, UnreadableOntologyError) as exc:
+        print(f"\n{exc}", file=sys.stderr)
+        return 1
 
 
 if __name__ == "__main__":

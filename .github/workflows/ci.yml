@@ -147,6 +147,10 @@ jobs:
           backend/tests/unit/test_deploy_smoke.py
           backend/tests/unit/test_render_branch_sync.py
           backend/tests/unit/test_notice_and_licenses.py
+          backend/tests/unit/test_fetch_ontology.py
+          backend/tests/unit/test_csv_problems.py
+          backend/tests/unit/test_rented_models.py
+          backend/tests/unit/test_chat_module_boundary.py
 
       # Baseline of today's behaviour: presets, cache keys, CLI flags, REST and
       # MCP surface, a small ontology build, and known defects (strict xfail).

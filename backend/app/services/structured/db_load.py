@@ -24,7 +24,6 @@ table's edges after its metadata was edited.
 from __future__ import annotations
 
 import asyncio
-
 import copy
 import json
 import re
@@ -48,8 +47,12 @@ from backend.app.services.structured.metadata import (
     tag_items,
 )
 from backend.app.services.structured.profiling import PG_TYPES, convert_value, iter_records
+from backend.app.services.structured.table_facts import (  # noqa: F401  (moved there; CHAT uses them too)
+    SCHEMA,
+    q,
+    registered_tables,
+)
 
-SCHEMA = "graphrag"
 COMMENT_PREFIX = "yegi-structured-data:"
 TABLE_EDGE_KINDS = ("tableColumn", "tableMetric", "tableFilter", "tableEntity", "tableTime", "tablePlace")
 COPY_BATCH = 5_000
@@ -73,13 +76,6 @@ class LoadSummary:
     tested: dict[str, dict] = field(default_factory=dict)  # table -> data-test status counts
 
 
-def q(ident: str) -> str:
-    """Quote an identifier we generated (lower snake); refuse anything else."""
-    if not ident or not all(ch.isalnum() or ch == "_" for ch in ident) or ident != ident.lower():
-        raise ValueError(f"unsafe identifier {ident!r}")
-    return f'"{ident}"'
-
-
 def node_iri(table_name: str, file_sha: str) -> str:
     return f"{VIAO_NS}#TableMetadata_{table_name}_{file_sha[:12]}"
 
@@ -92,25 +88,6 @@ def node_payload(meta: dict) -> dict:
 
 
 # ------------------------------------------------------------------ registry
-
-
-async def registered_tables(session: AsyncSession, *, status: str | None = "ACTIVE") -> dict[str, dict]:
-    """table_name -> {id, file_sha, rel_path, meta, status} for TableMetadata nodes."""
-    where = "AND status = :st" if status else ""
-    rows = await session.execute(sql_text(f"""
-        SELECT id, status, extra_metadata FROM {SCHEMA}.intelligence_artifacts
-         WHERE artifact_type = 'TableMetadata' {where}
-         ORDER BY created_at
-    """), {"st": status} if status else {})
-    out: dict[str, dict] = {}
-    for aid, st, meta in rows.all():
-        meta = meta or {}
-        out[meta.get("table_name", "")] = {
-            "id": aid, "status": st, "meta": meta,
-            "file_sha": (meta.get("source") or {}).get("file_sha"),
-            "rel_path": (meta.get("source") or {}).get("rel_path"),
-        }
-    return out
 
 
 async def table_exists(session: AsyncSession, name: str) -> tuple[bool, str | None]:

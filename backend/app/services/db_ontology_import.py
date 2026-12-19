@@ -7,7 +7,12 @@ the Phase 1 merge / prune-expand CLI) and upserts rows into
 
 Embeddings are generated from `(label + description)` per class using
 text-embedding-3-small @ 1024 dim. Idempotent: rows are upserted by
-IRI; embeddings are recomputed only when the source text changes.
+IRI; embeddings are recomputed only when the source text changes. Classes,
+properties and instances that are no longer in the folder are removed; see
+`ontology_removals` for classes that entities or tables use.
+
+Embeddings are made first, then everything is written in ONE transaction: a
+load that fails or is killed leaves the database as it was.
 
 Cost guards:
 - `--limit N` caps how many of each entity kind to process (for
@@ -18,13 +23,13 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
-import json
 import time
+from array import array
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import delete, select, update
+from sqlalchemy import delete, select, text, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from backend.app.db.embedding_guard import ensure_embedding_model
@@ -37,7 +42,15 @@ from backend.app.db.models.ontology import (
     OntologyObjectProperty,
 )
 from backend.app.db.session import session_scope
+from backend.app.services import folder_io
 from backend.app.services.embeddings import Embedder
+from backend.app.services.ontology_removals import (
+    KEEP,
+    apply_removals,
+    decide,
+    find_removed,
+    put_back,
+)
 
 _VIAO_NAMESPACE = "https://veerla-ramrao.ai/ontology/intelligence-artifact"
 
@@ -55,6 +68,8 @@ class ImportSummary:
     data_props_total: int = 0
     instances_total: int = 0
     edges_materialized: int = 0
+    classes_removed: int = 0
+    entities_moved: int = 0
     cost_usd: float = 0.0
     dry_run: bool = False
 
@@ -135,8 +150,12 @@ async def import_ontology_folder(
     *,
     limit: int | None = None,
     dry_run: bool = False,
+    removed_class_choices: dict[str, str] | None = None,
 ) -> ImportSummary:
     """Driver. Reads `<input_folder>/merged.json` and writes to the DB.
+
+    `removed_class_choices`: class address (or "all") -> "keep", "parent" or a
+    parent's address, for classes that are in use but not in the folder.
 
     `limit` (default None = all) caps each entity kind. Useful for smoke
     tests: `--limit 5` writes only 5 of each (classes, properties, instances).
@@ -145,8 +164,7 @@ async def import_ontology_folder(
     if not merged_path.exists():
         raise FileNotFoundError(merged_path)
 
-    with merged_path.open() as f:
-        merged = _strip_nul(json.load(f))
+    merged = _strip_nul(folder_io.load_version_folder(input_folder))
 
     classes = merged.get("classes_dict") or {}
     obj_props = merged.get("object_properties_dict") or {}
@@ -178,193 +196,172 @@ async def import_ontology_folder(
         print("[db-import] DRY RUN: would write the above; exiting.")
         return summary
 
+    removed, decisions = [], {}
+    if limit is None:
+        async with session_scope() as session:
+            removed = await find_removed(session, classes)
+        decisions = decide(removed, classes, removed_class_choices or {})
+        if KEEP in decisions.values():
+            folder = put_back(input_folder, removed, decisions)
+            print(f"[db-import] the kept class(es) are back in the ontology. Use this folder from now on: {folder}")
+            return await import_ontology_folder(
+                folder, removed_class_choices={k: v for k, v in decisions.items() if v != KEEP})
+
     embedder = Embedder()
     await ensure_embedding_model(embedder)
 
     # Batch size for the multi-row UPSERTs. 100 keeps the SQL string +
-    # parameter list well under any pooler limit and bounds each
-    # transaction to ~1-2 seconds wall.
+    # parameter list well under any pooler limit.
     UPSERT_BATCH = 100
 
     async def _upsert_batched(
-        Model, payloads: list[dict[str, Any]], label: str, quiet: bool = False
+        session, Model, payloads: list[dict[str, Any]], label: str, quiet: bool = False
     ) -> None:
-        """Multi-row INSERT...ON CONFLICT DO UPDATE in batches of
-        UPSERT_BATCH. Each batch is its own transaction so a pooler
-        connection drop only loses one batch (and re-running is
-        idempotent via the iri unique constraint)."""
-        if not payloads:
-            return
-        total_batches = (len(payloads) + UPSERT_BATCH - 1) // UPSERT_BATCH
-        for batch_idx in range(total_batches):
-            chunk = payloads[batch_idx * UPSERT_BATCH : (batch_idx + 1) * UPSERT_BATCH]
+        """Multi-row INSERT...ON CONFLICT DO UPDATE in batches of UPSERT_BATCH."""
+        for at in range(0, len(payloads), UPSERT_BATCH):
+            chunk = payloads[at : at + UPSERT_BATCH]
             # `excluded.<col>` references the values that WOULD have been
             # inserted -- each conflicted row gets its own proposed values back.
-            set_cols = [c for c in chunk[0].keys() if c != "iri"]
-            # Retry transient failures. The Supabase pooler drops connections
-            # mid-operation now and then (asyncpg ConnectionDoesNotExistError),
-            # which otherwise crashes the whole import. Each attempt opens a
-            # fresh session (a new pooled connection) and the upsert is
-            # idempotent, so re-running a batch is safe.
-            for _attempt in range(4):
-                try:
-                    async with session_scope() as session:
-                        stmt = pg_insert(Model).values(chunk)
-                        stmt = stmt.on_conflict_do_update(
-                            index_elements=["iri"],
-                            set_={c: getattr(stmt.excluded, c) for c in set_cols},
-                        )
-                        await session.execute(stmt)
-                    break
-                except Exception as _exc:
-                    if _attempt == 3:
-                        raise
-                    _wait = 2 ** _attempt
-                    print(
-                        f"[db-import] {label} upsert batch {batch_idx} failed "
-                        f"({type(_exc).__name__}); retry {_attempt + 1}/3 in {_wait}s"
-                    )
-                    await asyncio.sleep(_wait)
-            if not quiet and ((batch_idx + 1) % 10 == 0 or batch_idx == total_batches - 1):
-                done = min((batch_idx + 1) * UPSERT_BATCH, len(payloads))
+            stmt = pg_insert(Model).values(chunk)
+            await session.execute(stmt.on_conflict_do_update(
+                index_elements=["iri"],
+                set_={c: getattr(stmt.excluded, c) for c in chunk[0] if c != "iri"},
+            ))
+            done = at + len(chunk)
+            if not quiet and (done % (UPSERT_BATCH * 10) == 0 or done == len(payloads)):
                 print(f"[db-import] {label}: {done}/{len(payloads)} upserted")
 
-    # ---- Pass 1: classes (with embedding) ----
-    # STREAMED: embed -> upsert -> discard per chunk. We must NOT accumulate all
-    # embedding vectors in RAM: 25k+ vectors as Python float-lists reach ~800 MB
-    # and OOM-killed the process mid-run (~7k classes) on 2.7 GB boxes -- a
-    # SIGKILL, so no traceback, which looked like a silent hang+stop. Streaming
-    # keeps peak memory flat at ~one chunk's worth. Each chunk commits, so a
-    # killed run leaves partial progress, and re-running RESUMES: classes that
-    # already have an embedding are skipped (see below), so an interrupted
-    # import picks up where it left off instead of re-embedding all 25k.
-    if classes:
-        # Resume support: skip classes already loaded WITH an embedding. To force
-        # a full re-embed (e.g. changed embed model / text), clear the rows first
-        # or use db-init --mode replace.
+    # ---- Embeddings, before anything is written ----
+    # Only for classes that are new or whose embedded text changed. Vectors are
+    # kept as float32 arrays (4 KB each): as Python lists, 25k of them took
+    # ~800 MB and OOM-killed the process on 2.7 GB machines.
+    vectors: dict[str, array] = {}
+    same_text: set[str] = set()      # changed, but not in what is embedded
+    unchanged = 0
+    iris = list(classes)
+    for at in range(0, len(iris), 500):
         async with session_scope() as session:
-            _res = await session.execute(
-                select(OntologyClass.iri).where(OntologyClass.embedding.isnot(None))
-            )
-            _already_embedded = {row[0] for row in _res.all()}
-        if _already_embedded:
-            print(
-                f"[db-import] resume: {len(_already_embedded):,} class(es) already "
-                f"embedded -> skipping; embedding only the remainder"
-            )
-        class_records: list[tuple[str, dict[str, Any]]] = []
-        class_texts: list[str] = []
-        for iri, rec in classes.items():
-            if iri in _already_embedded:
-                continue
-            text = _build_embed_text(rec)
-            if not text:
-                continue
-            class_records.append((iri, rec))
-            class_texts.append(text)
-
-        total_cls = len(class_records)
-        _PROGRESS_CHUNK = 500
+            stored = {iri: (rec, has) for iri, rec, has in (await session.execute(
+                select(OntologyClass.iri, OntologyClass.extra_metadata, OntologyClass.embedding.isnot(None))
+                .where(OntologyClass.iri.in_(iris[at : at + 500])))).all()}
+        for iri in iris[at : at + 500]:
+            old, has_vector = stored.get(iri, (None, False))
+            if has_vector and old == classes[iri]:
+                unchanged += 1
+            elif has_vector and _build_embed_text(old or {}) == _build_embed_text(classes[iri]):
+                same_text.add(iri)
+            elif _build_embed_text(classes[iri]):
+                vectors[iri] = array("f")
+    if unchanged:
+        print(f"[db-import] {unchanged:,} class(es) are already loaded and unchanged")
+    to_embed = list(vectors)
+    _t0 = time.time()
+    for at in range(0, len(to_embed), 500):
+        part = to_embed[at : at + 500]
+        for iri, vec in zip(part, await embedder.embed([_build_embed_text(classes[i]) for i in part]), strict=True):
+            vectors[iri] = array("f", vec)
+        _done, _elapsed = at + len(part), time.time() - _t0
         print(
-            f"[db-import] embedding + upserting {total_cls:,} class(es) "
-            f"in streamed chunks of {_PROGRESS_CHUNK} (bounded memory) ..."
+            f"[db-import]   {_done:,}/{len(to_embed):,} classes "
+            f"({100 * _done / len(to_embed):.0f}%) embedded, ${embedder.total_cost_usd:.4f}, "
+            f"~{_elapsed / _done * (len(to_embed) - _done):.0f}s left"
         )
-        _t0 = time.time()
-        _done = 0
-        for _i in range(0, total_cls, _PROGRESS_CHUNK):
-            _recs = class_records[_i : _i + _PROGRESS_CHUNK]
-            _vecs = await embedder.embed(class_texts[_i : _i + _PROGRESS_CHUNK])
-            _payloads = []
-            for (iri, rec), vec in zip(_recs, _vecs, strict=False):
-                _payloads.append({
+    summary.classes_embedded = len(to_embed)
+
+    def _class_row(iri: str) -> dict[str, Any]:
+        rec = classes[iri]
+        return {
+            "iri": iri,
+            "label": _first_str(rec.get("labels")) or rec.get("name"),
+            "description": (
+                _first_str(rec.get("compact_description"))
+                or _first_str(rec.get("descriptions"))
+                or _first_str(rec.get("comments"))
+            ),
+            "namespace": _namespace_of(iri),
+            "source_ontology": _first_str(rec.get("sources")),
+            "is_viao_class": _is_viao(iri),
+            "extra_metadata": rec,
+        }
+
+    async def _write(session) -> None:
+        for at in range(0, len(to_embed), UPSERT_BATCH):
+            await _upsert_batched(session, OntologyClass, [
+                {**_class_row(i), "embedding": vectors[i].tolist()} for i in to_embed[at : at + UPSERT_BATCH]
+            ], "classes", quiet=True)
+        await _upsert_batched(session, OntologyClass, [_class_row(i) for i in sorted(same_text)], "changed classes")
+        # ---- Pass 2: object + data properties (no embeddings) ----
+        for prop_dict, Model, label in (
+            (obj_props, OntologyObjectProperty, "obj_props"),
+            (data_props, OntologyDataProperty, "data_props"),
+        ):
+            if not prop_dict:
+                continue
+            payloads = []
+            for iri, rec in prop_dict.items():
+                payloads.append({
                     "iri": iri,
                     "label": _first_str(rec.get("labels")) or rec.get("name"),
                     "description": (
-                        _first_str(rec.get("compact_description"))
-                        or _first_str(rec.get("descriptions"))
+                        _first_str(rec.get("descriptions"))
                         or _first_str(rec.get("comments"))
                     ),
                     "namespace": _namespace_of(iri),
                     "source_ontology": _first_str(rec.get("sources")),
-                    "is_viao_class": _is_viao(iri),
-                    "embedding": vec,
                     "extra_metadata": rec,
                 })
-            await _upsert_batched(OntologyClass, _payloads, "classes", quiet=True)
-            _done += len(_recs)
-            _elapsed = time.time() - _t0
-            _rate = _done / _elapsed if _elapsed > 0 else 0.0
-            _eta = (total_cls - _done) / _rate if _rate > 0 else 0.0
-            print(
-                f"[db-import]   {_done:,}/{total_cls:,} classes "
-                f"({100 * _done / total_cls:.0f}%) embedded+upserted, "
-                f"${embedder.total_cost_usd:.4f}, ~{_eta:.0f}s left"
-            )
-            del _payloads, _vecs, _recs
-        summary.classes_embedded = _done
-        print(f"[db-import] classes DONE (cost ${embedder.total_cost_usd:.4f}, "
-              f"{embedder.total_tokens:,} tokens)")
+            await _upsert_batched(session, Model, payloads, label)
 
-    # ---- Pass 2: object + data properties (no embeddings) ----
-    for prop_dict, Model, label in (
-        (obj_props, OntologyObjectProperty, "obj_props"),
-        (data_props, OntologyDataProperty, "data_props"),
-    ):
-        if not prop_dict:
-            continue
-        payloads = []
-        for iri, rec in prop_dict.items():
-            payloads.append({
-                "iri": iri,
-                "label": _first_str(rec.get("labels")) or rec.get("name"),
-                "description": (
-                    _first_str(rec.get("descriptions"))
-                    or _first_str(rec.get("comments"))
-                ),
-                "namespace": _namespace_of(iri),
-                "source_ontology": _first_str(rec.get("sources")),
-                "extra_metadata": rec,
-            })
-        await _upsert_batched(Model, payloads, label)
+        # ---- Pass 3: ontology_instances ----
+        if instances:
+            payloads = []
+            for iri, rec in instances.items():
+                type_iri = None
+                types = rec.get("types") or rec.get("direct_types")
+                if isinstance(types, list) and types:
+                    first = types[0]
+                    if isinstance(first, dict):
+                        type_iri = first.get("iri")
+                payloads.append({
+                    "iri": iri,
+                    "label": _first_str(rec.get("labels")) or rec.get("name"),
+                    "description": (
+                        _first_str(rec.get("descriptions"))
+                        or _first_str(rec.get("comments"))
+                    ),
+                    "namespace": _namespace_of(iri),
+                    "type_iri": type_iri,
+                    "source_ontology": _first_str(rec.get("sources")),
+                    "extra_metadata": rec,
+                })
+            await _upsert_batched(session, OntologyInstance, payloads, "instances")
 
-    # ---- Pass 3: ontology_instances ----
-    if instances:
-        payloads = []
-        for iri, rec in instances.items():
-            type_iri = None
-            types = rec.get("types") or rec.get("direct_types")
-            if isinstance(types, list) and types:
-                first = types[0]
-                if isinstance(first, dict):
-                    type_iri = first.get("iri")
-            payloads.append({
-                "iri": iri,
-                "label": _first_str(rec.get("labels")) or rec.get("name"),
-                "description": (
-                    _first_str(rec.get("descriptions"))
-                    or _first_str(rec.get("comments"))
-                ),
-                "namespace": _namespace_of(iri),
-                "type_iri": type_iri,
-                "source_ontology": _first_str(rec.get("sources")),
-                "extra_metadata": rec,
-            })
-        await _upsert_batched(OntologyInstance, payloads, "instances")
+        if limit is None:
+            await _remove_missing(session, obj_props, data_props, instances)
+            summary.entities_moved = await apply_removals(session, removed, decisions)
+            summary.classes_removed = len(removed)
+            if removed:
+                print(f"[db-import] removed {len(removed)} class(es) no longer in the ontology; "
+                      f"{summary.entities_moved} entities moved to a parent class")
+        # subClassOf + equivalentClass rows tagged source='ONTOLOGY', replacing the
+        # ones from the last import. Disjointness is deferred -- the owlready2 dump
+        # represents it as an AllDisjoint(...) opaque repr which needs a separate parser.
+        summary.edges_materialized = await _materialize_ontology_edges(session, classes)
+        await _apply_primary_classes(session, classes)
+        print(f"[db-import] bumped graph_version -> {await bump_version(session)}")
 
-    # ---- Materialize ontology edges into graph_relationships ----
-    # Writes subClassOf + equivalentClass rows tagged source='ONTOLOGY'.
-    # Idempotent: deletes existing ONTOLOGY-source rows first so a
-    # re-import doesn't accumulate stale edges. Disjointness is
-    # deferred -- the owlready2 dump represents it as an
-    # AllDisjoint(...) opaque repr which needs a separate parser.
-    edges_written = await _materialize_ontology_edges(classes)
-    summary.edges_materialized = edges_written
-    await _apply_primary_classes(classes)
-
-    # ---- Bump graph_version ----
-    async with session_scope() as session:
-        new_version = await bump_version(session)
-    print(f"[db-import] bumped graph_version -> {new_version}")
+    # One transaction, tried again as a whole when the connection drops (the
+    # Supabase pooler does that now and then).
+    for _attempt in range(4):
+        try:
+            async with session_scope() as session:
+                await _write(session)
+            break
+        except Exception as _exc:
+            if _attempt == 3 or not _connection_lost(_exc):
+                raise
+            print(f"[db-import] connection lost ({type(_exc).__name__}); writing again, try {_attempt + 2} of 4")
+            await asyncio.sleep(2 ** _attempt)
 
     summary.cost_usd = embedder.total_cost_usd
     print(
@@ -375,11 +372,21 @@ async def import_ontology_folder(
     return summary
 
 
-async def _apply_primary_classes(classes_dict: dict[str, Any]) -> int:
+def _connection_lost(exc: BaseException) -> bool:
+    return bool(getattr(exc, "connection_invalidated", False)) or isinstance(exc, (ConnectionError, TimeoutError, OSError))
+
+
+async def _remove_missing(session, *kept: dict[str, Any]) -> None:
+    """Properties and instances the ontology no longer has. Nothing points at them."""
+    for Model, records in zip((OntologyObjectProperty, OntologyDataProperty, OntologyInstance), kept, strict=True):
+        await session.execute(
+            text(f"DELETE FROM graphrag.{Model.__tablename__} WHERE NOT (iri = ANY(:keep))"), {"keep": list(records)})
+
+
+async def _apply_primary_classes(session, classes_dict: dict[str, Any]) -> int:
     """Set `ontology_classes.primary_class_id` from the merge's
     `primary_class_iri` (source-class equivalence groups) and clear it on every
-    other class. Separate from the upsert because upsert mode skips classes
-    that are already embedded, which would leave a stale or missing primary.
+    other class. Separate from the upsert, which skips unchanged classes.
     Returns the number of secondary classes pointed at a primary."""
     pairs = [
         (iri, rec.get("primary_class_iri"))
@@ -387,27 +394,26 @@ async def _apply_primary_classes(classes_dict: dict[str, Any]) -> int:
         if isinstance(rec, dict) and rec.get("primary_class_iri")
         and rec.get("primary_class_iri") != iri
     ]
-    async with session_scope() as session:
-        rows = await session.execute(select(OntologyClass.id, OntologyClass.iri))
-        iri_to_id = {iri: cid for cid, iri in rows.all()}
-        await session.execute(
-            update(OntologyClass).where(OntologyClass.primary_class_id.isnot(None))
-            .values(primary_class_id=None)
-        )
-        n = 0
-        for iri, primary in pairs:
-            cid, pid = iri_to_id.get(iri), iri_to_id.get(primary)
-            if cid and pid and cid != pid:
-                await session.execute(
-                    update(OntologyClass).where(OntologyClass.id == cid).values(primary_class_id=pid)
-                )
-                n += 1
+    rows = await session.execute(select(OntologyClass.id, OntologyClass.iri))
+    iri_to_id = {iri: cid for cid, iri in rows.all()}
+    await session.execute(
+        update(OntologyClass).where(OntologyClass.primary_class_id.isnot(None))
+        .values(primary_class_id=None)
+    )
+    n = 0
+    for iri, primary in pairs:
+        cid, pid = iri_to_id.get(iri), iri_to_id.get(primary)
+        if cid and pid and cid != pid:
+            await session.execute(
+                update(OntologyClass).where(OntologyClass.id == cid).values(primary_class_id=pid)
+            )
+            n += 1
     if n:
         print(f"[db-import] {n:,} class(es) marked as secondary members of an equivalence group")
     return n
 
 
-async def _materialize_ontology_edges(classes_dict: dict[str, Any]) -> int:
+async def _materialize_ontology_edges(session, classes_dict: dict[str, Any]) -> int:
     """Write rdfs:subClassOf + owl:equivalentClass rows into
     `graph_relationships` with relationship_source='ONTOLOGY'.
 
@@ -419,12 +425,11 @@ async def _materialize_ontology_edges(classes_dict: dict[str, Any]) -> int:
     Returns the number of edge rows inserted.
     """
     # Pull current_id ← iri map for all loaded classes
-    async with session_scope() as session:
-        result = await session.execute(
-            select(OntologyClass.id, OntologyClass.iri)
-        )
-        iri_to_id: dict[str, Any] = {iri: cid for cid, iri in result.all()}
-        gv = await current_version(session)
+    result = await session.execute(
+        select(OntologyClass.id, OntologyClass.iri)
+    )
+    iri_to_id: dict[str, Any] = {iri: cid for cid, iri in result.all()}
+    gv = await current_version(session)
 
     print(f"[db-import] materializing ontology edges (iri_to_id={len(iri_to_id):,})")
 
@@ -496,17 +501,15 @@ async def _materialize_ontology_edges(classes_dict: dict[str, Any]) -> int:
 
     # Wipe + bulk-insert
     BATCH = 500
-    async with session_scope() as session:
-        await session.execute(
-            delete(GraphRelationship).where(
-                GraphRelationship.relationship_source == "ONTOLOGY"
-            )
+    await session.execute(
+        delete(GraphRelationship).where(
+            GraphRelationship.relationship_source == "ONTOLOGY"
         )
+    )
 
     for batch_idx in range(0, len(payloads), BATCH):
         chunk = payloads[batch_idx : batch_idx + BATCH]
-        async with session_scope() as session:
-            await session.execute(insert_relationships(chunk))
+        await session.execute(insert_relationships(chunk))
         done = min(batch_idx + BATCH, len(payloads))
         if done % (BATCH * 4) == 0 or done == len(payloads):
             print(f"[db-import] edges: {done}/{len(payloads)} written")

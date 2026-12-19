@@ -1126,6 +1126,10 @@ def merge_dicts_recursive(d1, d2):
 
     return result
 
+class UnreadableOntologyError(ValueError):
+  """One or more ontology files could not be read."""
+
+
 def import_ontologies(owl_dict, stamp_provenance: bool = False):
   """Load each ontology file in its own owlready2.World() so triples stay
   bounded per file. Without this, large multi-file merges (FIBO 100+ .rdf,
@@ -1133,10 +1137,9 @@ def import_ontologies(owl_dict, stamp_provenance: bool = False):
   per-file rdf_graph snapshot grows linearly -- making total extraction
   work O(N^2) and effectively hanging.
 
-  Per-file failures (malformed XML, unresolvable imports, etc.) are logged
-  and skipped so one defective file in a 64-file zip doesn't abort the
-  whole merge. Returns the merged dicts from every file that loaded
-  successfully.
+  A file that cannot be read stops the import with an error, after all files
+  were tried, so the message names every one of them. (Until 2026-12 such a
+  file was skipped and the merge succeeded without it.)
 
   Progress is logged per file with index, name, elapsed seconds, and
   cumulative class count so long multi-file merges (FIBO/OntoCAPE) are
@@ -1176,7 +1179,7 @@ def import_ontologies(owl_dict, stamp_provenance: bool = False):
     except Exception as e:
       reason = f"{type(e).__name__}: {e}"
       elapsed = time.monotonic() - file_start
-      print(f"[import_ontologies {idx}/{total}] SKIPPED ({elapsed:.1f}s) {key}: {reason}")
+      print(f"[import_ontologies {idx}/{total}] CANNOT BE READ ({elapsed:.1f}s) {key}: {reason}")
       skipped.append((key, reason))
     finally:
       # owlready2 Worlds hold a SQLite-backed quadstore. Drop the reference
@@ -1220,12 +1223,12 @@ def import_ontologies(owl_dict, stamp_provenance: bool = False):
   total_elapsed = time.monotonic() - batch_start
   print(
     f"[import_ontologies] DONE: {total - len(skipped)}/{total} files loaded in {total_elapsed:.1f}s, "
-    f"{len(skipped)} skipped"
+    f"{len(skipped)} unreadable"
   )
   if skipped:
-    print("[import_ontologies] skipped files:")
-    for key, reason in skipped:
-      print(f"  - {key}: {reason}")
+    raise UnreadableOntologyError(
+      f"{len(skipped)} of {total} ontology file(s) could not be read, so nothing was merged. Repair them or leave "
+      "them out of the input:\n" + "\n".join(f"  - {key}: {reason}" for key, reason in skipped))
 
   return imported_ontologies
 

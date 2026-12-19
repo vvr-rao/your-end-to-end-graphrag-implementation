@@ -51,22 +51,19 @@ them. Orient in 2–3 sentences, then tell them the natural starting point:
 
 Offer the four ontology sources (the **run-prune-expand** skill drives this — hand
 off to it). Suggest based on what they tell you, and confirm; never pick silently:
-- **A supported domain** — Pharma → OCRe (bundled), Finance → FIBO (downloaded
+- **A supported domain** — Pharma → OCRe (no stated license: the user confirms
+  they may use it, then downloads it with a free BioPortal key or supplies a file), Finance → FIBO (downloaded
   live), Manufacturing/supply chain → OntoCAPE (not bundled; you'll be told how to
   supply it).
 - **Another domain** → no domain ontology; merge the core ontologies only.
 - **Their own ontology** → we accept `.owl` / `.rdf` (and `.ttl`/`.xml`/`.zip`);
   ask for a path and warn that very large ontologies are slow/memory-heavy.
 - **Modify a previously generated ontology** → ask for the prior version folder
-  (note the edit-and-resubmit gotcha the skill explains).
+  (edits to its `merged.owl` are found automatically; the skill explains how they are applied).
 
 After the merge, give them the output location and ask them to verify `merged.owl`
-in a third-party tool (Protégé) before the paid prune-expand. Between the merge
-and prune-expand, run `summarize-descriptions` on the merge folder — it costs
-cents, is idempotent, and cut prune-expand from $1.79 to $1.44 in testing by
-shrinking Stage 2's prompts by 78%. It is the DEFAULT: prune-expand runs it
-itself on an uncompacted input (skip only with `--no-summarize-descriptions`);
-running it first just lets the user see its cost separately. THEN ask for the
+in a third-party tool (Protégé) before the paid prune-expand. Class descriptions are
+shortened by prune-expand itself; there is no separate step for it. THEN ask for the
 corpus, mention the `--tables` option (plus `--table-mining` if the corpus is
 financial) and ask their preference, ask whether they also have DATA FILES
 (CSV / TSV / JSON / Parquet) to load as SQL tables — `--structured-data`,
@@ -229,7 +226,7 @@ their paid runs so the user sees current numbers.
 
 ### 3. Merge + prune-expand  →  invoke skill **run-prune-expand**
 Pick the ontology source (supported domain / other→core-only / their own .owl-.rdf
-/ modify an existing folder), merge with the 7 core ontologies, then **report the
+/ modify an existing folder), merge with the 8 core ontologies, then **report the
 output and have them verify `merged.owl` in Protégé**. Next **ask** for the corpus
 path, **ask whether to build the ontology from the FULL corpus or from a
 representative subset** (`--select-subset` — clusters the corpus and keeps one
@@ -244,8 +241,9 @@ later), **ask whether they have data files for `--structured-data`** (optional;
 see "Structured data" above — record the folder if yes), then launch
 prune-expand (or expand-only) **detached**, monitoring to completion. First
 multi-hour paid step; capture the resulting `v*-prune-expand/` (or
-`v*-expand-only/`) folder. Note the edit-and-resubmit gotcha
-(hand-edited `merged.owl` needs `--use-owl` or a re-merge, or edits are ignored).
+`v*-expand-only/`) folder. If the user edits `merged.owl`, the next
+step stops and `apply-ontology-edits` writes a new folder with the edits (run-prune-expand
+Step 1c).
 
 ### 4. Load ontology + ingest the corpus  →  invoke skill **ingest-corpus**
 The corpus half, symmetric with run-prune-expand: it loads the prune-expand

@@ -20,6 +20,7 @@ import time
 from pathlib import Path
 from typing import Any
 
+from backend.app.core.files import atomic_write_text
 from backend.app.core.config import get_settings, cache_root
 from backend.app.helpers.ontology_pruning import (
     _collect_orphan_classes,
@@ -45,13 +46,13 @@ from backend.app.helpers.ontology_pruning import (
 from backend.app.services import (
     document_io,
     folder_io,
-    ontology_export,
     ontology_io,
     versioning,
 )
 from backend.app.services.chunking import TextChunk, chunk_documents
 from backend.app.services.document_io import LoadedDocument
 from backend.app.services.llm_router import LLMRouter
+from backend.app.services.rented_models import cache_identity
 from backend.app.services.prompts import PROMPTS
 from backend.app.services.semantic_grouping import order_by_semantic_cluster
 from backend.app.services.stage_timing import StageTimer, format_duration
@@ -2220,7 +2221,7 @@ def _classification_audit_cache_key(items: list[dict[str, Any]], model: str) -> 
     canonical = json.dumps(items, sort_keys=True, ensure_ascii=False)
     h = hashlib.sha256()
     h.update(b"audit-v1|")
-    h.update(model.encode("utf-8"))
+    h.update(cache_identity(model).encode("utf-8"))
     h.update(b"|")
     h.update(canonical.encode("utf-8"))
     return h.hexdigest()
@@ -2571,6 +2572,31 @@ def _has_useful_text(rec: dict[str, Any]) -> bool:
     return False
 
 
+# Bump when the compact_description prompt changes meaningfully.
+_CLASS_DESCRIPTION_VERSION = "v1"
+
+
+class _ClassDescriptionCache:
+    """One small file per class under `cache_root()/class_descriptions/`."""
+
+    def __init__(self, router: Any) -> None:
+        spec = (getattr(router, "_tasks", None) or {}).get("compact_description") or {}
+        self.model = f"{spec.get('provider')}:{cache_identity(str(spec.get('model')))}"
+        self.root = cache_root() / "class_descriptions"
+
+    def _path(self, projection: dict[str, Any]) -> Path:
+        import hashlib
+
+        key = json.dumps([_CLASS_DESCRIPTION_VERSION, self.model, projection], sort_keys=True, default=str)
+        return self.root / f"{hashlib.sha256(key.encode('utf-8')).hexdigest()}.txt"
+
+    def get(self, projection: dict[str, Any]) -> str | None:
+        return _doc_summary_cache_load(self._path(projection))
+
+    def put(self, projection: dict[str, Any], text: str) -> None:
+        atomic_write_text(self._path(projection), text)
+
+
 async def summarize_class_descriptions_async(
     classes_dict: dict[str, Any],
     router: LLMRouter,
@@ -2584,7 +2610,8 @@ async def summarize_class_descriptions_async(
     back as `compact_description` on each class record.
 
     The pipeline never re-fires for a class that already has a non-empty
-    `compact_description` field (so re-running this is a no-op cost-wise).
+    `compact_description` field. Results are also cached by class address, text
+    and model, so another run from the same merge is free.
 
     Skips classes whose source text is empty or trivial -- they don't
     need a compact_description.
@@ -2602,14 +2629,6 @@ async def summarize_class_descriptions_async(
         f"(out of {len(classes_dict)} total; already-summarized + "
         f"trivial classes skipped)"
     )
-    if not candidates:
-        return {
-            "classes_total": len(classes_dict),
-            "classes_summarized": 0,
-            "classes_skipped": len(classes_dict),
-            "llm_calls": 0,
-            "cost_usd": 0.0,
-        }
 
     # Project to lightweight batch records: just the fields the prompt
     # needs. Keeps each batch under gpt-4o-mini's input limit comfortably.
@@ -2622,10 +2641,18 @@ async def summarize_class_descriptions_async(
             "comments": rec.get("comments") or [],
         }
 
-    batches = [
-        [_projection(iri, rec) for iri, rec in candidates[i : i + batch_size]]
-        for i in range(0, len(candidates), batch_size)
-    ]
+    cache = _ClassDescriptionCache(router)
+    to_ask: list[dict[str, Any]] = []
+    for iri, rec in candidates:
+        p = _projection(iri, rec)
+        if hit := cache.get(p):
+            rec["compact_description"] = hit
+        else:
+            to_ask.append(p)
+    if candidates and len(to_ask) < len(candidates):
+        print(f"[compact-desc] {len(candidates) - len(to_ask)} taken from the cache (free)")
+    asked = {p["iri"]: p for p in to_ask}
+    batches = [to_ask[i : i + batch_size] for i in range(0, len(to_ask), batch_size)]
     print(f"[compact-desc] processing {len(batches)} batch(es) of <= {batch_size}")
 
     sem = asyncio.Semaphore(concurrency)
@@ -2655,6 +2682,8 @@ async def summarize_class_descriptions_async(
                 cd = entry.get("compact_description")
                 if isinstance(iri, str) and iri in classes_dict and isinstance(cd, str) and cd.strip():
                     classes_dict[iri]["compact_description"] = cd.strip()
+                    if iri in asked:
+                        cache.put(asked[iri], cd.strip())
 
     await asyncio.gather(*[_one_batch(i, b) for i, b in enumerate(batches)])
 
@@ -2697,7 +2726,7 @@ def _doc_summary_cache_key(text: str, model: str) -> str:
     h = hashlib.sha256()
     h.update(_DOC_SUMMARY_PROMPT_VERSION.encode("utf-8"))
     h.update(b"|")
-    h.update(model.encode("utf-8"))
+    h.update(cache_identity(model).encode("utf-8"))
     h.update(b"|")
     h.update(text.encode("utf-8"))
     return h.hexdigest()
@@ -4082,7 +4111,6 @@ async def prune_only_async(
     max_hops: int | None,
     max_cost_usd: float | None,
     dry_run: bool,
-    use_owl: bool = False,
     suggested_new_classes: Path | None = None,
     compact_descriptions: bool = True,
 ) -> Path:
@@ -4107,7 +4135,6 @@ async def expand_only_async(
     max_hops: int | None,
     max_cost_usd: float | None,
     dry_run: bool,
-    use_owl: bool = False,
     suggested_new_classes: Path | None = None,
     compact_descriptions: bool = True,
 ) -> Path:
@@ -4138,7 +4165,6 @@ async def _pe_entry(
     max_hops: int | None,
     max_cost_usd: float | None,
     dry_run: bool,
-    use_owl: bool = False,
     suggested_new_classes: Path | None = None,
     **opts: Any,
 ) -> Path:
@@ -4260,9 +4286,8 @@ async def _run(
     # Compact class descriptions (default ON; --no-summarize-descriptions skips).
     # Stage 2 ships `compact_description` instead of the verbose text when it
     # exists: 78% fewer description tokens on the pharma merge, for cents. The
-    # result is written back into the INPUT folder so later runs on the same
-    # merge skip it -- the same in-place write `summarize-descriptions` does.
-    # Done before anything mutates `loaded`, so only the new field lands there.
+    # input folder is never written to: the descriptions go to this run's output
+    # and to a cache, so another run from the same merge does not pay again.
     if compact_descriptions and not dry_run:
         compact = await summarize_class_descriptions_async(
             classes_dict=loaded.get("classes_dict", {}),
@@ -4270,12 +4295,8 @@ async def _run(
             max_cost_usd=min(5.0, effective_cost_cap),
         )
         if compact["classes_summarized"]:
-            folder_io.write_merged_json(input_folder, loaded)
-            ontology_export.write_owl(loaded, input_folder / folder_io.MERGED_OWL)
-            print(
-                f"[{operation}] compacted {compact['classes_summarized']} class "
-                f"description(s) (${compact['cost_usd']:.4f}); saved to {input_folder}"
-            )
+            print(f"[{operation}] compacted {compact['classes_summarized']} class "
+                  f"description(s) (${compact['cost_usd']:.4f})")
 
     # Source-class relations: duplicate classes ACROSS source ontologies
     # (different IRIs) -> owl:equivalentClass + primary / rdfs:subClassOf /
@@ -4723,8 +4744,7 @@ async def _run(
     counts_after = folder_io.count_entities(out_ontology)
     print(f"[{operation}] entity counts: before={counts_before}, after={counts_after}")
 
-    folder_io.write_merged_json(version_dir, out_ontology)
-    ontology_export.write_owl(out_ontology, version_dir / folder_io.MERGED_OWL)
+    folder_io.save_ontology(version_dir, out_ontology)
     versioning.write_manifest(
         version_dir,
         operation=operation,

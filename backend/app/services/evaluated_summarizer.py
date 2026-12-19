@@ -43,6 +43,7 @@ from backend.app.services.db_artifact_gen import _extract_json
 from backend.app.services.document_io import LoadedDocument
 from backend.app.services.llm_router import LLMRouter
 from backend.app.services.prompts import PROMPTS, REQUIRED_SECTIONS
+from backend.app.services.rented_models import cache_identity
 
 # Cache namespace -- bump when the loop/prompts change so stale summaries drop.
 _EVAL_SUMMARY_VERSION = "v1"
@@ -413,7 +414,7 @@ def _cache_dir() -> Path:
 def _cache_key(text: str, model: str, eval_rounds: int, max_chunk_tokens: int,
                summary_chunk_max_tokens: int) -> str:
     h = hashlib.sha256()
-    for part in (_EVAL_SUMMARY_VERSION, model, str(eval_rounds),
+    for part in (_EVAL_SUMMARY_VERSION, cache_identity(model), str(eval_rounds),
                  str(max_chunk_tokens), str(summary_chunk_max_tokens), text):
         h.update(part.encode("utf-8"))
         h.update(b"|")

@@ -1,6 +1,8 @@
-# helpers/download_ontology.py
+"""Download one ontology file. Keys are sent as a header or, when they are part
+of the address, hidden in everything that is printed."""
 
 import argparse
+import os
 import re
 import zipfile
 from pathlib import Path
@@ -18,6 +20,14 @@ HEADERS = {
 }
 
 
+_SECRET = re.compile(r"(?i)([?&](?:api_?key|key|token|access_token|password|secret)=)[^&\s'\")]+")
+
+
+def hide_keys(text: object) -> str:
+    """The text with the value of every key in an address replaced."""
+    return _SECRET.sub(r"\1***", str(text))
+
+
 def filename_from_response(response: requests.Response, url: str) -> str:
     cd = response.headers.get("Content-Disposition", "")
     match = re.search(r'filename="?([^";]+)"?', cd)
@@ -33,20 +43,21 @@ def download_ontology(
     destination_folder: str,
     filename: str | None = None,
     extract: bool = False,
+    headers: dict[str, str] | None = None,
 ) -> Path:
     dest_dir = Path(destination_folder).expanduser().resolve()
     dest_dir.mkdir(parents=True, exist_ok=True)
 
-    print(f"Requesting: {url}")
+    print(f"Requesting: {hide_keys(url)}")
 
     with requests.get(
         url,
-        headers=HEADERS,
+        headers={**HEADERS, **(headers or {})},
         stream=True,
         allow_redirects=True,
         timeout=(10, 30),  # 10 sec connect, 30 sec between data chunks
     ) as response:
-        print(f"Final URL: {response.url}")
+        print(f"Final URL: {hide_keys(response.url)}")
         print(f"Status: {response.status_code}")
         print(f"Content-Type: {response.headers.get('Content-Type', 'unknown')}")
         print(f"Content-Length: {response.headers.get('Content-Length', 'unknown')}")
@@ -60,7 +71,9 @@ def download_ontology(
 
         bytes_written = 0
 
-        with open(output_path, "wb") as f:
+        # A download that stops half-way must not look like a finished file.
+        part = output_path.with_name(output_path.name + ".part")
+        with open(part, "wb") as f:
             for chunk in response.iter_content(chunk_size=1024 * 1024):
                 if not chunk:
                     continue
@@ -72,7 +85,9 @@ def download_ontology(
         print(f"\nDownload complete: {bytes_written:,} bytes")
 
     if bytes_written == 0:
+        part.unlink()
         raise RuntimeError("Download completed but zero bytes were written.")
+    os.replace(part, output_path)
 
     if extract and output_path.suffix.lower() == ".zip":
         extract_dir = dest_dir / output_path.stem
@@ -96,12 +111,16 @@ def main():
     parser.add_argument("--extract", action="store_true")
     args = parser.parse_args()
 
-    download_ontology(
-        url=args.url,
-        destination_folder=args.destination_folder,
-        filename=args.filename,
-        extract=args.extract,
-    )
+    try:
+        download_ontology(
+            url=args.url,
+            destination_folder=args.destination_folder,
+            filename=args.filename,
+            extract=args.extract,
+        )
+    except requests.RequestException as exc:
+        # Its message holds the address, and so the key.
+        raise SystemExit(f"Download failed: {hide_keys(exc)}") from None
 
 
 if __name__ == "__main__":

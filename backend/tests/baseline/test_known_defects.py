@@ -52,24 +52,6 @@ def test_owl_round_trip_keeps_every_item_and_parent(tmp_path: Path) -> None:
     assert parents(before) == parents(after)
 
 
-@defect("M1", "an export to OWL and back changes the ontology")
-def test_owl_round_trip_is_identical(tmp_path: Path) -> None:
-    folder = _merge(tmp_path)
-    assert _reimport(folder) == _json(folder)
-
-
-@defect("M1", "fields that exist only in merged.json are lost")
-def test_owl_round_trip_keeps_short_descriptions(tmp_path: Path) -> None:
-    from backend.app.services import folder_io, ontology_export
-
-    folder = _merge(tmp_path)
-    data = _json(folder)
-    data["classes_dict"][f"{GEN}#TRL0002"]["compact_description"] = "A human."
-    folder_io.write_merged_json(folder, data)
-    ontology_export.write_owl(data, folder / "merged.owl")
-    assert _reimport(folder)["classes_dict"][f"{GEN}#TRL0002"].get("compact_description") == "A human."
-
-
 def _edit_owl(folder: Path, edit: str) -> None:
     import rdflib
     from rdflib.namespace import OWL, RDF, RDFS
@@ -100,18 +82,39 @@ def _edit_is_present(folder: Path, edit: str) -> bool:
     return f"{GEN}#TRL0007" not in classes
 
 
-@defect("M1", "edits to merged.owl are ignored, with or without --use-owl")
-@pytest.mark.parametrize("use_owl", [False, True])
 @pytest.mark.parametrize("edit", ["add", "rename", "delete"])
-async def test_ontology_edit_reaches_the_next_step(scripted, tmp_path: Path, edit: str, use_owl: bool) -> None:
+async def test_ontology_edit_reaches_the_next_step(scripted, capsys, tmp_path: Path, edit: str) -> None:
+    """The next step stops on an edited folder and names the command that
+    applies the edits; the folder that command writes has them."""
+    from backend.app.cli.main import main
     from backend.app.services import pipeline_llm
+    from backend.app.services.ontology_edits import OntologyEditsFound
 
     folder = _merge(tmp_path)
+    reviewed = _json(folder)
     _edit_owl(folder, edit)
-    out = await pipeline_llm.expand_only_full_async(
-        input_folder=folder, documents_dir=DATA / "texts", output_root=tmp_path, max_hops=1, max_cost_usd=1.0,
-        dry_run=False, compact_descriptions=False, use_owl=use_owl)
-    assert _edit_is_present(out, edit)
+
+    async def expand(source: Path) -> Path:
+        return await pipeline_llm.expand_only_full_async(
+            input_folder=source, documents_dir=DATA / "texts", output_root=tmp_path / "out", max_hops=1,
+            max_cost_usd=1.0, dry_run=False, compact_descriptions=False)
+
+    with pytest.raises(OntologyEditsFound, match="apply-ontology-edits"):
+        await expand(folder)
+    assert main(["apply-ontology-edits", "--input", str(folder), "--yes"]) == 0
+    (edited,) = tmp_path.glob("v*-edited")
+    assert str(edited) in capsys.readouterr().out
+    assert _edit_is_present(await expand(edited), edit)
+    assert _json(folder) == reviewed
+
+
+@pytest.mark.parametrize("command", ["prune", "expand", "prune-expand", "expand-only"])
+def test_use_owl_is_refused_with_an_explanation(capsys, command: str) -> None:
+    from backend.app.cli.main import main
+
+    with pytest.raises(SystemExit) as stop:
+        main([command, "--input", "x", "--documents", "y", "--use-owl"])
+    assert stop.value.code == 2 and "found automatically" in capsys.readouterr().err
 
 
 async def _run_with_fake_compaction(monkeypatch, scripted, tmp_path: Path, **kw) -> tuple[Path, Path]:
@@ -133,7 +136,6 @@ async def _run_with_fake_compaction(monkeypatch, scripted, tmp_path: Path, **kw)
     return folder, tmp_path / "reviewed"
 
 
-@defect("M1", "compaction rewrites the folder it reads")
 async def test_reviewed_folder_is_not_changed(monkeypatch, scripted, tmp_path: Path) -> None:
     folder, reviewed = await _run_with_fake_compaction(monkeypatch, scripted, tmp_path)
     for f in ("merged.json", "merged.owl"):
@@ -158,7 +160,6 @@ async def test_subset_preview_comes_first(monkeypatch, scripted, tmp_path: Path)
     assert "compact_description" not in scripted.calls
 
 
-@defect("M1", "an ontology file that cannot be read is skipped and the merge succeeds")
 def test_unreadable_ontology_file_stops_the_merge(tmp_path: Path) -> None:
     bad = tmp_path / "mine.owl"
     bad.write_text("<rdf:RDF this is not XML", encoding="utf-8")
@@ -169,7 +170,6 @@ def test_unreadable_ontology_file_stops_the_merge(tmp_path: Path) -> None:
     raise AssertionError("the merge succeeded without the user's file")
 
 
-@defect("M1", "an unclosed quote in a CSV swallows the following rows without a warning")
 def test_malformed_csv_is_reported(capsys) -> None:
     from backend.app.services.structured.discovery import discover_tables
     from backend.app.services.structured.profiling import profile_table
@@ -184,7 +184,6 @@ def test_malformed_csv_is_reported(capsys) -> None:
 
 # --- money, keys, caches ----------------------------------------------------
 
-@defect("M1", "the BioPortal key is part of the address that is printed")
 def test_download_does_not_print_the_key(monkeypatch, capsys, tmp_path: Path) -> None:
     import importlib.util
 
@@ -279,16 +278,6 @@ def test_unknown_price_is_not_zero() -> None:
     assert _estimate_cost("a-model-without-a-price", 1000, 1000) != 0.0
 
 
-@defect("M1", "saved summaries are keyed on the rental, so a second rental pays for them again")
-def test_summaries_are_reused_by_the_next_rental(monkeypatch, tmp_path: Path) -> None:
-    from backend.app.services import evaluated_summarizer
-
-    monkeypatch.setenv("GRAPHRAG_CACHE_ROOT", str(tmp_path))
-    first, second = (evaluated_summarizer._cache_key("Same text.", f"user/rental-{n}", 3, 12000, 1200) for n in (1, 2))
-    assert first == second
-
-
-@defect("M1", "an interrupted write damages the saved PDF tables")
 def test_pdf_table_cache_survives_an_interrupted_write(monkeypatch, tmp_path: Path) -> None:
     from backend.app.services import table_cache
 
@@ -296,13 +285,11 @@ def test_pdf_table_cache_survives_an_interrupted_write(monkeypatch, tmp_path: Pa
         table_cache.save(tmp_path, "k", doc_sha="d", doc_path=None, tables=tables)
 
     save([{"n": 1}])
-    real = Path.write_text
 
-    def killed(self, data, *a, **kw):
-        real(self, data[: len(data) // 2], *a, **kw)
+    def killed(*_a):
         raise KeyboardInterrupt
 
-    monkeypatch.setattr(Path, "write_text", killed)
+    monkeypatch.setattr("backend.app.core.files.os.replace", killed)
     with pytest.raises(KeyboardInterrupt):
         save([{"n": 2}])
     monkeypatch.undo()
@@ -339,7 +326,7 @@ def fetcher(monkeypatch, tmp_path: Path):
     def refused(url, *_a, **_k):
         raise OSError(f"401 Client Error for url: {url}")
 
-    bundled = tmp_path / "src" / mod.REGISTRY["pharma"]["vendored"]
+    bundled = tmp_path / "src" / "pharma_ontologies" / "OCRe.zip"
     bundled.parent.mkdir(parents=True)
     bundled.write_bytes(b"the bundled copy")
     monkeypatch.setattr(mod, "HERE", tmp_path / "src")
@@ -349,7 +336,6 @@ def fetcher(monkeypatch, tmp_path: Path):
     sys.modules.pop("fetch_ontology", None)
 
 
-@defect("M1", "the download step succeeds with the bundled OCRe copy when nothing was downloaded")
 @pytest.mark.parametrize("key", [None, "SECRET-KEY"], ids=["no-key", "download-fails"])
 def test_failed_ocre_download_is_not_replaced_by_the_bundled_copy(fetcher, tmp_path: Path, key) -> None:
     try:
@@ -359,7 +345,6 @@ def test_failed_ocre_download_is_not_replaced_by_the_bundled_copy(fetcher, tmp_p
     assert out.read_bytes() != b"the bundled copy"
 
 
-@defect("M1", "a failed BioPortal download prints the address with the key")
 def test_failed_download_does_not_print_the_key(fetcher, tmp_path: Path, capsys) -> None:
     try:
         fetcher.fetch("pharma", dest_root=tmp_path / "out", apikey="SECRET-KEY")
@@ -608,7 +593,6 @@ async def test_identical_relationship_is_refused(db) -> None:
     raise AssertionError("stored twice")
 
 
-@defect("M1", "db-init keeps a class that was removed from the ontology")
 async def test_unused_deleted_class_leaves_the_database(db, scripted, tmp_path: Path) -> None:
     from sqlalchemy import text
 

@@ -61,8 +61,9 @@ async def test_import_sets_primary_and_walk_crosses_equivalence(db):
         _materialize_ontology_edges,
     )
 
-    await _materialize_ontology_edges(CLASSES)
-    assert await _apply_primary_classes(CLASSES) == 1
+    async with db() as s:
+        await _materialize_ontology_edges(s, CLASSES)
+        assert await _apply_primary_classes(s, CLASSES) == 1
     assert await _load_secondary_map() == {TRIAL: FOAF}
 
     async with db() as s:
@@ -74,5 +75,6 @@ async def test_import_sets_primary_and_walk_crosses_equivalence(db):
 
     # Re-import with the group dissolved clears the stale primary.
     plain = {k: {kk: vv for kk, vv in v.items() if kk != "primary_class_iri"} for k, v in CLASSES.items()}
-    assert await _apply_primary_classes(plain) == 0
+    async with db() as s:
+        assert await _apply_primary_classes(s, plain) == 0
     assert await _load_secondary_map() == {}

@@ -29,8 +29,9 @@ def cache_root() -> Path:
     """Root of the on-disk caches (summaries, tables, corpus profiles).
 
     `GRAPHRAG_CACHE_ROOT` relocates it -- used to give each benchmark arm its
-    own cache, since the table cache is keyed on document bytes only and would
-    otherwise hand one LLM mode's extractions to another.
+    own cache, so that no arm starts from results another one paid for. (Every
+    key names the models used: the table cache hashes its version, the vision
+    models and the document bytes.)
     """
     override = os.environ.get("GRAPHRAG_CACHE_ROOT")
     if override:

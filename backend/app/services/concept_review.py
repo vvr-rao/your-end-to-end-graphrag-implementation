@@ -171,7 +171,7 @@ async def review_concepts(
     """Ask the reviewer about `concepts`; see `apply_verdicts` for the result."""
     if not concepts:
         return []
-    from backend.app.services.db_artifact_gen import _extract_json
+    from backend.app.services.text_utils import _extract_json
 
     labels = {c["iri"]: c.get("label") or "" for c in menu}
     items = [{"id": i, "name": c.get("canonical_name"), "class_iri": c["class_iri"],

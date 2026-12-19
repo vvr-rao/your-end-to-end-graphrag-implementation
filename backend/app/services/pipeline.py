@@ -10,7 +10,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from backend.app.services import folder_io, ontology_export, ontology_io, ontology_merge, versioning
+from backend.app.services import folder_io, ontology_io, ontology_merge, versioning
 
 
 def run_merge(
@@ -26,6 +26,8 @@ def run_merge(
     with ontology_io.enumerate_inputs(input_ontologies) as bundle:
         sources = bundle.sources
         print(f"[merge] found {len(sources)} ontology file(s)")
+        # Hashed before the merge, which rewrites imports in the working copies.
+        source_files = [{"name": s.label, "sha256": versioning.sha256_of_file(s.path)} for s in sources]
         loaded = ontology_merge.merge_sources(sources)
 
     counts = folder_io.count_entities(loaded)
@@ -36,21 +38,15 @@ def run_merge(
         f"{counts['instances']} instances"
     )
 
-    json_path = folder_io.write_merged_json(version_dir, loaded)
-    print(f"[merge] wrote {json_path.name} ({json_path.stat().st_size:,} bytes)")
-    # `consume_dict=True`: drop in-memory dict entries as they're emitted to
-    # the OWL. After write_merged_json the dict has already been persisted,
-    # nothing further needs it, and on HP-scale merges the freed memory is
-    # the difference between OOM and success.
-    owl_path = ontology_export.write_owl(
-        loaded, version_dir / folder_io.MERGED_OWL, consume_dict=True
-    )
-    print(f"[merge] wrote {owl_path.name} ({owl_path.stat().st_size:,} bytes)")
+    folder_io.save_ontology(version_dir, loaded, consume=True)
+    for name in (folder_io.MERGED_JSON, folder_io.MERGED_OWL):
+        print(f"[merge] wrote {name} ({(version_dir / name).stat().st_size:,} bytes)")
 
     versioning.write_manifest(
         version_dir,
         operation="merge",
         input_ontologies=list(input_ontologies),
+        extra={"source_ontologies": source_files},
     )
     versioning.write_stats(version_dir, {"counts": counts})
     versioning.ensure_audit_log(version_dir)
@@ -91,6 +87,17 @@ async def run_build(**kwargs: Any) -> Path:
     return await build_async(**kwargs)
 
 
+def _save_version(operation: str, input_folder: Path, loaded: dict[str, Any], summary: dict[str, Any]) -> Path:
+    """A changed ontology goes to a new folder beside its input, which stays as reviewed."""
+    out = versioning.new_version_dir(input_folder.resolve().parent, operation)
+    folder_io.save_ontology(out, loaded)
+    versioning.write_manifest(out, operation=operation, parent_version=input_folder)
+    versioning.write_stats(out, {"counts": folder_io.count_entities(loaded), operation: summary})
+    versioning.ensure_audit_log(out)
+    summary["output_folder"] = str(out)
+    return out
+
+
 async def run_summarize_descriptions(
     *,
     input_folder: Path,
@@ -98,7 +105,8 @@ async def run_summarize_descriptions(
 ) -> dict[str, Any]:
     """`summarize-descriptions` subcommand: walk an existing merge folder,
     compress each class's descriptions+comments into a one-line
-    compact_description, and overwrite merged.json + merged.owl in place.
+    compact_description, and write the result to a new folder. prune-expand
+    and expand-only do the same by themselves.
 
     Idempotent: classes that already have a non-empty compact_description
     field are skipped. So this can be run again after a re-merge to fill
@@ -119,10 +127,7 @@ async def run_summarize_descriptions(
         max_cost_usd=max_cost_usd,
     )
 
-    # Write the updated dict back into the same folder so downstream
-    # prune-expand runs see compact_description fields.
-    folder_io.write_merged_json(input_folder, loaded)
-    ontology_export.write_owl(loaded, input_folder / folder_io.MERGED_OWL)
+    _save_version("summarize-descriptions", input_folder, loaded, summary)
 
     print(
         f"[compact-desc] DONE: summarized {summary['classes_summarized']} / "
@@ -141,8 +146,7 @@ async def run_audit_classifications(
     (parented under owl:Thing, corporate-suffix label not under
     Organization, event-keyword label not under Event, person-name
     label as a class, role label not under Role), and ask gpt-4o-mini
-    to KEEP / RE_HOME / CONVERT_TO_INSTANCE each. Mutates merged.json +
-    merged.owl in place.
+    to KEEP / RE_HOME / CONVERT_TO_INSTANCE each. Writes a new folder.
 
     Standalone repair tool: lets the user fix an existing prune-expand
     output WITHOUT re-running the (expensive) full prune-expand. The
@@ -171,11 +175,10 @@ async def run_audit_classifications(
         use_cache=True,
     )
 
-    folder_io.write_merged_json(input_folder, loaded)
-    ontology_export.write_owl(loaded, input_folder / folder_io.MERGED_OWL)
+    out = _save_version("audit-classifications", input_folder, loaded, summary)
 
     print(
-        f"\nAUDIT DONE -> {input_folder}\n"
+        f"\nAUDIT DONE -> {out}\n"
         f"  suspicious classes: {summary['suspicious']}\n"
         f"  decisions applied:  {summary['decisions']}\n"
         f"    kept:        {summary['kept']}\n"
@@ -269,8 +272,7 @@ async def run_repair_output(
     do_rebrand: bool = True,
     do_person_convert: bool = True,
 ) -> dict[str, Any]:
-    """`repair-output` subcommand: repair an existing prune-expand folder
-    in-place. Three deterministic ($0 LLM cost) passes:
+    """`repair-output` subcommand: repair an existing prune-expand folder. Three deterministic ($0 LLM cost) passes:
 
     1. **FOAF/ORG/SKOS cleanup**: any class IRI in an upper-ontology
        namespace whose local-name is NOT canonical is a squatter; move
@@ -286,7 +288,7 @@ async def run_repair_output(
        `_force_convert_person_shape`. Catches Elon-Musk-style entries
        that Layer H let slip past with KEEP.
 
-    Writes merged.json + merged.owl back into the input folder.
+    Writes the result to a new folder.
     Returns summary stats.
     """
     from backend.app.core.config import get_settings
@@ -412,14 +414,11 @@ async def run_repair_output(
         summary["person_converted"] = converted
         print(f"[repair-output] person-shape convert: {converted} class(es) -> instances")
 
-    # Write back.
-    folder_io.write_merged_json(input_folder, loaded)
-    ontology_export.write_owl(loaded, input_folder / folder_io.MERGED_OWL)
-
     summary["after_classes"] = len(classes)
     summary["after_instances"] = len(instances)
+    out = _save_version("repair-output", input_folder, loaded, summary)
     print(
-        f"\nREPAIR DONE -> {input_folder}\n"
+        f"\nREPAIR DONE -> {out}\n"
         f"  FOAF/ORG/SKOS squatters moved : {summary['foaf_cleanup_moved']}\n"
         f"  IRIs rebranded                : {summary['rebrand_iris']}\n"
         f"  person-shape -> instance      : {summary['person_converted']}\n"

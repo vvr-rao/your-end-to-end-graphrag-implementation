@@ -49,6 +49,7 @@ ENDPOINT_DICT = "yegi-qwen27b-endpoint"
 DEFAULT_LEDGER = ROOT / ".build" / "gpu_ledger.jsonl"
 DEFAULT_SIZING = ROOT / ".build" / "sizing.json"
 REPO = "Qwen/Qwen3.8-27B-FP8"
+SERVED = "modal/qwen27b"  # the id in models.yaml (_dedicated.MODAL_SERVED_MODEL)
 MAX_MODEL_LEN = 262_144
 
 # Modal list prices (modal.com/pricing, per second x 3600; 2026-12-06).
@@ -100,6 +101,19 @@ def models_ready(base_url: str, api_key: str, timeout: float = 15.0) -> bool:
         return False
 
 
+def reported_weights(base_url: str, api_key: str, served: str, timeout: float = 15.0) -> str | None:
+    """The weights the running server says it loaded (vLLM: `root` of the
+    model in GET /v1/models), or None."""
+    req = urllib.request.Request(base_url.rstrip("/") + "/models",
+                                 headers={"Authorization": f"Bearer {api_key}"})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            models = json.loads(r.read().decode("utf-8")).get("data") or []
+    except (urllib.error.URLError, TimeoutError, ValueError, OSError, AttributeError):
+        return None
+    return next((m.get("root") for m in models if m.get("id") == served), None)
+
+
 def _render_models() -> None:
     subprocess.run([sys.executable, str(ROOT / "scripts" / "select_llm_mode.py"), "deepinfra"],
                    check=False)
@@ -141,11 +155,13 @@ def up(argv: list[str]) -> int:
     import modal
 
     print(f"- downloading {REPO} into the Modal volume (CPU; skipped when cached) ...")
-    modal.Function.from_name(APP_NAME, "download").remote(REPO)
+    # The path of the downloaded snapshot names the repo and the exact commit. The
+    # server loads that path and reports it back, which confirms the weights.
+    weights = modal.Function.from_name(APP_NAME, "download").remote(REPO)
 
     run_id = uuid.uuid4().hex[:12]
     call = modal.Function.from_name(APP_NAME, "serve").spawn(
-        run_id=run_id, api_key=key, repo=REPO, served_model="modal/qwen27b",
+        run_id=run_id, api_key=key, repo=weights or REPO, served_model=SERVED,
         tensor_parallel=n, max_model_len=MAX_MODEL_LEN, max_num_seqs=seqs,
     )
     did = f"modal:{call.object_id}"
@@ -186,10 +202,17 @@ def up(argv: list[str]) -> int:
         print("Modal server did not become ready; stopped (nothing left running).")
         return 5
 
+    from backend.app.services.rented_models import record_rental
+
+    confirmed = record_rental(SERVED, rental=did, requested=weights,
+                              reported=reported_weights(base_url, key, SERVED))
+    print(f"  weights confirmed by the server: {confirmed}; saved results are shared with other rentals of them."
+          if confirmed else
+          "  the server did not confirm the exact weights; saved results are reused during this rental only.")
     set_env_values({"DEDICATED_BACKEND": "modal", "MODAL_LLM_BASE_URL": base_url})
     if sizing is not None:
         sizing["active"] = {**(opt or {}), "backend": "modal", "deploy_id": did,
-                            "model_name": "modal/qwen27b", "label": label, "usd_hr": usd_hr,
+                            "model_name": SERVED, "label": label, "usd_hr": usd_hr,
                             "state": "running", "at": time.strftime("%Y-%m-%dT%H:%M:%S")}
         sizing_path.write_text(json.dumps(sizing, indent=2))
     print(f"\n{label} is running ({did}), billing ${usd_hr:.2f}/hour.")

@@ -1,5 +1,21 @@
 {
  "commands": {
+  "apply-ontology-edits": {
+   "--input": {
+    "action": "StoreAction",
+    "choices": null,
+    "default": "None",
+    "nargs": "None",
+    "required": true
+   },
+   "--yes": {
+    "action": "StoreTrueAction",
+    "choices": null,
+    "default": "False",
+    "nargs": "0",
+    "required": false
+   }
+  },
   "audit-classifications": {
    "--input": {
     "action": "StoreAction",
@@ -221,9 +237,9 @@
     "required": false
    },
    "--use-owl": {
-    "action": "StoreTrueAction",
+    "action": "UseOwlRemoved",
     "choices": null,
-    "default": "False",
+    "default": "None",
     "nargs": "0",
     "required": false
    },
@@ -453,6 +469,13 @@
      "replace"
     ],
     "default": "upsert",
+    "nargs": "None",
+    "required": false
+   },
+   "--removed-class": {
+    "action": "AppendAction",
+    "choices": null,
+    "default": "[]",
     "nargs": "None",
     "required": false
    },
@@ -967,9 +990,9 @@
     "required": false
    },
    "--use-owl": {
-    "action": "StoreTrueAction",
+    "action": "UseOwlRemoved",
     "choices": null,
-    "default": "False",
+    "default": "None",
     "nargs": "0",
     "required": false
    }
@@ -1179,9 +1202,9 @@
     "required": false
    },
    "--use-owl": {
-    "action": "StoreTrueAction",
+    "action": "UseOwlRemoved",
     "choices": null,
-    "default": "False",
+    "default": "None",
     "nargs": "0",
     "required": false
    },
@@ -1597,6 +1620,13 @@
     "default": "None",
     "nargs": "None",
     "required": false
+   },
+   "--removed-class": {
+    "action": "AppendAction",
+    "choices": null,
+    "default": "[]",
+    "nargs": "None",
+    "required": false
    }
   },
   "list-documents": {
@@ -1737,9 +1767,9 @@
     "required": false
    },
    "--use-owl": {
-    "action": "StoreTrueAction",
+    "action": "UseOwlRemoved",
     "choices": null,
-    "default": "False",
+    "default": "None",
     "nargs": "0",
     "required": false
    }
@@ -1949,9 +1979,9 @@
     "required": false
    },
    "--use-owl": {
-    "action": "StoreTrueAction",
+    "action": "UseOwlRemoved",
     "choices": null,
-    "default": "False",
+    "default": "None",
     "nargs": "0",
     "required": false
    },

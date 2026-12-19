@@ -260,8 +260,15 @@ uv run python -m backend.app.cli db-init --input "<PE_DIR>"
 uv run python -m backend.app.cli db-status
 uv run python scripts/build_state.py record db-init path="<PE_DIR>"
 ```
-(If the user hand-edited the ontology, re-merge first — see run-prune-expand
-Step 1c — so `merged.json` reflects the edits before this import.)
+If `merged.owl` was edited, db-init stops and names `apply-ontology-edits`; see
+run-prune-expand Step 1c.
+
+**Loading a changed ontology over an existing graph:** db-init changes what changed,
+adds what is new and removes what is gone, all in one step that either completes or
+leaves the database as it was. If a removed class is still used by entities or tables,
+it stops and lists the choices per class: `--removed-class "<address>=keep"` (the class
+returns to the ontology, in a new folder), `=parent` (its entities move to its only
+parent) or `=<address of a parent>`. Read the list to the user and let them choose.
 
 ## Step 2 — register-documents (chunk + embed; long, paid)
 Confirm the corpus path (reuse the one from run-prune-expand if it's the same;

@@ -30,11 +30,12 @@ import json
 import re
 import time
 import uuid
-from dataclasses import dataclass, field
 from collections.abc import Iterable, Mapping
+from dataclasses import dataclass, field
 from typing import Any
 
-from sqlalchemy import func, select, text as sql_text
+from sqlalchemy import func, select
+from sqlalchemy import text as sql_text
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -51,6 +52,7 @@ from backend.app.services import bracket_links, concept_review
 from backend.app.services.db_artifact_gen import _extract_json
 from backend.app.services.embeddings import Embedder
 from backend.app.services.llm_router import LLMRouter
+
 # Sibling import: pipeline_llm does NOT import this module, so no cycle. Reused
 # rather than re-implemented so the ontology-build guard and the extraction-time
 # menu filter can never disagree about what an entity-shaped label looks like.
@@ -65,6 +67,9 @@ from backend.app.services.predicates import (
     VIAO_ASSERTS_ABOUT,
 )
 from backend.app.services.prompts import ORPHAN_REASONS, PROMPTS
+from backend.app.services.text_utils import (  # noqa: F401  (moved there; CHAT uses them too)
+    _normalize_name,
+)
 
 _ENTITIES_NS = "https://veerla-ramrao.ai/ontology/entities"
 
@@ -555,12 +560,6 @@ def _evidence_norm(text: str) -> str:
     contain none of these characters, so its checks are unchanged.
     """
     return " ".join(_MARKDOWN_CHARS.sub(" ", text or "").split()).lower()
-
-
-def _normalize_name(name: str) -> str:
-    """Lowercase + strip non-alphanumerics (except internal spaces)."""
-    s = re.sub(r"[^\w\s]", "", name, flags=re.UNICODE).strip().lower()
-    return re.sub(r"\s+", " ", s)
 
 
 # Legal-form suffixes stripped when deciding whether two names denote the SAME

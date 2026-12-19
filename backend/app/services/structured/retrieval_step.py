@@ -488,7 +488,7 @@ def relative_period_question(question: str, today_year: int) -> bool:
 
 def _period_index(value: Any) -> tuple[str, int] | None:
     from backend.app.services.structured.column_stats import granularity
-    from backend.app.services.structured.graph_links import period_of
+    from backend.app.services.structured.table_facts import period_of
 
     g, p = granularity(value), period_of(value)
     if p is None or g not in {"year", "quarter", "month"}:
@@ -737,7 +737,7 @@ async def identifier_guard(sql: str, params: dict, *, question: str, seen_values
     q_norm, q_words = _norm_value(question), _sig_words(question)
     out = []
     from backend.app.db.engine import get_sessionmaker
-    from backend.app.services.structured.db_load import q
+    from backend.app.services.structured.table_facts import q
 
     pending = []
     for c in checks:
@@ -1433,7 +1433,7 @@ async def missing_values(checks: list[dict]) -> list[dict]:
     if not checks:
         return []
     from backend.app.db.engine import get_sessionmaker
-    from backend.app.services.structured.db_load import q
+    from backend.app.services.structured.table_facts import q
 
     out = []
     async with get_sessionmaker()() as s:
@@ -1526,7 +1526,7 @@ async def fold_pattern_values(checks: list[dict]) -> list[dict]:
     if not checks:
         return []
     from backend.app.db.engine import get_sessionmaker
-    from backend.app.services.structured.db_load import q
+    from backend.app.services.structured.table_facts import q
 
     subs = []
     async with get_sessionmaker()() as s:
@@ -1611,7 +1611,7 @@ async def combination_hints(checks: list[dict]) -> list[dict]:
     if not any(len({c["column"] for c in cs}) > 1 for cs in by_table.values()):
         return []
     from backend.app.db.engine import get_sessionmaker
-    from backend.app.services.structured.db_load import q
+    from backend.app.services.structured.table_facts import q
 
     out = []
     async with get_sessionmaker()() as s:
