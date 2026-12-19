@@ -21,7 +21,7 @@ from backend.app.services.pipeline import run_merge
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 TRIALS_ZIP = REPO_ROOT / "backend" / "tests" / "fixtures" / "baseline" / "trials_ontology.zip"
-SKOS_RDF = REPO_ROOT / "source_ontologies" / "general_ontologies" / "skos.rdf"
+SKOS_RDF = REPO_ROOT / "source_ontologies" / "core_ontologies" / "skos.rdf"
 HP_OWL = REPO_ROOT / "source_ontologies" / "pharma_ontologies" / "hp.owl"
 
 

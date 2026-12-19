@@ -169,7 +169,7 @@ def test_unreadable_ontology_file_stops_the_merge(tmp_path: Path) -> None:
     raise AssertionError("the merge succeeded without the user's file")
 
 
-@defect("M5", "an unclosed quote in a CSV swallows the following rows without a warning")
+@defect("M1", "an unclosed quote in a CSV swallows the following rows without a warning")
 def test_malformed_csv_is_reported(capsys) -> None:
     from backend.app.services.structured.discovery import discover_tables
     from backend.app.services.structured.profiling import profile_table
@@ -215,6 +215,41 @@ def test_download_does_not_print_the_key(monkeypatch, capsys, tmp_path: Path) ->
     monkeypatch.setattr(mod.requests, "get", lambda url, **_: Reply(url))
     mod.download_ontology("https://example.org/o/download?apikey=SECRET-KEY", str(tmp_path), filename="o.rdf")
     assert "SECRET-KEY" not in capsys.readouterr().out
+
+
+@defect("M2", "a build selects its documents again instead of using the approved selection.json")
+async def test_build_uses_the_approved_selection(monkeypatch, scripted, tmp_path: Path) -> None:
+    """The selection step picks another document the second time, as it can after
+    a file is added. The build must still use what the user approved."""
+    from backend.app.services import corpus_selection, pipeline_llm
+
+    async def labels(labels, router, task=""):
+        return {x: x for x in labels}
+
+    async def label(*_a, **_k):
+        return "report", "report"
+
+    picks = iter(["trial_report.txt", "safety_note.txt"])
+
+    def pick(profiles, *, cfg, skipped=None):
+        path = {p.path.name: p.path for p in profiles}[next(picks)]
+        return corpus_selection.SelectionResult(
+            profiles=profiles, selected=[path], k=1, reasons={path: ["cluster-representative"]}, skipped=skipped or [])
+
+    monkeypatch.setattr(corpus_selection, "consolidate_labels", labels)
+    monkeypatch.setattr(corpus_selection, "_label_document", label)
+    monkeypatch.setattr(corpus_selection, "select_representatives", pick)
+    merged = _merge(tmp_path)
+    chosen = []
+    for approved in (False, True):
+        out = await pipeline_llm.prune_and_expand_async(
+            input_folder=merged, documents_dir=DATA / "texts", output_root=tmp_path, max_hops=1, max_cost_usd=1.0,
+            dry_run=False, compact_descriptions=False, select_subset=True, selection_yes=approved)
+        report = json.loads((out / "selection.json").read_text(encoding="utf-8"))
+        chosen.append([d["name"] for d in report["documents"] if d["selected"]])
+    assert not scripted.unexpected or pytest.fail(scripted.unexpected[0])
+    assert chosen[0] == ["trial_report.txt"] or pytest.fail("the preview did not run as set up")
+    assert chosen[1] == chosen[0]
 
 
 @defect("M2", "the document-type merge is paid for on every preview")
@@ -286,6 +321,150 @@ def test_wrong_token_reply_can_be_read_by_the_browser() -> None:
         "Authorization": "Bearer wrong", "Origin": get_settings().frontend_origins[0]})
     assert r.status_code == 401 or pytest.fail("expected 401")
     assert "access-control-allow-origin" in r.headers
+
+
+# --- ontology downloads (a made-up file stands in for the bundled copy) ------
+
+@pytest.fixture
+def fetcher(monkeypatch, tmp_path: Path):
+    """fetch_ontology with an empty source folder and downloads that fail."""
+    import sys
+
+    from backend.tests.baseline.support import ROOT
+
+    monkeypatch.syspath_prepend(str(ROOT / "source_ontologies"))
+    sys.modules.pop("fetch_ontology", None)
+    import fetch_ontology as mod
+
+    def refused(url, *_a, **_k):
+        raise OSError(f"401 Client Error for url: {url}")
+
+    bundled = tmp_path / "src" / mod.REGISTRY["pharma"]["vendored"]
+    bundled.parent.mkdir(parents=True)
+    bundled.write_bytes(b"the bundled copy")
+    monkeypatch.setattr(mod, "HERE", tmp_path / "src")
+    monkeypatch.setattr(mod, "download_ontology", refused)
+    monkeypatch.delenv("BIOPORTAL_API_KEY", raising=False)
+    yield mod
+    sys.modules.pop("fetch_ontology", None)
+
+
+@defect("M1", "the download step succeeds with the bundled OCRe copy when nothing was downloaded")
+@pytest.mark.parametrize("key", [None, "SECRET-KEY"], ids=["no-key", "download-fails"])
+def test_failed_ocre_download_is_not_replaced_by_the_bundled_copy(fetcher, tmp_path: Path, key) -> None:
+    try:
+        out = fetcher.fetch("pharma", dest_root=tmp_path / "out", apikey=key)
+    except (SystemExit, Exception):
+        return
+    assert out.read_bytes() != b"the bundled copy"
+
+
+@defect("M1", "a failed BioPortal download prints the address with the key")
+def test_failed_download_does_not_print_the_key(fetcher, tmp_path: Path, capsys) -> None:
+    try:
+        fetcher.fetch("pharma", dest_root=tmp_path / "out", apikey="SECRET-KEY")
+    except (SystemExit, Exception):
+        pass
+    assert "SECRET-KEY" not in "".join(capsys.readouterr())
+
+
+# --- rented GPUs (fake command and clients; nothing is called) ---------------
+
+@pytest.fixture
+def gpu(monkeypatch, tmp_path: Path):
+    """The two GPU scripts with every outside effect replaced."""
+    from types import SimpleNamespace
+
+    from backend.app.core import config
+    from backend.tests.baseline.support import ROOT
+
+    monkeypatch.syspath_prepend(str(ROOT / "scripts"))
+    import _skillutil
+    import deepinfra_deploy
+    import modal_gpu
+
+    def no_call(*a, **_k):
+        pytest.fail(f"unexpected outside call: {a[:2]}")
+
+    ledger = tmp_path / "ledger.jsonl"
+    for mod in (deepinfra_deploy, modal_gpu):
+        monkeypatch.setattr(mod, "DEFAULT_LEDGER", ledger)
+    monkeypatch.setattr(modal_gpu, "_modal_env", lambda: {})
+    monkeypatch.setattr(modal_gpu, "_render_models", lambda: None)
+    monkeypatch.setattr(modal_gpu.subprocess, "run", no_call)
+    monkeypatch.setattr(deepinfra_deploy, "_call", no_call)
+    monkeypatch.setattr(_skillutil, "set_env_values", no_call)
+    monkeypatch.setattr(config, "get_settings", lambda: SimpleNamespace(modal_llm_api_key="test"))
+    return SimpleNamespace(modal=modal_gpu, deepinfra=deepinfra_deploy, ledger=ledger)
+
+
+@defect("M4", "a failed stop is recorded as stopped, so a GPU that still bills looks released")
+def test_failed_modal_stop_stays_open_in_the_ledger(gpu, monkeypatch) -> None:
+    from types import SimpleNamespace
+
+    gpu.deepinfra.ledger(gpu.ledger, {"event": "create", "deploy_id": "modal:fc-1", "usd_hr": 9.98, "label": "test"})
+    commands = []
+
+    def failing(cmd, **_k):
+        commands.append(cmd)
+        return SimpleNamespace(returncode=1, stdout="", stderr="could not reach Modal")
+
+    monkeypatch.setattr(gpu.modal.subprocess, "run", failing)
+    assert gpu.modal.down([]) != 0 or pytest.fail("the failed stop reported success")
+    assert [c[2:5] for c in commands] == [["modal", "app", "stop"]] or pytest.fail("the stop command was not sent")
+    (row,) = gpu.deepinfra.gpu_hours(gpu.ledger)
+    assert row["hours"] is None
+
+
+@defect("M4", "a Modal GPU is started before anything is recorded")
+def test_modal_rental_is_recorded_before_it_starts(gpu, monkeypatch) -> None:
+    import sys
+    from types import SimpleNamespace
+
+    recorded = []
+
+    class Call:
+        object_id = "fc-1"
+
+        def get(self, timeout):
+            return None  # the server ended at once
+
+    class Function:
+        @staticmethod
+        def from_name(_app, name):
+            def spawn(**_k):
+                recorded.append(gpu.ledger.exists() and bool(gpu.ledger.read_text(encoding="utf-8").strip()))
+                return Call()
+
+            return SimpleNamespace(remote=lambda *_a: None, spawn=spawn)
+
+    monkeypatch.setitem(sys.modules, "modal", SimpleNamespace(
+        Function=Function, Dict=SimpleNamespace(from_name=lambda *_a, **_k: {})))
+    monkeypatch.setattr(gpu.modal.subprocess, "run", lambda *_a, **_k: SimpleNamespace(returncode=0, stdout="", stderr=""))
+    gpu.modal.up(["--yes", "--from-sizing", str(gpu.ledger.parent / "none.json")])
+    assert len(recorded) == 1 or pytest.fail("the GPU start was not reached")
+    assert recorded == [True]
+
+
+@defect("M4", "a DeepInfra GPU is created before anything is recorded")
+def test_deepinfra_rental_is_recorded_before_it_is_created(gpu, monkeypatch) -> None:
+    recorded = []
+
+    def call(method, path, body=None):
+        assert (method, path) == ("POST", "/deploy/llm") or pytest.fail(f"unexpected {method} {path}")
+        recorded.append(gpu.ledger.exists() and bool(gpu.ledger.read_text(encoding="utf-8").strip()))
+        return {"deploy_id": "d-1"}
+
+    monkeypatch.setattr(gpu.deepinfra, "_call", call)
+    sizing = gpu.ledger.parent / "sizing.json"
+    sizing.write_text(json.dumps({
+        "repo": "Qwen/Qwen3.8-27B-FP8", "max_batch_size": 8, "concurrency": {}, "fallbacks": [],
+        "option": {"label": "1x H100", "gpu": "H100-80GB", "num_gpus": 1, "instances": 1, "usd_hr": 2.9}}),
+        encoding="utf-8")
+    gpu.deepinfra.main(["create", "--from-sizing", str(sizing), "--ledger", str(gpu.ledger), "--yes", "--no-wait",
+                        "--skip-availability"])
+    assert len(recorded) == 1 or pytest.fail("the create call was not reached")
+    assert recorded == [True]
 
 
 # --- documents in the database ----------------------------------------------
@@ -469,3 +648,30 @@ async def test_saved_answer_keeps_the_whole_cited_text(db) -> None:
     async with db() as s:
         saved = (await s.execute(text("SELECT snippet FROM graphrag.retrieval_evidence"))).scalar_one()
     assert saved == body
+
+
+@defect("M2", "CHAT answers from an update that is still running")
+async def test_chat_does_not_read_an_unfinished_update(db, inbox, scripted) -> None:
+    """A finished graph, then an update that stops after its documents are saved
+    and before entities are extracted. Until it finishes, CHAT must find exactly
+    what it found before."""
+    from backend.app.services.db_entity_extract import extract_entities_streamed
+    from backend.app.services.db_ontology_import import import_ontology_folder
+    from backend.app.services.retrieval import retrieve_and_answer
+
+    async def ask() -> list[str]:
+        res = await retrieve_and_answer("Which organization sponsors the Lumen-1 trial?", mode="simple_qa",
+                                        use_structured_data=False)
+        assert not scripted.unexpected or pytest.fail(scripted.unexpected[0])
+        return sorted(e["iri"] for e in res.evidence)
+
+    await import_ontology_folder(_merge(inbox.parent))
+    (inbox / "note.txt").unlink()
+    shutil.copy(DATA / "texts" / "trial_report.txt", inbox)
+    await _add(inbox)
+    await extract_entities_streamed(batch_size=2, max_cost_usd=1.0, relationship_gap_pass=False)
+    before = await ask()
+    assert before or pytest.fail("nothing found before the update")
+    shutil.copy(DATA / "texts" / "safety_note.txt", inbox)
+    await _add(inbox)  # extract-entities has not run yet
+    assert await ask() == before
