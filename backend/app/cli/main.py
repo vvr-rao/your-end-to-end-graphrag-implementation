@@ -2068,6 +2068,13 @@ def build_parser() -> argparse.ArgumentParser:
     )
     conv_sub = p_conv.add_subparsers(dest="conv_cmd", required=True)
 
+    conv_sub.add_parser(
+        "setup",
+        help=(
+            "Give conversations their own database (CONVERSATIONS_DATABASE_URL in .env): "
+            "creates it, then copies the conversations in the graph database. Safe to repeat."
+        ),
+    ).set_defaults(func=_cmd_conversation_setup)
     p_conv_start = conv_sub.add_parser("start", help="Open a new conversation.")
     p_conv_start.add_argument(
         "--title", default=None,
@@ -3762,6 +3769,20 @@ def _cmd_evaluate_queries(args: argparse.Namespace) -> int:
             verbose=args.verbose,
         )
     )
+    return 0
+
+
+def _cmd_conversation_setup(args: argparse.Namespace) -> int:
+    from backend.app.services.conversation_store import setup_conversations
+
+    try:
+        copied = asyncio.run(setup_conversations())
+    except ValueError as exc:
+        print(f"{exc}. Add it to .env, for example: "
+              "postgresql://USER:PASSWORD@localhost:5432/yegi_conversations")
+        return 1
+    print("Conversations have their own database. Copied: "
+          + (", ".join(f"{n} {t}" for t, n in copied.items()) or "nothing"))
     return 0
 
 

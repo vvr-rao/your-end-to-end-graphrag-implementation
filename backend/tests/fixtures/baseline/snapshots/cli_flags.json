@@ -306,6 +306,7 @@
   },
   "conversation": {
    "commands": {
+    "setup": {},
     "show": {
      "--conv": {
       "action": "StoreAction",

@@ -100,10 +100,17 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
-    @field_validator("database_url", mode="after")
+    # Saved conversations. Unset: they stay in the graph database. Required for
+    # `cli ingest`, which replaces the graph database as a whole.
+    conversations_database_url: str | None = None
+    # Runs, approvals and costs of `cli ingest`. Unset: `<graph database>_control`
+    # on the same server.
+    control_database_url: str | None = None
+
+    @field_validator("database_url", "conversations_database_url", "control_database_url", mode="after")
     @classmethod
-    def _normalize_database_url(cls, raw: str) -> str:
-        return _normalize_postgres_dsn(raw)
+    def _normalize_database_url(cls, raw: str | None) -> str | None:
+        return _normalize_postgres_dsn(raw) if raw else None
 
     # --- Layered YAML config (loaded lazily) ---
     @property

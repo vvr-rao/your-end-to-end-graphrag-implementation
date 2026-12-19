@@ -56,7 +56,7 @@ from backend.app.db.graph_version import current_version
 from backend.app.db.models.documents import Chunk, Document
 from backend.app.db.models.entities import Entity, TimeInstance
 from backend.app.db.models.ontology import OntologyClass
-from backend.app.db.session import session_scope
+from backend.app.db.session import conversation_scope, session_scope
 from backend.app.services.alias_mining import is_acronym, normalize_term
 from backend.app.services.concept_areas import area_chunks, classes_in_question, term_classes
 from backend.app.services.fulltext_bridge import (
@@ -81,6 +81,7 @@ from backend.app.services.retrieval_ranking import (
     rrf_fuse,
 )
 from backend.app.services.retrieval_sql import _vec_str
+from backend.app.services.saved_sources import sources_of
 
 log = logging.getLogger(__name__)
 
@@ -637,7 +638,7 @@ async def retrieve_and_answer(
                     **(r1.parsed.get("eval_trace") or {}),
                 }
                 if r2.retrieval_run_id is not None:
-                    async with session_scope() as session:
+                    async with conversation_scope() as session:
                         await session.execute(sql_text("""
                             UPDATE graphrag.retrieval_runs
                                SET retrieval_plan = jsonb_set(
@@ -3210,7 +3211,9 @@ async def _persist_run(
     run_id = uuid.uuid4()
     async with session_scope() as session:
         gv = await current_version(session)
-        result.graph_version = gv
+        sources = await sources_of(session, [ev["node_id"] for ev in result.evidence[:50] if ev.get("node_id")])
+    result.graph_version = gv
+    async with conversation_scope() as session:
         await session.execute(
             sql_text("""
             INSERT INTO graphrag.retrieval_runs (
@@ -3286,17 +3289,24 @@ async def _persist_run(
                 "evidence_iri": ev["iri"],
                 "rank": ev["rank"],
                 "score": float(ev["score"]),
-                "snippet": (ev.get("text") or "")[:500],
+                # The whole text: a saved answer must still show its sources
+                # after the graph is rebuilt or the document is gone.
+                "snippet": ev.get("text") or "",
+                "sources": json.dumps(sources.get(str(node_id)) or (
+                    [{"iri": ev["document_iri"], "title": ev.get("document_title")}] if ev.get("document_iri")
+                    else [])),
+                "details": json.dumps({k: ev.get(k) for k in ("sql", "params", "columns", "rows")}, default=str)
+                if ev["kind"] == "sql_result" else None,
             })
         if ev_rows:
             await session.execute(
                 sql_text("""
                 INSERT INTO graphrag.retrieval_evidence (
                   id, retrieval_run_id, evidence_kind, evidence_uuid,
-                  evidence_iri, rank, score, snippet, created_at
+                  evidence_iri, rank, score, snippet, sources, details, created_at
                 ) VALUES (
                   :id, :retrieval_run_id, :evidence_kind, :evidence_uuid,
-                  :evidence_iri, :rank, :score, :snippet, now()
+                  :evidence_iri, :rank, :score, :snippet, CAST(:sources AS jsonb), CAST(:details AS jsonb), now()
                 )
                 """),
                 ev_rows,

@@ -610,7 +610,6 @@ async def test_unused_deleted_class_leaves_the_database(db, scripted, tmp_path: 
     assert n == 0
 
 
-@defect("M2", "a saved answer keeps only 500 characters of each source")
 async def test_saved_answer_keeps_the_whole_cited_text(db) -> None:
     from sqlalchemy import text
 

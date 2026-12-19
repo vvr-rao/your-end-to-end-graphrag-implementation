@@ -13,6 +13,7 @@ be picked up by MCP automatically.
 
 from __future__ import annotations
 
+import logging
 from contextlib import asynccontextmanager
 from urllib.parse import quote
 
@@ -22,11 +23,18 @@ from fastapi_mcp import FastApiMCP
 
 from backend.app.api import browse, conversations as conv_routes, qa, trace
 from backend.app.api.middleware.auth import BearerAuthMiddleware
+from backend.app.api.middleware.updating import GraphUpdatingMiddleware
 from backend.app.core.config import get_settings
+from backend.app.services.saved_sources import finish_deletions
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    # A hard delete that stopped halfway must not leave text in saved answers.
+    try:
+        await finish_deletions()
+    except Exception as exc:  # CHAT must start without its database, or with one it can only read
+        log.warning("pending deletions were not finished: %s", type(exc).__name__)
     yield
 
 
@@ -40,7 +48,10 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+log = logging.getLogger(__name__)
 _settings = get_settings()
+# Inside the login check: the status is not shown to callers without a token.
+app.add_middleware(GraphUpdatingMiddleware)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=_settings.frontend_origins,

@@ -12,7 +12,7 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, status
 from sqlalchemy import text as sql_text
 
-from backend.app.db.session import session_scope
+from backend.app.db.session import conversation_scope
 
 router = APIRouter(prefix="/retrieval_runs", tags=["trace"])
 
@@ -36,7 +36,7 @@ async def trace_retrieval_run(run_id: str) -> dict[str, Any]:
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="run_id must be a valid UUID",
         )
-    async with session_scope() as session:
+    async with conversation_scope() as session:
         r = await session.execute(
             sql_text("""
             SELECT id, conversation_turn_id, resolved_query, retrieval_mode,
@@ -56,7 +56,8 @@ async def trace_retrieval_run(run_id: str) -> dict[str, Any]:
 
         r = await session.execute(
             sql_text("""
-            SELECT evidence_kind, evidence_iri, rank, score, snippet, created_at
+            SELECT evidence_kind, evidence_iri, rank, score, snippet, created_at,
+                   sources, details, source_deleted_at
               FROM graphrag.retrieval_evidence
              WHERE retrieval_run_id = :id
              ORDER BY rank
@@ -65,8 +66,10 @@ async def trace_retrieval_run(run_id: str) -> dict[str, Any]:
         )
         evidence = [
             {"kind": k, "iri": iri, "rank": rnk, "score": s,
-             "snippet": snip, "created_at": ts.isoformat()}
-            for k, iri, rnk, s, snip, ts in r.all()
+             "snippet": snip, "created_at": ts.isoformat(), "sources": sources,
+             **({"details": details} if details else {}),
+             "source_deleted": gone is not None}
+            for k, iri, rnk, s, snip, ts, sources, details, gone in r.all()
         ]
 
     return {

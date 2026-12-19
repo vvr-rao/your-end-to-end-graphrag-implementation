@@ -19,6 +19,7 @@ Reuses `retrieve_and_answer` from retrieval.py -- no new pipeline.
 """
 from __future__ import annotations
 
+import json
 import logging
 import uuid
 from typing import Any
@@ -27,7 +28,7 @@ from sqlalchemy import select, text as sql_text
 
 from backend.app.core.config import get_settings
 from backend.app.db.models.conversation import Conversation, ConversationTurn
-from backend.app.db.session import session_scope
+from backend.app.db.session import conversation_scope
 from backend.app.services.text_utils import _extract_json
 from backend.app.services.llm_router import LLMRouter
 from backend.app.services.prompts import PROMPTS
@@ -53,7 +54,7 @@ async def start_conversation(
     """Insert a conversations row. Returns {iri, id, title}."""
     cuid = uuid.uuid4()
     iri = _conversation_iri(cuid)
-    async with session_scope() as session:
+    async with conversation_scope() as session:
         await session.execute(
             sql_text("""
             INSERT INTO graphrag.conversations (
@@ -65,9 +66,7 @@ async def start_conversation(
             {
                 "id": cuid,
                 "iri": iri,
-                "meta": '{"title": ' + (
-                    f'"{title}"' if title else "null"
-                ) + "}",
+                "meta": json.dumps({"title": title or None}),
             },
         )
     return {"iri": iri, "id": str(cuid), "title": title}
@@ -110,7 +109,7 @@ async def _fetch_prior_evidence_iris(
     Used to seed the current turn's candidate pool so docs the prior
     answers came from don't fall off the list when the new question
     is narrower."""
-    async with session_scope() as session:
+    async with conversation_scope() as session:
         r = await session.execute(
             sql_text("""
             SELECT re.evidence_kind, re.evidence_iri, re.rank
@@ -155,7 +154,7 @@ async def add_turn(
     `query`, plus `conversation_turn_id`, `resolved_question`,
     `turn_index`, `follow_up_resolved` (bool)."""
     # 1. Look up the conversation + last N turns.
-    async with session_scope() as session:
+    async with conversation_scope() as session:
         r = await session.execute(
             select(Conversation.id).where(
                 Conversation.conversation_identifier == conversation_iri
@@ -210,7 +209,7 @@ async def add_turn(
     #    via its conversation_turn_id (F's persistence layer expects
     #    this FK).
     turn_uid = uuid.uuid4()
-    async with session_scope() as session:
+    async with conversation_scope() as session:
         await session.execute(
             sql_text("""
             INSERT INTO graphrag.conversation_turns (
@@ -303,7 +302,7 @@ async def add_turn(
             )
 
     # 5. Update the turn row with the (possibly re-synthesized) answer.
-    async with session_scope() as session:
+    async with conversation_scope() as session:
         await session.execute(
             sql_text("""
             UPDATE graphrag.conversation_turns
@@ -338,7 +337,7 @@ async def list_conversations(
     """Return up to `limit` conversation headers ordered by created_at
     DESC, skipping the first `offset`. Each row carries the IRI, title,
     created_at, turn_count, and the most-recent turn's created_at."""
-    async with session_scope() as session:
+    async with conversation_scope() as session:
         r = await session.execute(
             sql_text("""
             SELECT c.conversation_identifier,
@@ -373,7 +372,7 @@ async def replay_conversation(
     conversation_iri: str,
 ) -> dict[str, Any]:
     """Return the conversation header + ordered turns with answers."""
-    async with session_scope() as session:
+    async with conversation_scope() as session:
         r = await session.execute(
             select(Conversation.id, Conversation.extra_metadata, Conversation.created_at).where(
                 Conversation.conversation_identifier == conversation_iri
