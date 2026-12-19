@@ -1,0 +1,221 @@
+{
+ "enrollment": {
+  "columns": [
+   {
+    "distinct": 2,
+    "distinct_capped": false,
+    "max": null,
+    "max_length": 3,
+    "min": null,
+    "min_length": 3,
+    "name": "site_id",
+    "non_null": 4,
+    "nulls": 0,
+    "source_name": "site_id",
+    "top_values": [
+     [
+      "S01",
+      2
+     ],
+     [
+      "S02",
+      2
+     ]
+    ],
+    "type": "text"
+   },
+   {
+    "distinct": 2,
+    "distinct_capped": false,
+    "max": null,
+    "max_length": 7,
+    "min": null,
+    "min_length": 7,
+    "name": "month",
+    "non_null": 4,
+    "nulls": 0,
+    "source_name": "month",
+    "top_values": [
+     [
+      "2023-01",
+      2
+     ],
+     [
+      "2023-02",
+      2
+     ]
+    ],
+    "type": "text"
+   },
+   {
+    "distinct": 4,
+    "distinct_capped": false,
+    "max": "80",
+    "max_length": 2,
+    "min": "45",
+    "min_length": 2,
+    "name": "participants",
+    "non_null": 4,
+    "nulls": 0,
+    "source_name": "participants",
+    "top_values": [
+     [
+      "60",
+      1
+     ],
+     [
+      "80",
+      1
+     ],
+     [
+      "45",
+      1
+     ],
+     [
+      "55",
+      1
+     ]
+    ],
+    "type": "integer"
+   }
+  ],
+  "file_sha": "7324c76ec13cb1279011dc1cb2765c9d3028c6517a502f17b3919e3040091af3",
+  "fmt": "csv",
+  "rel_path": "enrollment.csv",
+  "row_count": 4,
+  "sample_rows": [
+   {
+    "month": "2023-01",
+    "participants": "60",
+    "site_id": "S01"
+   },
+   {
+    "month": "2023-02",
+    "participants": "80",
+    "site_id": "S01"
+   },
+   {
+    "month": "2023-01",
+    "participants": "45",
+    "site_id": "S02"
+   },
+   {
+    "month": "2023-02",
+    "participants": "55",
+    "site_id": "S02"
+   }
+  ],
+  "table_name": "enrollment"
+ },
+ "sites": {
+  "columns": [
+   {
+    "distinct": 2,
+    "distinct_capped": false,
+    "max": null,
+    "max_length": 3,
+    "min": null,
+    "min_length": 3,
+    "name": "site_id",
+    "non_null": 2,
+    "nulls": 0,
+    "source_name": "site_id",
+    "top_values": [
+     [
+      "S01",
+      1
+     ],
+     [
+      "S02",
+      1
+     ]
+    ],
+    "type": "text"
+   },
+   {
+    "distinct": 2,
+    "distinct_capped": false,
+    "max": null,
+    "max_length": 8,
+    "min": null,
+    "min_length": 7,
+    "name": "city",
+    "non_null": 2,
+    "nulls": 0,
+    "source_name": "city",
+    "top_values": [
+     [
+      "Toronto",
+      1
+     ],
+     [
+      "Montreal",
+      1
+     ]
+    ],
+    "type": "text"
+   },
+   {
+    "distinct": 1,
+    "distinct_capped": false,
+    "max": null,
+    "max_length": 6,
+    "min": null,
+    "min_length": 6,
+    "name": "country",
+    "non_null": 2,
+    "nulls": 0,
+    "source_name": "country",
+    "top_values": [
+     [
+      "Canada",
+      2
+     ]
+    ],
+    "type": "text"
+   },
+   {
+    "distinct": 2,
+    "distinct_capped": false,
+    "max": "2023-01-16",
+    "max_length": 10,
+    "min": "2023-01-09",
+    "min_length": 10,
+    "name": "opened",
+    "non_null": 2,
+    "nulls": 0,
+    "source_name": "opened",
+    "top_values": [
+     [
+      "2023-01-09",
+      1
+     ],
+     [
+      "2023-01-16",
+      1
+     ]
+    ],
+    "type": "date"
+   }
+  ],
+  "file_sha": "393ba8f6cdbf0370bd3822d1b000ca6268625a9f4dc73613996ffcf56f84d700",
+  "fmt": "csv",
+  "rel_path": "sites.csv",
+  "row_count": 2,
+  "sample_rows": [
+   {
+    "city": "Toronto",
+    "country": "Canada",
+    "opened": "2023-01-09",
+    "site_id": "S01"
+   },
+   {
+    "city": "Montreal",
+    "country": "Canada",
+    "opened": "2023-01-16",
+    "site_id": "S02"
+   }
+  ],
+  "table_name": "sites"
+ }
+}

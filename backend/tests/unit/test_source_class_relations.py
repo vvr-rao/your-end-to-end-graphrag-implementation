@@ -18,14 +18,14 @@ import pytest
 from backend.app.services import source_class_relations as scr
 
 FOAF_PERSON = "http://xmlns.com/foaf/0.1/Person"
-OCRE_PERSON = "http://purl.org/net/OCRe/OCRe.owl#OCRE400076"
+TRIAL_PERSON = "https://example.org/yegi-test/trials/general.owl#TRL400076"
 FOAF_ORG = "http://xmlns.com/foaf/0.1/Organization"
 ORG_ORG = "http://www.w3.org/ns/org#Organization"
 VIAO_EVENT = "https://veerla-ramrao.ai/ontology/intelligence-artifact#Event"
 DC_EVENT = "https://veerla-ramrao.ai/ontology/domain-concepts#Event"
-OCRE_EVENT = "http://purl.org/net/OCRe/OCRe.owl#OCRE400004"
-OCRE_AGENT = "http://purl.org/net/OCRe/OCRe.owl#OCRE400064"
-OCRE_PATIENT = "http://purl.org/net/OCRe/OCRe.owl#Patient"
+TRIAL_EVENT = "https://example.org/yegi-test/trials/general.owl#TRL400004"
+TRIAL_AGENT = "https://example.org/yegi-test/trials/general.owl#TRL400064"
+TRIAL_PATIENT = "https://example.org/yegi-test/trials/general.owl#Patient"
 
 
 def _cls(iri, name, sources, *, desc="", supers=(), eq=(), label=None, disjoint=()):
@@ -45,15 +45,15 @@ def _cls(iri, name, sources, *, desc="", supers=(), eq=(), label=None, disjoint=
 def _onto() -> dict:
     c = {
         FOAF_PERSON: _cls(FOAF_PERSON, "Person", ["foaf.rdf"]),
-        OCRE_PERSON: _cls(OCRE_PERSON, "OCRE400076", ["OCRe.zip::OCRe.owl"], label="Person",
-                          desc="A human being", supers=[OCRE_AGENT]),
-        OCRE_AGENT: _cls(OCRE_AGENT, "OCRE400064", ["OCRe.zip::OCRe.owl"], label="Agent"),
+        TRIAL_PERSON: _cls(TRIAL_PERSON, "TRL400076", ["trials.zip::general.owl"], label="Person",
+                          desc="A human being", supers=[TRIAL_AGENT]),
+        TRIAL_AGENT: _cls(TRIAL_AGENT, "TRL400064", ["trials.zip::general.owl"], label="Agent"),
         FOAF_ORG: _cls(FOAF_ORG, "Organization", ["foaf.rdf"]),
         ORG_ORG: _cls(ORG_ORG, "Organization", ["org.ttl"], eq=[FOAF_ORG]),
         VIAO_EVENT: _cls(VIAO_EVENT, "Event", ["viao_intelligence_artifact_ontology_v2.owl"]),
         DC_EVENT: _cls(DC_EVENT, "Event", ["domain_concepts.owl"]),
-        OCRE_EVENT: _cls(OCRE_EVENT, "OCRE400004", ["OCRe.zip::OCRe.owl"], label="Event"),
-        OCRE_PATIENT: _cls(OCRE_PATIENT, "Patient", ["OCRe.zip::OCRe.owl"]),
+        TRIAL_EVENT: _cls(TRIAL_EVENT, "TRL400004", ["trials.zip::general.owl"], label="Event"),
+        TRIAL_PATIENT: _cls(TRIAL_PATIENT, "Patient", ["trials.zip::general.owl"]),
     }
     return {"classes_dict": c, "object_properties_dict": {}, "data_properties_dict": {},
             "instances_dict": {}}
@@ -123,10 +123,10 @@ def test_primary_tiering_vrr_then_core_order_then_domain():
     o = _onto()["classes_dict"]
     usage: dict = {}
     key = lambda i: scr.primary_sort_key(i, o[i], scr.DEFAULT_CORE_PRIORITY, usage)  # noqa: E731
-    assert min([OCRE_PERSON, FOAF_PERSON], key=key) == FOAF_PERSON          # core > domain
+    assert min([TRIAL_PERSON, FOAF_PERSON], key=key) == FOAF_PERSON          # core > domain
     assert min([ORG_ORG, FOAF_ORG], key=key) == FOAF_ORG                    # foaf before org
-    assert min([OCRE_EVENT, DC_EVENT, VIAO_EVENT], key=key) == VIAO_EVENT   # vrr first, viao file first
-    assert min([OCRE_EVENT, DC_EVENT], key=key) == DC_EVENT
+    assert min([TRIAL_EVENT, DC_EVENT, VIAO_EVENT], key=key) == VIAO_EVENT   # vrr first, viao file first
+    assert min([TRIAL_EVENT, DC_EVENT], key=key) == DC_EVENT
 
 
 def test_domain_tie_broken_by_usage_then_iri():
@@ -165,10 +165,10 @@ def test_group_of_deprecated_stubs_folds_into_the_live_class():
     onto = _onto()
     c = onto["classes_dict"]
     _deprecated(c[FOAF_PERSON])                          # core-tier copy is now a stub
-    scr.apply_relations(onto, equivalent=[(OCRE_PERSON, FOAF_PERSON)], subclass=[],
+    scr.apply_relations(onto, equivalent=[(TRIAL_PERSON, FOAF_PERSON)], subclass=[],
                         core_priority=scr.DEFAULT_CORE_PRIORITY)
-    assert c[FOAF_PERSON][scr.PRIMARY_KEY] == OCRE_PERSON
-    assert c[OCRE_PERSON][scr.PRIMARY_KEY] == OCRE_PERSON
+    assert c[FOAF_PERSON][scr.PRIMARY_KEY] == TRIAL_PERSON
+    assert c[TRIAL_PERSON][scr.PRIMARY_KEY] == TRIAL_PERSON
 
 
 # ------------------------------------------------------------- candidates
@@ -177,10 +177,10 @@ def test_group_of_deprecated_stubs_folds_into_the_live_class():
 def test_label_candidates_cross_namespace_only_and_skip_related():
     o = _onto()["classes_dict"]
     pairs = set(scr.label_candidates(o))
-    assert tuple(sorted((FOAF_PERSON, OCRE_PERSON))) in pairs
+    assert tuple(sorted((FOAF_PERSON, TRIAL_PERSON))) in pairs
     assert tuple(sorted((VIAO_EVENT, DC_EVENT))) in pairs
-    # OCRe Person sits under OCRe Agent: never a same-name pair, and same namespace anyway
-    assert not any(OCRE_AGENT in p for p in pairs)
+    # Trial Person sits under Trial Agent: never a same-name pair, and same namespace anyway
+    assert not any(TRIAL_AGENT in p for p in pairs)
 
 
 @pytest.mark.asyncio
@@ -203,7 +203,7 @@ async def test_embedding_candidates_use_vectors_and_cache(tmp_path):
 
     pairs = await scr.embedding_candidates(o, embedder=Emb(), threshold=0.99, max_pairs=10,
                                            log=lambda *_: None)
-    assert (OCRE_PATIENT, OCRE_PERSON) not in [(a, b) for a, b, _ in pairs]  # same namespace
+    assert (TRIAL_PATIENT, TRIAL_PERSON) not in [(a, b) for a, b, _ in pairs]  # same namespace
     assert all(scr.namespace_of(a, o[a]) != scr.namespace_of(b, o[b]) for a, b, _ in pairs)
     n = Emb.calls
     await scr.embedding_candidates(o, embedder=Emb(), threshold=0.99, max_pairs=10, log=lambda *_: None)
@@ -232,17 +232,17 @@ async def test_declared_equivalence_needs_no_judge():
 async def test_judged_equivalent_subclass_and_different():
     onto = _onto()
     router = FakeRouter({
-        ("foaf.rdf", "OCRe.zip::OCRe.owl"): "equivalent",                 # Person pair (foaf=A)
+        ("foaf.rdf", "trials.zip::general.owl"): "equivalent",                 # Person pair (foaf=A)
         ("domain_concepts.owl", "viao_intelligence_artifact_ontology_v2.owl"): "different",
-        ("OCRe.zip::OCRe.owl", "domain_concepts.owl"): "a_subclass_of_b",  # OCRe Event under DC Event
-        ("OCRe.zip::OCRe.owl", "viao_intelligence_artifact_ontology_v2.owl"): "overlap",
+        ("trials.zip::general.owl", "domain_concepts.owl"): "a_subclass_of_b",  # Trial Event under DC Event
+        ("trials.zip::general.owl", "viao_intelligence_artifact_ontology_v2.owl"): "overlap",
     })
     rep = await _run(onto, router)
     c = onto["classes_dict"]
-    assert c[OCRE_PERSON][scr.PRIMARY_KEY] == FOAF_PERSON
+    assert c[TRIAL_PERSON][scr.PRIMARY_KEY] == FOAF_PERSON
     assert c[FOAF_PERSON][scr.PRIMARY_KEY] == FOAF_PERSON
     assert scr.PRIMARY_KEY not in c[VIAO_EVENT] and scr.PRIMARY_KEY not in c[DC_EVENT]
-    assert DC_EVENT in scr.superclass_iris(c[OCRE_EVENT])
+    assert DC_EVENT in scr.superclass_iris(c[TRIAL_EVENT])
     assert rep["counts"]["subclass_added"] == 1
     # both classes kept -- nothing is deleted
     assert set(c) == set(_onto()["classes_dict"])
@@ -250,7 +250,7 @@ async def test_judged_equivalent_subclass_and_different():
 
 @pytest.mark.asyncio
 async def test_decisions_are_cached_per_pair():
-    answers = {("foaf.rdf", "OCRe.zip::OCRe.owl"): "equivalent"}
+    answers = {("foaf.rdf", "trials.zip::general.owl"): "equivalent"}
     r1 = FakeRouter(answers)
     await _run(_onto(), r1)
     assert r1.calls >= 1
@@ -258,14 +258,14 @@ async def test_decisions_are_cached_per_pair():
     onto = _onto()
     await _run(onto, r2)
     assert r2.calls == 0
-    assert onto["classes_dict"][OCRE_PERSON][scr.PRIMARY_KEY] == FOAF_PERSON
+    assert onto["classes_dict"][TRIAL_PERSON][scr.PRIMARY_KEY] == FOAF_PERSON
 
 
 @pytest.mark.asyncio
 async def test_report_only_leaves_ontology_untouched():
     onto = _onto()
     before = copy.deepcopy(onto)
-    rep = await _run(onto, FakeRouter({("foaf.rdf", "OCRe.zip::OCRe.owl"): "equivalent"}), apply_changes=False)
+    rep = await _run(onto, FakeRouter({("foaf.rdf", "trials.zip::general.owl"): "equivalent"}), apply_changes=False)
     assert onto == before
     assert rep["applied"] is False
     assert rep["counts"]["equivalence_groups"] == 2  # Person (judged) + Organization (declared)
@@ -274,8 +274,8 @@ async def test_report_only_leaves_ontology_untouched():
 def test_subclass_guards_cycle_and_disjoint():
     onto = _onto()
     c = onto["classes_dict"]
-    # cycle: OCRe Agent under OCRe Person while Person is already under Agent
-    rep = scr.apply_relations(onto, equivalent=[], subclass=[(OCRE_AGENT, OCRE_PERSON)],
+    # cycle: Trial Agent under Trial Person while Person is already under Agent
+    rep = scr.apply_relations(onto, equivalent=[], subclass=[(TRIAL_AGENT, TRIAL_PERSON)],
                               core_priority=scr.DEFAULT_CORE_PRIORITY)
     assert rep["subclass_refused"][0]["reason"] == "would create a cycle"
     # disjoint: Person declared disjoint with Organization
@@ -288,10 +288,10 @@ def test_subclass_guards_cycle_and_disjoint():
 
 def test_transitive_groups_get_one_primary():
     onto = _onto()
-    rep = scr.apply_relations(onto, equivalent=[(OCRE_EVENT, DC_EVENT), (DC_EVENT, VIAO_EVENT)],
+    rep = scr.apply_relations(onto, equivalent=[(TRIAL_EVENT, DC_EVENT), (DC_EVENT, VIAO_EVENT)],
                               subclass=[], core_priority=scr.DEFAULT_CORE_PRIORITY)
     c = onto["classes_dict"]
-    assert {c[i][scr.PRIMARY_KEY] for i in (OCRE_EVENT, DC_EVENT, VIAO_EVENT)} == {VIAO_EVENT}
+    assert {c[i][scr.PRIMARY_KEY] for i in (TRIAL_EVENT, DC_EVENT, VIAO_EVENT)} == {VIAO_EVENT}
     assert len(rep["groups"]) == 1
 
 
@@ -303,10 +303,10 @@ def test_label_index_prefers_primary_over_load_order():
 
     onto = _onto()
     c = onto["classes_dict"]
-    # OCRe's Person loaded FIRST would win "person" today
-    ordered = {OCRE_PERSON: c[OCRE_PERSON], **{k: v for k, v in c.items() if k != OCRE_PERSON}}
-    assert _build_label_to_iri_index(ordered)["person"] == OCRE_PERSON
-    scr.apply_relations(onto, equivalent=[(FOAF_PERSON, OCRE_PERSON)], subclass=[],
+    # the test ontology's Person loaded FIRST would win "person" today
+    ordered = {TRIAL_PERSON: c[TRIAL_PERSON], **{k: v for k, v in c.items() if k != TRIAL_PERSON}}
+    assert _build_label_to_iri_index(ordered)["person"] == TRIAL_PERSON
+    scr.apply_relations(onto, equivalent=[(FOAF_PERSON, TRIAL_PERSON)], subclass=[],
                         core_priority=scr.DEFAULT_CORE_PRIORITY)
     assert _build_label_to_iri_index(ordered)["person"] == FOAF_PERSON
 
@@ -315,12 +315,12 @@ def test_stage2_view_folds_secondaries_into_primary():
     from backend.app.services.pipeline_llm import _fold_equivalents
 
     onto = _onto()
-    scr.apply_relations(onto, equivalent=[(FOAF_PERSON, OCRE_PERSON)], subclass=[],
+    scr.apply_relations(onto, equivalent=[(FOAF_PERSON, TRIAL_PERSON)], subclass=[],
                         core_priority=scr.DEFAULT_CORE_PRIORITY)
     c = onto["classes_dict"]
-    view = {OCRE_PERSON: {"label": "Person"}, OCRE_AGENT: {"label": "Agent"}}
+    view = {TRIAL_PERSON: {"label": "Person"}, TRIAL_AGENT: {"label": "Agent"}}
     out = _fold_equivalents(view, c, compact=True)
-    assert OCRE_PERSON not in out
+    assert TRIAL_PERSON not in out
     assert FOAF_PERSON in out and out[FOAF_PERSON]["also_known_as"] == ["Person"]
 
 
@@ -329,14 +329,14 @@ def test_primary_survives_owl_round_trip(tmp_path: Path):
     from backend.app.services.ontology_io import OntologySource, load_ontology_files
 
     onto = _onto()
-    scr.apply_relations(onto, equivalent=[(FOAF_PERSON, OCRE_PERSON)], subclass=[],
+    scr.apply_relations(onto, equivalent=[(FOAF_PERSON, TRIAL_PERSON)], subclass=[],
                         core_priority=scr.DEFAULT_CORE_PRIORITY)
     out = tmp_path / "m.owl"
     ontology_export.write_owl(onto, out)
     text = out.read_text()
     assert "primaryClass" in text
     loaded = load_ontology_files([OntologySource(label="m.owl", path=out, working_dir=tmp_path)])
-    rec = loaded["classes_dict"].get(OCRE_PERSON)
+    rec = loaded["classes_dict"].get(TRIAL_PERSON)
     assert rec is not None and rec.get(scr.PRIMARY_KEY) == FOAF_PERSON
 
 
@@ -344,10 +344,10 @@ def test_protected_class_never_gains_a_parent():
     onto = _onto()
     c = onto["classes_dict"]
     rep = scr.apply_relations(
-        onto, equivalent=[], subclass=[(VIAO_EVENT, DC_EVENT), (OCRE_EVENT, VIAO_EVENT)],
+        onto, equivalent=[], subclass=[(VIAO_EVENT, DC_EVENT), (TRIAL_EVENT, VIAO_EVENT)],
         core_priority=scr.DEFAULT_CORE_PRIORITY,
         protected_prefixes=("https://veerla-ramrao.ai/ontology/", "http://xmlns.com/foaf/0.1/"))
     assert [r["reason"] for r in rep["subclass_refused"]] == ["protected class: no new parent"]
     assert DC_EVENT not in scr.superclass_iris(c[VIAO_EVENT])
     # a protected class may still be the PARENT
-    assert VIAO_EVENT in scr.superclass_iris(c[OCRE_EVENT])
+    assert VIAO_EVENT in scr.superclass_iris(c[TRIAL_EVENT])

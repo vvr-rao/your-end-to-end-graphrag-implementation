@@ -1,0 +1,51 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>
+endobj
+4 0 obj
+<< /Length 643 >>
+stream
+BT /F1 11 Tf 14 TL 60 740 Td
+(Enrollment in the Lumen-1 trial by city) Tj T*
+(The table lists people enrolled in 2023.) Tj T*
+ET
+60 692 m 510 692 l S
+60 670 m 510 670 l S
+60 648 m 510 648 l S
+60 626 m 510 626 l S
+60 692 m 60 626 l S
+210 692 m 210 626 l S
+360 692 m 360 626 l S
+510 692 m 510 626 l S
+BT /F1 10 Tf 66 677 Td (City) Tj ET
+BT /F1 10 Tf 216 677 Td (Participants) Tj ET
+BT /F1 10 Tf 366 677 Td (Completed) Tj ET
+BT /F1 10 Tf 66 655 Td (Toronto) Tj ET
+BT /F1 10 Tf 216 655 Td (140) Tj ET
+BT /F1 10 Tf 366 655 Td (131) Tj ET
+BT /F1 10 Tf 66 633 Td (Montreal) Tj ET
+BT /F1 10 Tf 216 633 Td (100) Tj ET
+BT /F1 10 Tf 366 633 Td (92) Tj ET
+endstream
+endobj
+5 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
+endobj
+xref
+0 6
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000115 00000 n 
+0000000241 00000 n 
+0000000935 00000 n 
+trailer << /Size 6 /Root 1 0 R >>
+startxref
+1005
+%%EOF

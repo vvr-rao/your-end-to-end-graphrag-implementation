@@ -1,0 +1,13 @@
+{
+ "answer": "Norvane Therapeutics sponsors the Lumen-1 trial [viao:Chunk_82582f842d9a2e2c_0000].",
+ "evidence": [
+  "chunk: Company profile: Norvane Therapeutics\n\nNorvane Therapeutics ",
+  "chunk: Results of the Lumen-1 trial\n\nNorvane Therapeutics sponsors ",
+  "chunk: Safety note on Zelorin\n\nZelorin can cause headache. In the L",
+  "relationship: Lumen-1 tests Zelorin. [supporting quote for THAT relationsh",
+  "relationship: Norvane Therapeutics sponsors Lumen-1. [supporting quote for"
+ ],
+ "invalid_citations": [
+  "Chunk_0000000000000000_0000"
+ ]
+}

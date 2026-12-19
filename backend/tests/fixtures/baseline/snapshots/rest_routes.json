@@ -1,0 +1,14 @@
+[
+ "GET /artifacts/{iri} -> artifact_get",
+ "GET /classes/{iri} -> class_get",
+ "GET /conversations -> conversation_list",
+ "GET /conversations/{iri} -> conversation_show",
+ "GET /documents -> document_list",
+ "GET /documents/{iri} -> document_get",
+ "GET /entities/{iri} -> entity_get",
+ "GET /health -> health",
+ "GET /retrieval_runs/{run_id} -> trace_retrieval_run",
+ "POST /conversations -> conversation_start",
+ "POST /conversations/{iri}/turns -> conversation_turn",
+ "POST /qa -> qa_ask"
+]

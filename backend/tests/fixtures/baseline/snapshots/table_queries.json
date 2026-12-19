@@ -1,0 +1,30 @@
+{
+ "one_site": {
+  "rows": [
+   [
+    "2023-01",
+    "45"
+   ],
+   [
+    "2023-02",
+    "55"
+   ]
+  ],
+  "sql": "SELECT \"month\", \"participants\" FROM \"enrollment\" WHERE \"site_id\" = CAST(:site AS text) ORDER BY \"month\" ASC"
+ },
+ "total_by_site": {
+  "rows": [
+   [
+    "S01",
+    "140",
+    "2"
+   ],
+   [
+    "S02",
+    "100",
+    "2"
+   ]
+  ],
+  "sql": "SELECT \"site_id\", SUM(\"participants\") AS \"total\", COUNT(*) AS \"rows_aggregated\" FROM \"enrollment\" WHERE NULLIF(\"site_id\", '') IS NOT NULL GROUP BY \"site_id\" ORDER BY \"total\" DESC NULLS LAST"
+ }
+}

@@ -1,0 +1,30 @@
+{
+ "classes_dict": [
+  "general.owl#TRL0001",
+  "general.owl#TRL0002",
+  "general.owl#TRL0003",
+  "general.owl#TRL0004",
+  "general.owl#TRL0005",
+  "general.owl#TRL0008",
+  "general.owl#TrialThing",
+  "general.owl#medicinemaker",
+  "general.owl#sleepdisorder",
+  "trials.owl#TRL0201",
+  "trials.owl#TRL0202",
+  "trials.owl#TRL0203",
+  "trials.owl#TRL0204",
+  "trials.owl#TRL0206",
+  "trials.owl#TRL0207"
+ ],
+ "data_properties_dict": [
+  "trials.owl#participantCount"
+ ],
+ "instances_dict": [
+  "trials.owl#ExampleTrial"
+ ],
+ "object_properties_dict": [
+  "merged#makesmedicine",
+  "trials.owl#sponsors",
+  "trials.owl#tests"
+ ]
+}

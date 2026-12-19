@@ -1,0 +1,114 @@
+{
+ "artifact_get": {
+  "description_sha": "37f436d211fa005f",
+  "parameters": [
+   "iri"
+  ],
+  "required": [
+   "iri"
+  ]
+ },
+ "class_get": {
+  "description_sha": "31885253d71d6c14",
+  "parameters": [
+   "iri"
+  ],
+  "required": [
+   "iri"
+  ]
+ },
+ "conversation_list": {
+  "description_sha": "ede0ba36adccab1f",
+  "parameters": [
+   "limit",
+   "offset"
+  ],
+  "required": []
+ },
+ "conversation_show": {
+  "description_sha": "a93b338a303f4143",
+  "parameters": [
+   "iri"
+  ],
+  "required": [
+   "iri"
+  ]
+ },
+ "conversation_start": {
+  "description_sha": "bba72489a5f4f0af",
+  "parameters": [
+   "title"
+  ],
+  "required": []
+ },
+ "conversation_turn": {
+  "description_sha": "d0d0a7c63ef15673",
+  "parameters": [
+   "decompose",
+   "history_window",
+   "hops",
+   "iri",
+   "max_cost_usd",
+   "max_probes",
+   "mode",
+   "question",
+   "top_k",
+   "use_structured_data"
+  ],
+  "required": [
+   "iri",
+   "question"
+  ]
+ },
+ "document_get": {
+  "description_sha": "70e673af6b43ffd7",
+  "parameters": [
+   "iri"
+  ],
+  "required": [
+   "iri"
+  ]
+ },
+ "document_list": {
+  "description_sha": "4c4052086483b585",
+  "parameters": [
+   "limit",
+   "status"
+  ],
+  "required": []
+ },
+ "entity_get": {
+  "description_sha": "cbb99cdd1c714dae",
+  "parameters": [
+   "iri"
+  ],
+  "required": [
+   "iri"
+  ]
+ },
+ "qa_ask": {
+  "description_sha": "5813a98e09651014",
+  "parameters": [
+   "decompose",
+   "hops",
+   "max_cost_usd",
+   "max_probes",
+   "mode",
+   "question",
+   "top_k",
+   "use_structured_data"
+  ],
+  "required": [
+   "question"
+  ]
+ },
+ "trace_retrieval_run": {
+  "description_sha": "a55f06ba2cf3fa68",
+  "parameters": [
+   "run_id"
+  ],
+  "required": [
+   "run_id"
+  ]
+ }
+}
