@@ -80,6 +80,13 @@ async def _let_go(con: AsyncConnection, got: bool) -> None:
             await con.close()
 
 
+async def require_ready() -> None:
+    """Raises if CHAT could not be paused. `answering` lets questions through in
+    that case; a run that replaces the graph must not start."""
+    async with get_conversation_engine().connect() as con:
+        (await con.execute(_STATUS)).one()
+
+
 async def set_status(updating: bool, reason: str | None = None, *, expires_after: int | None = None) -> None:
     async with get_conversation_engine().begin() as con:
         await con.execute(text(

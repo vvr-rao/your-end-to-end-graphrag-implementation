@@ -170,7 +170,7 @@ def _check_models(settings: Any) -> None:
 
 async def _check_conversations(settings: Any) -> None:
     from backend.app.db.engine import dispose_engine
-    from backend.app.services.chat_pause import answering
+    from backend.app.services.chat_pause import require_ready
 
     how = ("set CONVERSATIONS_DATABASE_URL in .env to a database of its own, then run "
            "`uv run python -m backend.app.cli conversation setup`.")
@@ -179,8 +179,7 @@ async def _check_conversations(settings: Any) -> None:
     if databases.name_of(settings.conversations_database_url) == databases.name_of(settings.database_url):
         raise IngestError("Saved conversations are in the graph database, which a run replaces: " + how)
     try:
-        async with answering():
-            pass
+        await require_ready()
     except Exception as exc:
         raise IngestError(f"The conversations database is not ready ({type(exc).__name__}): {how}") from exc
     finally:

@@ -42,7 +42,7 @@
   "required": []
  },
  "conversation_turn": {
-  "description_sha": "d0d0a7c63ef15673",
+  "description_sha": "4a64a64d1f695c2c",
   "parameters": [
    "decompose",
    "history_window",
@@ -87,7 +87,7 @@
   ]
  },
  "qa_ask": {
-  "description_sha": "5813a98e09651014",
+  "description_sha": "fa81c5a1a3dc6211",
   "parameters": [
    "decompose",
    "hops",
