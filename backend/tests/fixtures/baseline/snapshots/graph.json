@@ -1,0 +1,43 @@
+{
+ "chunks": 3,
+ "dates": [
+  "MONTH_2023_01",
+  "MONTH_2023_02",
+  "MONTH_2023_03",
+  "MONTH_2023_04",
+  "MONTH_2023_05",
+  "MONTH_2023_06",
+  "Q1_2023",
+  "Q2_2023",
+  "YEAR_2016",
+  "YEAR_2023"
+ ],
+ "documents": 3,
+ "entities": 4,
+ "entities_by_class": [
+  "Lumen-1 (Trial)",
+  "Maren Oduya (Person)",
+  "Norvane Therapeutics (Organization)",
+  "Zelorin (Medicine)"
+ ],
+ "entity_edges": [
+  "Lumen-1 | tests | Zelorin",
+  "Norvane Therapeutics | sponsors | Lumen-1"
+ ],
+ "intelligence_artifacts": 0,
+ "ontology_classes": 25,
+ "ontology_data_properties": 1,
+ "ontology_instances": 1,
+ "ontology_object_properties": 5,
+ "relationships": {
+  "DOCUMENT_EXTRACTION/assertsAbout": 8,
+  "DOCUMENT_EXTRACTION/chunkOf": 3,
+  "DOCUMENT_EXTRACTION/instanceOf": 4,
+  "DOCUMENT_EXTRACTION/sponsors": 1,
+  "DOCUMENT_EXTRACTION/tests": 1,
+  "ONTOLOGY/subClassOf": 23,
+  "TIME_ENRICHMENT/hasTime": 4,
+  "TIME_ENRICHMENT/intervalDuring": 8
+ },
+ "time_instances": 10
+}

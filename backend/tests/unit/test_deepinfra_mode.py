@@ -688,7 +688,7 @@ def test_salvaged_class_proposal_dedupes_and_drops_unevidenced_matches() -> None
                             text="**Mechanism:** Ozempic causes nausea and fat loss.")
     reply = ('{"MATCH NOT FOUND":[{"LABEL":"Nausea"},{"LABEL":"Nausea"}],'
              '"MATCHES FOUND":[{"IRI":"x#Drug","TEXT_SNIPPET":"Ozempic"},'
-             '{"IRI":"x#OCRE400015","TEXT_SNIPPET":"Collection"},{"IRI":"x#Trial","TEXT_SNIPPET":"fat los')
+             '{"IRI":"x#TRL400015","TEXT_SNIPPET":"Collection"},{"IRI":"x#Trial","TEXT_SNIPPET":"fat los')
     out = _salvage_class_proposal(reply, chunk)
     assert out["MATCH NOT FOUND"] == [{"LABEL": "Nausea"}]
     assert out["MATCHES FOUND"] == [{"IRI": "x#Drug", "TEXT_SNIPPET": "Ozempic"}]
@@ -788,8 +788,8 @@ async def test_semantic_merge_is_off_unless_enabled_with_a_matching_prompt() -> 
 def test_identifier_shaped_strings_are_never_minted_as_classes() -> None:
     from backend.app.helpers.ontology_pruning import _is_garbage_endpoint, looks_like_iri
 
-    for bad in ("http://purl.org/net/OCRe/OCRe.owl#OCRE400015",
-                "http_purl_org_net_ocre_ocre_owl_ocre400010", "https://x.org/a#B"):
+    for bad in ("http://example.org/trials/trials.owl#TRL400015",
+                "http_example_org_trials_trials_owl_trl400010", "https://x.org/a#B"):
         assert looks_like_iri(bad) and _is_garbage_endpoint(bad)
     for good in ("Kharg Island", "HttpRequest", "Hypertension", "GLP-1 receptor agonist"):
         assert not looks_like_iri(good) and not _is_garbage_endpoint(good)

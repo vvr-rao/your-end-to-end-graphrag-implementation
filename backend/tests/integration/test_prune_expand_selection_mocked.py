@@ -24,7 +24,9 @@ from backend.app.services.llm_router import ChatResult
 from backend.app.services.pipeline import run_merge
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
-OCRE_ZIP = REPO_ROOT / "source_ontologies" / "pharma_ontologies" / "OCRe.zip"
+# Invented for these tests (tests/fixtures/baseline/generate.py). Committed, so a
+# missing file must fail the test, never skip it.
+TRIALS_ZIP = REPO_ROOT / "backend" / "tests" / "fixtures" / "baseline" / "trials_ontology.zip"
 
 # Three clearly-different "document types", 4 documents each. Near-duplicates
 # within a type, so clustering has an obvious structure to find.
@@ -61,7 +63,7 @@ def _stub_chat_factory(classified: list[str]):
     async def stub_chat(self, task: str, *, system: str, user: str, **kw) -> ChatResult:
         if task == "chunk_classification":
             classified.append(user)
-            payload = {"relevant_iris": ["http://purl.org/net/OCRe/OCRe.owl#OCREEntity"]}
+            payload = {"relevant_iris": ["https://example.org/yegi-test/trials/general.owl#TrialThing"]}
         elif task == "class_proposal":
             payload = {
                 "MATCHES FOUND": [],
@@ -138,7 +140,7 @@ def _prepare(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     _write_corpus(docs_dir)
     out_root = tmp_path / "out"
     out_root.mkdir()
-    merged_dir = run_merge(input_ontologies=[OCRE_ZIP], output_root=out_root)
+    merged_dir = run_merge(input_ontologies=[TRIALS_ZIP], output_root=out_root)
     return docs_dir, out_root, merged_dir, classified
 
 
@@ -154,7 +156,6 @@ def _docs_touched(classified: list[str]) -> set[str]:
 
 
 @pytest.mark.asyncio
-@pytest.mark.skipif(not OCRE_ZIP.exists(), reason="OCRe.zip not available")
 async def test_preview_stops_before_the_paid_stages(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -177,7 +178,6 @@ async def test_preview_stops_before_the_paid_stages(
 
 
 @pytest.mark.asyncio
-@pytest.mark.skipif(not OCRE_ZIP.exists(), reason="OCRe.zip not available")
 async def test_selected_subset_is_the_only_thing_paid_for(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -204,7 +204,6 @@ async def test_selected_subset_is_the_only_thing_paid_for(
 
 
 @pytest.mark.asyncio
-@pytest.mark.skipif(not OCRE_ZIP.exists(), reason="OCRe.zip not available")
 async def test_every_document_type_reaches_the_ontology(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -230,7 +229,6 @@ async def test_every_document_type_reaches_the_ontology(
 
 
 @pytest.mark.asyncio
-@pytest.mark.skipif(not OCRE_ZIP.exists(), reason="OCRe.zip not available")
 async def test_without_the_flag_every_document_is_used(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

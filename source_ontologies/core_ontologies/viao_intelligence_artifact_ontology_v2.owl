@@ -33,6 +33,8 @@
         <dcterms:subject xml:lang="en">Document Intelligence</dcterms:subject>
         <dcterms:subject xml:lang="en">Knowledge Management</dcterms:subject>
         <dcterms:subject xml:lang="en">Ontology</dcterms:subject>
+        <dcterms:license rdf:resource="https://creativecommons.org/licenses/by/4.0/"/>
+        <dcterms:rights>Copyright 2026 Veerla Venkata Ram Rao. Licensed under CC BY 4.0.</dcterms:rights>
     </owl:Ontology>
 
     <!-- Classes -->

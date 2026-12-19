@@ -1,4 +1,4 @@
-"""User-reported 3-source merge: OCRe.zip + skos.rdf + hp.owl.
+"""User-reported 3-source merge: a multi-file zip + skos.rdf + hp.owl.
 
 Regression test for the OOM-during-write_owl bug fixed by the streaming
 RDF/XML export. Asserts all four canonical output files land AND
@@ -20,24 +20,24 @@ import rdflib
 from backend.app.services.pipeline import run_merge
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
-OCRE_ZIP = REPO_ROOT / "source_ontologies" / "pharma_ontologies" / "OCRe.zip"
-SKOS_RDF = REPO_ROOT / "source_ontologies" / "general_ontologies" / "skos.rdf"
+TRIALS_ZIP = REPO_ROOT / "backend" / "tests" / "fixtures" / "baseline" / "trials_ontology.zip"
+SKOS_RDF = REPO_ROOT / "source_ontologies" / "core_ontologies" / "skos.rdf"
 HP_OWL = REPO_ROOT / "source_ontologies" / "pharma_ontologies" / "hp.owl"
 
 
 @pytest.mark.slow
 @pytest.mark.skipif(
-    not (OCRE_ZIP.exists() and SKOS_RDF.exists() and HP_OWL.exists()),
-    reason="one or more of OCRe.zip / skos.rdf / hp.owl missing",
+    not (SKOS_RDF.exists() and HP_OWL.exists()),
+    reason="one or both of skos.rdf / hp.owl missing",
 )
-def test_merge_ocre_skos_hp(tmp_path: Path) -> None:
+def test_merge_zip_skos_hp(tmp_path: Path) -> None:
     """Exact 3-source merge command the user hit. Must produce all four
     canonical output files (merged.json, merged.owl, manifest.json,
     stats.json) and the merged.owl must reload via rdflib."""
     out_root = tmp_path / "out"
     out_root.mkdir()
     version_dir = run_merge(
-        input_ontologies=[OCRE_ZIP, SKOS_RDF, HP_OWL],
+        input_ontologies=[TRIALS_ZIP, SKOS_RDF, HP_OWL],
         output_root=out_root,
     )
 
@@ -56,10 +56,10 @@ def test_merge_ocre_skos_hp(tmp_path: Path) -> None:
     stats = json.loads((version_dir / "stats.json").read_text())
     counts = stats["counts"]
     assert counts["classes"] > 30_000, counts
-    # OCRe contributes ~168 object properties; the total should reflect.
-    assert counts["object_properties"] > 100, counts
+    # The synthetic zip alone contributes 4 object properties.
+    assert counts["object_properties"] >= 4, counts
 
     # Manifest records all three inputs.
     manifest = json.loads((version_dir / "manifest.json").read_text())
     input_names = {i["name"] for i in manifest["input_ontologies"]}
-    assert {"OCRe.zip", "skos.rdf", "hp.owl"} <= input_names
+    assert {"trials_ontology.zip", "skos.rdf", "hp.owl"} <= input_names

@@ -1,4 +1,4 @@
-"""Pipeline integration test against OCRe.zip with mocked LLM responses.
+"""Pipeline integration test against a small synthetic ontology zip with mocked LLM responses.
 
 Verifies the full prune-expand wiring without making any real LLM calls.
 The router is monkey-patched to return deterministic JSON for each task.
@@ -17,7 +17,9 @@ from backend.app.services.llm_router import ChatResult
 from backend.app.services.pipeline import run_merge
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
-OCRE_ZIP = REPO_ROOT / "source_ontologies" / "pharma_ontologies" / "OCRe.zip"
+# Invented for these tests (tests/fixtures/baseline/generate.py). Committed, so a
+# missing file must fail the test, never skip it.
+TRIALS_ZIP = REPO_ROOT / "backend" / "tests" / "fixtures" / "baseline" / "trials_ontology.zip"
 
 
 def _stub_chat_factory():
@@ -29,7 +31,7 @@ def _stub_chat_factory():
             # (After the "skip empty Stage 1" optimization, an empty
             # relevant_iris list would cause Stage 2 to be skipped, which
             # this test specifically wants to exercise.)
-            payload = {"relevant_iris": ["http://purl.org/net/OCRe/OCRe.owl#OCREEntity"]}
+            payload = {"relevant_iris": ["https://example.org/yegi-test/trials/general.owl#TrialThing"]}
         elif task == "class_proposal":
             payload = {
                 "MATCHES FOUND": [],
@@ -62,7 +64,6 @@ def _stub_chat_factory():
 
 
 @pytest.mark.asyncio
-@pytest.mark.skipif(not OCRE_ZIP.exists(), reason="OCRe.zip not available")
 async def test_build_pipeline_mocked(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     docs_dir = tmp_path / "docs"
     docs_dir.mkdir()
@@ -80,7 +81,7 @@ async def test_build_pipeline_mocked(tmp_path: Path, monkeypatch: pytest.MonkeyP
     out_root.mkdir()
 
     # Step 1: deterministic merge (no LLM)
-    merged_dir = run_merge(input_ontologies=[OCRE_ZIP], output_root=out_root)
+    merged_dir = run_merge(input_ontologies=[TRIALS_ZIP], output_root=out_root)
     assert (merged_dir / "merged.owl").exists()
 
     # Step 2: prune-expand with mocked LLM
@@ -130,7 +131,6 @@ async def test_build_pipeline_mocked(tmp_path: Path, monkeypatch: pytest.MonkeyP
 
 
 @pytest.mark.asyncio
-@pytest.mark.skipif(not OCRE_ZIP.exists(), reason="OCRe.zip not available")
 @pytest.mark.parametrize("compact", [True, False])
 async def test_prune_expand_compacts_the_input_by_default(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, compact: bool,
@@ -146,7 +146,7 @@ async def test_prune_expand_compacts_the_input_by_default(
     monkeypatch.setattr(LLMRouter, "chat", _stub_chat_factory())
     out_root = tmp_path / "out"
     out_root.mkdir()
-    merged_dir = run_merge(input_ontologies=[OCRE_ZIP], output_root=out_root)
+    merged_dir = run_merge(input_ontologies=[TRIALS_ZIP], output_root=out_root)
     before = (merged_dir / "merged.json").read_text()
 
     await pipeline_llm.prune_and_expand_async(
@@ -163,7 +163,6 @@ async def test_prune_expand_compacts_the_input_by_default(
 
 
 @pytest.mark.asyncio
-@pytest.mark.skipif(not OCRE_ZIP.exists(), reason="OCRe.zip not available")
 async def test_expand_only_keeps_every_source_class(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -180,7 +179,7 @@ async def test_expand_only_keeps_every_source_class(
     monkeypatch.setattr(LLMRouter, "chat", _stub_chat_factory())
     out_root = tmp_path / "out"
     out_root.mkdir()
-    merged_dir = run_merge(input_ontologies=[OCRE_ZIP], output_root=out_root)
+    merged_dir = run_merge(input_ontologies=[TRIALS_ZIP], output_root=out_root)
     source = json.loads((merged_dir / "merged.json").read_text())["classes_dict"]
 
     eo_dir = await pipeline_llm.expand_only_full_async(

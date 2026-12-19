@@ -3,6 +3,7 @@
     xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
     xmlns:rdfs="http://www.w3.org/2000/01/rdf-schema#"
     xmlns:owl="http://www.w3.org/2002/07/owl#"
+    xmlns:dcterms="http://purl.org/dc/terms/"
     xml:base="https://veerla-ramrao.ai/ontology/geography-features">
 
   <owl:Ontology rdf:about="https://veerla-ramrao.ai/ontology/geography-features">
@@ -26,6 +27,8 @@ Anadarko, Bakken, Delaware and Hugoton basins were typed
 Adding the missing KINDS fixes this without touching the country-as-class
 design: Tel Aviv is a City located in Israel, not an instance of Israel.
     </rdfs:comment>
+    <dcterms:license rdf:resource="https://creativecommons.org/licenses/by/4.0/"/>
+    <dcterms:rights>Copyright 2026 Veerla Venkata Ram Rao. Licensed under CC BY 4.0.</dcterms:rights>
   </owl:Ontology>
 
   <!-- Populated place -->

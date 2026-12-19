@@ -1,0 +1,635 @@
+{
+ "defaults": {
+  "retries": {
+   "initial_wait_seconds": 1,
+   "max_attempts": 5,
+   "max_wait_seconds": 30,
+   "retry_on_status": [
+    429,
+    500,
+    502,
+    503,
+    504
+   ]
+  }
+ },
+ "tasks": {
+  "alias_judge": {
+   "concurrency": 8,
+   "enabled": true,
+   "max_tokens": 16384,
+   "model": "gpt-6.1-terra",
+   "pairs_per_call": 40,
+   "provider": "openai",
+   "reasoning_effort": "none",
+   "response_format": "json_object",
+   "temperature": 0.0,
+   "timeout": 820
+  },
+  "answer_conversation_turn": {
+   "max_tokens": 16384,
+   "model": "gpt-6-luna",
+   "provider": "openai",
+   "temperature": 0.1,
+   "timeout": 820
+  },
+  "answer_deep_research": {
+   "max_tokens": 16384,
+   "model": "gpt-6.1-terra",
+   "provider": "openai",
+   "reasoning_effort": "none",
+   "temperature": 0.1,
+   "timeout": 820
+  },
+  "answer_simple_qa": {
+   "max_tokens": 16384,
+   "model": "gpt-6.1-terra",
+   "provider": "openai",
+   "reasoning_effort": "none",
+   "temperature": 0.0,
+   "timeout": 820
+  },
+  "artifact_chunk_extract": {
+   "max_tokens": 16384,
+   "model": "gpt-6-luna",
+   "provider": "openai",
+   "response_format": "json_object",
+   "temperature": 0.0,
+   "timeout": 820
+  },
+  "artifact_chunk_extract_with_entities": {
+   "max_tokens": 16384,
+   "model": "gpt-6-luna",
+   "provider": "openai",
+   "response_format": "json_object",
+   "temperature": 0.0,
+   "timeout": 820
+  },
+  "artifact_document_summary": {
+   "max_tokens": 16384,
+   "model": "gpt-6-luna",
+   "provider": "openai",
+   "temperature": 0.2,
+   "timeout": 820
+  },
+  "artifact_merge": {
+   "max_tokens": 16384,
+   "model": "gpt-6.1-terra",
+   "provider": "openai",
+   "reasoning_effort": "none",
+   "response_format": "json_object",
+   "temperature": 0.2,
+   "timeout": 820
+  },
+  "artifact_merge_evaluate": {
+   "max_tokens": 16384,
+   "model": "gpt-6.1-terra",
+   "provider": "openai",
+   "reasoning_effort": "none",
+   "response_format": "json_object",
+   "temperature": 0.0,
+   "timeout": 820
+  },
+  "artifact_merge_revise": {
+   "max_tokens": 16384,
+   "model": "gpt-6.1-terra",
+   "provider": "openai",
+   "reasoning_effort": "none",
+   "response_format": "json_object",
+   "temperature": 0.2,
+   "timeout": 820
+  },
+  "chunk_classification": {
+   "max_tokens": 16384,
+   "model": "gpt-6-luna",
+   "provider": "openai",
+   "response_format": "json_object",
+   "temperature": 0.0,
+   "timeout": 820
+  },
+  "chunk_relevance_filter": {
+   "max_tokens": 16384,
+   "model": "gpt-6-luna",
+   "provider": "openai",
+   "response_format": "json_object",
+   "temperature": 0.0,
+   "timeout": 820
+  },
+  "class_pair_judge": {
+   "max_tokens": 16384,
+   "model": "gpt-6-luna",
+   "provider": "openai",
+   "response_format": "json_object",
+   "temperature": 0.0,
+   "timeout": 820
+  },
+  "class_proposal": {
+   "max_tokens": 64000,
+   "model": "gpt-6.1-terra",
+   "provider": "openai",
+   "reasoning_effort": "none",
+   "response_format": "json_object",
+   "temperature": 0.0,
+   "timeout": 3200
+  },
+  "class_summarization": {
+   "max_tokens": 16384,
+   "model": "gpt-6-luna",
+   "provider": "openai",
+   "temperature": 0.2,
+   "timeout": 820
+  },
+  "class_synonym_judge": {
+   "enabled": false,
+   "max_tokens": 16384,
+   "model": "gpt-6-luna",
+   "provider": "openai",
+   "response_format": "json_object",
+   "temperature": 0.0,
+   "timeout": 820
+  },
+  "class_validity_judge": {
+   "max_tokens": 16384,
+   "model": "gpt-6-luna",
+   "provider": "openai",
+   "response_format": "json_object",
+   "temperature": 0.0,
+   "timeout": 820
+  },
+  "classification_audit": {
+   "max_tokens": 16384,
+   "model": "gpt-6-luna",
+   "provider": "openai",
+   "response_format": "json_object",
+   "temperature": 0.0,
+   "timeout": 820
+  },
+  "compact_description": {
+   "max_tokens": 16384,
+   "model": "gpt-6-luna",
+   "provider": "openai",
+   "response_format": "json_object",
+   "temperature": 0.0,
+   "timeout": 820
+  },
+  "concept_expansion": {
+   "max_tokens": 16384,
+   "model": "gpt-6-luna",
+   "provider": "openai",
+   "response_format": "json_object",
+   "temperature": 0.0,
+   "timeout": 820
+  },
+  "concept_extract": {
+   "max_tokens": 16384,
+   "model": "gpt-6-luna",
+   "provider": "openai",
+   "response_format": "json_object",
+   "temperature": 0.0,
+   "timeout": 820
+  },
+  "concept_grouping": {
+   "max_tokens": 16384,
+   "model": "gpt-6.1-terra",
+   "provider": "openai",
+   "reasoning_effort": "none",
+   "response_format": "json_object",
+   "temperature": 0.0,
+   "timeout": 820
+  },
+  "concept_head_judge": {
+   "enabled": true,
+   "groups_per_call": 25,
+   "max_groups": 300,
+   "max_tokens": 16384,
+   "min_members": 3,
+   "model": "gpt-6-luna",
+   "provider": "openai",
+   "response_format": "json_object",
+   "temperature": 0.0,
+   "timeout": 820
+  },
+  "concept_kind_judge": {
+   "concurrency": 8,
+   "enabled": true,
+   "entities_per_call": 25,
+   "max_tokens": 16384,
+   "model": "gpt-6-luna",
+   "provider": "openai",
+   "response_format": "json_object",
+   "temperature": 0.0,
+   "timeout": 820
+  },
+  "concept_review": {
+   "enabled": false,
+   "max_tokens": 16384,
+   "model": "gpt-6-luna",
+   "provider": "openai",
+   "response_format": "json_object",
+   "temperature": 0.0,
+   "timeout": 820
+  },
+  "document_subject": {
+   "max_tokens": 16384,
+   "model": "gpt-6-luna",
+   "provider": "openai",
+   "response_format": "json_object",
+   "temperature": 0.0,
+   "timeout": 820
+  },
+  "document_summarize": {
+   "max_tokens": 16384,
+   "model": "gpt-6.1-terra",
+   "provider": "openai",
+   "reasoning_effort": "none",
+   "stream": true,
+   "temperature": 0.0,
+   "timeout": 600
+  },
+  "document_type_label": {
+   "max_tokens": 16384,
+   "model": "gpt-6-luna",
+   "provider": "openai",
+   "temperature": 0.0,
+   "timeout": 820
+  },
+  "embed_compress": {
+   "max_tokens": 16384,
+   "model": "gpt-6-luna",
+   "provider": "openai",
+   "temperature": 0.2,
+   "timeout": 820
+  },
+  "embeddings": {
+   "batch_size": 100,
+   "dim": 1024,
+   "model": "text-embedding-3-small",
+   "provider": "openai"
+  },
+  "endpoint_class_review": {
+   "concurrency": 8,
+   "items_per_call": 20,
+   "max_tokens": 16384,
+   "model": "gpt-6-luna",
+   "provider": "openai",
+   "response_format": "json_object",
+   "temperature": 0.0,
+   "timeout": 820
+  },
+  "entity_extract": {
+   "max_tokens": 16384,
+   "model": "gpt-6-luna",
+   "provider": "openai",
+   "response_format": "json_object",
+   "temperature": 0.0,
+   "timeout": 820
+  },
+  "entity_probes": {
+   "max_tokens": 16384,
+   "model": "gpt-6-luna",
+   "provider": "openai",
+   "response_format": "json_object",
+   "temperature": 0.0,
+   "timeout": 820
+  },
+  "entity_validate": {
+   "max_tokens": 16384,
+   "model": "gpt-6-luna",
+   "provider": "openai",
+   "response_format": "json_object",
+   "temperature": 0.0,
+   "timeout": 820
+  },
+  "eval_definition_judge": {
+   "concurrency": 8,
+   "items_per_call": 20,
+   "max_tokens": 16384,
+   "model": "gpt-6-luna",
+   "provider": "openai",
+   "response_format": "json_object",
+   "temperature": 0.0,
+   "timeout": 820
+  },
+  "eval_typing_judge": {
+   "concurrency": 8,
+   "items_per_call": 20,
+   "max_tokens": 16384,
+   "model": "gpt-6-luna",
+   "provider": "openai",
+   "response_format": "json_object",
+   "temperature": 0.0,
+   "timeout": 820
+  },
+  "evaluated_summary_chunk": {
+   "max_tokens": 16384,
+   "model": "gpt-6-luna",
+   "provider": "openai",
+   "stream": true,
+   "temperature": 0.0,
+   "timeout": 600
+  },
+  "follow_up_resolution": {
+   "max_tokens": 16384,
+   "model": "gpt-6-luna",
+   "provider": "openai",
+   "temperature": 0.0,
+   "timeout": 820
+  },
+  "geographic_containment": {
+   "max_tokens": 16384,
+   "model": "gpt-6-luna",
+   "provider": "openai",
+   "response_format": "json_object",
+   "temperature": 0.0,
+   "timeout": 820
+  },
+  "insight_gen": {
+   "max_tokens": 16384,
+   "model": "gpt-6.1-terra",
+   "provider": "openai",
+   "reasoning_effort": "none",
+   "response_format": "json_object",
+   "temperature": 0.2,
+   "timeout": 820
+  },
+  "judge_comprehensiveness": {
+   "max_tokens": 16384,
+   "model": "gpt-6.1-terra",
+   "provider": "openai",
+   "reasoning_effort": "none",
+   "response_format": "json_object",
+   "temperature": 0.0,
+   "timeout": 820
+  },
+  "judge_consistency": {
+   "max_tokens": 16384,
+   "model": "gpt-6.1-terra",
+   "provider": "openai",
+   "reasoning_effort": "none",
+   "response_format": "json_object",
+   "temperature": 0.0,
+   "timeout": 820
+  },
+  "judge_gap_detection": {
+   "max_tokens": 16384,
+   "model": "gpt-6.1-terra",
+   "provider": "openai",
+   "reasoning_effort": "none",
+   "response_format": "json_object",
+   "temperature": 0.0,
+   "timeout": 820
+  },
+  "judge_no_hallucination": {
+   "max_tokens": 16384,
+   "model": "gpt-6.1-terra",
+   "provider": "openai",
+   "reasoning_effort": "none",
+   "response_format": "json_object",
+   "temperature": 0.0,
+   "timeout": 820
+  },
+  "match_dedup": {
+   "max_tokens": 64000,
+   "model": "gpt-6.1-terra",
+   "provider": "openai",
+   "reasoning_effort": "none",
+   "response_format": "json_object",
+   "temperature": 0.0,
+   "timeout": 3200
+  },
+  "qa_synthesis": {
+   "max_tokens": 16384,
+   "model": "gpt-6.1-terra",
+   "provider": "openai",
+   "reasoning_effort": "none",
+   "temperature": 0.1,
+   "timeout": 820
+  },
+  "query_decompose": {
+   "max_tokens": 16384,
+   "model": "gpt-6-luna",
+   "provider": "openai",
+   "response_format": "json_object",
+   "temperature": 0.0,
+   "timeout": 820
+  },
+  "question_parse": {
+   "max_tokens": 16384,
+   "model": "gpt-6-luna",
+   "provider": "openai",
+   "response_format": "json_object",
+   "temperature": 0.0,
+   "timeout": 820
+  },
+  "question_relations": {
+   "max_tokens": 16384,
+   "model": "gpt-6-luna",
+   "provider": "openai",
+   "response_format": "json_object",
+   "temperature": 0.0,
+   "timeout": 820
+  },
+  "recommendation_gen": {
+   "max_tokens": 16384,
+   "model": "gpt-6.1-terra",
+   "provider": "openai",
+   "reasoning_effort": "none",
+   "response_format": "json_object",
+   "temperature": 0.2,
+   "timeout": 820
+  },
+  "relationship_extract": {
+   "max_tokens": 16384,
+   "model": "gpt-6-luna",
+   "provider": "openai",
+   "temperature": 0.0,
+   "timeout": 900
+  },
+  "relationship_orphan_check": {
+   "max_tokens": 16384,
+   "model": "gpt-6.1-terra",
+   "provider": "openai",
+   "reasoning_effort": "none",
+   "temperature": 0.0,
+   "timeout": 820
+  },
+  "relationship_repair": {
+   "max_tokens": 16384,
+   "model": "gpt-6-luna",
+   "provider": "openai",
+   "temperature": 0.0,
+   "timeout": 820
+  },
+  "relationship_verify": {
+   "max_tokens": 16384,
+   "model": "gpt-6-luna",
+   "provider": "openai",
+   "temperature": 0.0,
+   "timeout": 820
+  },
+  "retrieval_rounds_plan": {
+   "max_tokens": 16384,
+   "model": "gpt-6-luna",
+   "provider": "openai",
+   "response_format": "json_object",
+   "temperature": 0.0,
+   "timeout": 820
+  },
+  "source_class_relation_judge": {
+   "enabled": true,
+   "max_pairs": 300,
+   "max_tokens": 16384,
+   "model": "gpt-6-luna",
+   "pairs_per_call": 40,
+   "provider": "openai",
+   "response_format": "json_object",
+   "temperature": 0.0,
+   "threshold": 0.83,
+   "timeout": 820
+  },
+  "summary_evaluate": {
+   "max_tokens": 16384,
+   "model": "gpt-6-luna",
+   "provider": "openai",
+   "response_format": "json_object",
+   "temperature": 0.0,
+   "timeout": 820
+  },
+  "summary_merge": {
+   "max_tokens": 16384,
+   "model": "gpt-5.4",
+   "provider": "openai",
+   "response_format": "json_object",
+   "temperature": 0.2,
+   "timeout": 1200
+  },
+  "summary_merge_evaluate": {
+   "max_tokens": 8192,
+   "model": "gpt-5.4",
+   "provider": "openai",
+   "response_format": "json_object",
+   "temperature": 0.0,
+   "timeout": 600
+  },
+  "summary_merge_revise": {
+   "max_tokens": 16384,
+   "model": "gpt-5.4",
+   "provider": "openai",
+   "response_format": "json_object",
+   "temperature": 0.2,
+   "timeout": 1200
+  },
+  "summary_question_gen": {
+   "max_tokens": 16384,
+   "model": "gpt-6-luna",
+   "provider": "openai",
+   "response_format": "json_object",
+   "temperature": 0.0,
+   "timeout": 820
+  },
+  "summary_revise": {
+   "max_tokens": 16384,
+   "model": "gpt-6-luna",
+   "provider": "openai",
+   "stream": true,
+   "temperature": 0.0,
+   "timeout": 600
+  },
+  "table_concept_grouping": {
+   "max_tokens": 8192,
+   "model": "gpt-6-luna",
+   "provider": "openai",
+   "response_format": "json_object",
+   "temperature": 0.0,
+   "timeout": 410
+  },
+  "table_concept_map": {
+   "max_tokens": 16384,
+   "model": "gpt-6.1-terra",
+   "provider": "openai",
+   "reasoning_effort": "none",
+   "response_format": "json_object",
+   "temperature": 0.0,
+   "timeout": 820
+  },
+  "table_extract_page_vision": {
+   "max_tokens": 16384,
+   "model": "gpt-6-luna",
+   "provider": "openai",
+   "response_format": "json_object",
+   "temperature": 0.0,
+   "timeout": 820
+  },
+  "table_extract_vision": {
+   "max_tokens": 16384,
+   "model": "gpt-6-luna",
+   "provider": "openai",
+   "response_format": "json_object",
+   "temperature": 0.0,
+   "timeout": 820
+  },
+  "table_lookups": {
+   "max_tokens": 16384,
+   "model": "gpt-6.1-terra",
+   "provider": "openai",
+   "reasoning_effort": "none",
+   "response_format": "json_object",
+   "temperature": 0.0,
+   "timeout": 820
+  },
+  "table_profile": {
+   "continuation": {
+    "batch": 40,
+    "max_calls": 40,
+    "max_output_tokens": 1500000,
+    "no_progress_calls": 2
+   },
+   "max_tokens": 65536,
+   "max_tokens_by_model": {
+    "claude-opus-4-8": 65536,
+    "claude-sonnet-4-6": 65536,
+    "gpt-6.2-sol": 65536
+   },
+   "model": "gpt-6.2-sol",
+   "provider": "openai",
+   "response_format": "json_object",
+   "stream": true,
+   "temperature": 0.0,
+   "timeout": 600
+  },
+  "table_query_select": {
+   "max_tokens": 4800,
+   "model": "gpt-6.1-terra",
+   "provider": "openai",
+   "reasoning_effort": "none",
+   "response_format": "json_object",
+   "temperature": 0.0,
+   "timeout": 240
+  },
+  "table_refine": {
+   "continuation": {
+    "batch": 15,
+    "max_calls": 40,
+    "max_output_tokens": 1500000,
+    "no_progress_calls": 2
+   },
+   "max_tokens": 32768,
+   "model": "gpt-6.2-sol",
+   "provider": "openai",
+   "response_format": "json_object",
+   "stream": true,
+   "temperature": 0.0,
+   "timeout": 600
+  },
+  "table_verify": {
+   "max_tokens": 16384,
+   "model": "gpt-6.1-terra",
+   "provider": "openai",
+   "reasoning_effort": "none",
+   "response_format": "json_object",
+   "stream": true,
+   "temperature": 0.0,
+   "timeout": 600
+  }
+ }
+}

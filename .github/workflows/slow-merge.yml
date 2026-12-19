@@ -1,0 +1,38 @@
+name: Slow merge test
+
+# One large merge (HP, 32,000 classes), too big for the normal CI run and for a
+# small laptop. Started by hand: Actions -> Slow merge test -> Run workflow.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  slow-merge:
+    name: three-source merge
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Install dependencies
+        run: uv sync --dev --extra hf --extra structured --python 3.12
+
+      # HP is not kept in this repository. A fixed release, read by this test only.
+      - name: Download the Human Phenotype Ontology
+        run: |
+          curl -fsSL --retry 3 -o source_ontologies/pharma_ontologies/hp.owl \
+            http://purl.obolibrary.org/obo/hp/releases/2026-02-16/hp.owl
+          echo "a14600022d7469647f6643be5077600abe956d9d7e16235c1243afa18d01a94a  source_ontologies/pharma_ontologies/hp.owl" | sha256sum -c -
+
+      # -rs names the reason for a skip; the second command fails on one.
+      - name: Run the test
+        run: |
+          uv run --python 3.12 pytest -m slow -rs -v backend/tests/integration/test_merge_three_sources.py | tee result.txt
+          grep -q "1 passed" result.txt

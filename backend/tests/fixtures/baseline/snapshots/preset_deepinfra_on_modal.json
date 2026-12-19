@@ -1,0 +1,662 @@
+{
+ "defaults": {
+  "retries": {
+   "initial_wait_seconds": 1,
+   "max_attempts": 5,
+   "max_wait_seconds": 30,
+   "retry_on_status": [
+    429,
+    500,
+    502,
+    503,
+    504
+   ]
+  }
+ },
+ "tasks": {
+  "alias_judge": {
+   "concurrency": 32,
+   "enabled": true,
+   "fallback_concurrency": 8,
+   "fallback_model": "Qwen/Qwen3.8-27B",
+   "fallback_provider": "deepinfra",
+   "max_tokens": 2048,
+   "model": "modal/qwen27b",
+   "pairs_per_call": 40,
+   "prompt_set": "qwen",
+   "provider": "modal",
+   "response_format": "json_object",
+   "temperature": 0.0,
+   "timeout": 300,
+   "verdict_key": "Qwen/Qwen3.8-27B"
+  },
+  "answer_conversation_turn": {
+   "max_tokens": 2048,
+   "model": "deepseek-ai/DeepSeek-V4.1-Flash",
+   "provider": "deepinfra",
+   "temperature": 0.1,
+   "timeout": 150
+  },
+  "answer_deep_research": {
+   "max_tokens": 8192,
+   "model": "deepseek-ai/DeepSeek-V4.1-Flash",
+   "provider": "deepinfra",
+   "temperature": 0.1,
+   "timeout": 600
+  },
+  "answer_simple_qa": {
+   "max_tokens": 1024,
+   "model": "deepseek-ai/DeepSeek-V4.1-Flash",
+   "provider": "deepinfra",
+   "temperature": 0.0,
+   "timeout": 90
+  },
+  "artifact_chunk_extract": {
+   "max_tokens": 8192,
+   "model": "modal/qwen27b",
+   "provider": "modal",
+   "response_format": "json_object",
+   "temperature": 0.0,
+   "timeout": 600
+  },
+  "artifact_chunk_extract_with_entities": {
+   "max_tokens": 8192,
+   "model": "modal/qwen27b",
+   "provider": "modal",
+   "response_format": "json_object",
+   "temperature": 0.0,
+   "timeout": 600
+  },
+  "artifact_document_summary": {
+   "max_tokens": 1024,
+   "model": "modal/qwen27b",
+   "provider": "modal",
+   "temperature": 0.2,
+   "timeout": 90
+  },
+  "artifact_merge": {
+   "max_tokens": 8192,
+   "model": "modal/qwen27b",
+   "provider": "modal",
+   "response_format": "json_object",
+   "temperature": 0.2,
+   "timeout": 600
+  },
+  "artifact_merge_evaluate": {
+   "max_tokens": 4096,
+   "model": "modal/qwen27b",
+   "provider": "modal",
+   "response_format": "json_object",
+   "temperature": 0.0,
+   "timeout": 300
+  },
+  "artifact_merge_revise": {
+   "max_tokens": 8192,
+   "model": "modal/qwen27b",
+   "provider": "modal",
+   "response_format": "json_object",
+   "temperature": 0.2,
+   "timeout": 600
+  },
+  "chunk_classification": {
+   "max_tokens": 8192,
+   "model": "modal/qwen27b",
+   "provider": "modal",
+   "response_format": "json_object",
+   "temperature": 0.0,
+   "timeout": 600
+  },
+  "chunk_relevance_filter": {
+   "max_tokens": 4096,
+   "model": "deepseek-ai/DeepSeek-V4.1-Flash",
+   "provider": "deepinfra",
+   "response_format": "json_object",
+   "temperature": 0.0,
+   "timeout": 300
+  },
+  "class_pair_judge": {
+   "max_tokens": 4096,
+   "model": "modal/qwen27b",
+   "provider": "modal",
+   "response_format": "json_object",
+   "temperature": 0.0,
+   "timeout": 300
+  },
+  "class_proposal": {
+   "adverse_event_taxonomy": true,
+   "junk_filter": true,
+   "max_instances_per_list": 40,
+   "max_new_classes": 60,
+   "max_tokens": 32768,
+   "model": "modal/qwen27b",
+   "ontology_view": {
+    "full_max_classes": 600,
+    "subtree_max_classes": 600
+   },
+   "prompt_set": "qwen",
+   "provider": "modal",
+   "response_format": "json_object",
+   "salvage_truncated": true,
+   "stream": true,
+   "temperature": 0.0,
+   "timeout": 300
+  },
+  "class_summarization": {
+   "max_tokens": 1024,
+   "model": "modal/qwen27b",
+   "provider": "modal",
+   "temperature": 0.2,
+   "timeout": 90
+  },
+  "class_synonym_judge": {
+   "enabled": true,
+   "max_pairs": 1500,
+   "max_tokens": 4096,
+   "model": "deepseek-ai/DeepSeek-V4.1-Flash",
+   "pairs_per_call": 60,
+   "prompt_set": "deepseek",
+   "provider": "deepinfra",
+   "response_format": "json_object",
+   "temperature": 0.0,
+   "threshold": 0.83,
+   "timeout": 600
+  },
+  "class_validity_judge": {
+   "max_tokens": 6144,
+   "model": "modal/qwen27b",
+   "provider": "modal",
+   "response_format": "json_object",
+   "temperature": 0.0,
+   "timeout": 400
+  },
+  "classification_audit": {
+   "max_tokens": 4096,
+   "model": "modal/qwen27b",
+   "provider": "modal",
+   "response_format": "json_object",
+   "temperature": 0.0,
+   "timeout": 300
+  },
+  "compact_description": {
+   "max_tokens": 2048,
+   "model": "modal/qwen27b",
+   "provider": "modal",
+   "response_format": "json_object",
+   "temperature": 0.0,
+   "timeout": 150
+  },
+  "concept_expansion": {
+   "max_tokens": 1024,
+   "model": "deepseek-ai/DeepSeek-V4.1-Flash",
+   "provider": "deepinfra",
+   "response_format": "json_object",
+   "temperature": 0.0,
+   "timeout": 90
+  },
+  "concept_extract": {
+   "max_tokens": 4096,
+   "model": "modal/qwen27b",
+   "provider": "modal",
+   "response_format": "json_object",
+   "temperature": 0.0,
+   "timeout": 600
+  },
+  "concept_grouping": {
+   "max_tokens": 8192,
+   "model": "modal/qwen27b",
+   "provider": "modal",
+   "response_format": "json_object",
+   "temperature": 0.0,
+   "timeout": 600
+  },
+  "concept_head_judge": {
+   "enabled": true,
+   "groups_per_call": 25,
+   "max_groups": 300,
+   "max_tokens": 4096,
+   "min_members": 3,
+   "model": "deepseek-ai/DeepSeek-V4.1-Flash",
+   "prompt_set": "deepseek",
+   "provider": "deepinfra",
+   "response_format": "json_object",
+   "temperature": 0.0,
+   "timeout": 600
+  },
+  "concept_kind_judge": {
+   "concurrency": 8,
+   "enabled": true,
+   "entities_per_call": 25,
+   "max_tokens": 2048,
+   "model": "deepseek-ai/DeepSeek-V4.1-Flash",
+   "prompt_set": "deepseek",
+   "provider": "deepinfra",
+   "response_format": "json_object",
+   "temperature": 0.0,
+   "timeout": 300
+  },
+  "concept_review": {
+   "enabled": false,
+   "max_tokens": 4096,
+   "model": "moonshotai/Kimi-K3",
+   "prompt_set": "kimi",
+   "provider": "deepinfra",
+   "response_format": "json_object",
+   "temperature": 0.0,
+   "timeout": 300
+  },
+  "document_subject": {
+   "max_tokens": 400,
+   "model": "deepseek-ai/DeepSeek-V4.1-Flash",
+   "provider": "deepinfra",
+   "response_format": "json_object",
+   "temperature": 0.0,
+   "timeout": 90
+  },
+  "document_summarize": {
+   "max_tokens": 8192,
+   "model": "modal/qwen27b",
+   "provider": "modal",
+   "stream": true,
+   "temperature": 0.0,
+   "timeout": 600
+  },
+  "document_type_label": {
+   "max_tokens": 256,
+   "model": "modal/qwen27b",
+   "provider": "modal",
+   "temperature": 0.0,
+   "timeout": 60
+  },
+  "embed_compress": {
+   "max_tokens": 8192,
+   "model": "modal/qwen27b",
+   "provider": "modal",
+   "temperature": 0.2,
+   "timeout": 600
+  },
+  "embeddings": {
+   "batch_size": 100,
+   "dim": 1024,
+   "model": "Qwen/Qwen3-Embedding-4B",
+   "provider": "deepinfra",
+   "query_prefix": "Instruct: Given a question about a document collection, retrieve the passages that contain the facts needed to answer it\nQuery: "
+  },
+  "endpoint_class_review": {
+   "concurrency": 8,
+   "items_per_call": 20,
+   "max_tokens": 4096,
+   "model": "deepseek-ai/DeepSeek-V4.1-Flash",
+   "prompt_set": "deepseek",
+   "provider": "deepinfra",
+   "response_format": "json_object",
+   "temperature": 0.0,
+   "timeout": 300
+  },
+  "entity_extract": {
+   "max_tokens": 8192,
+   "model": "modal/qwen27b",
+   "provider": "modal",
+   "response_format": "json_object",
+   "temperature": 0.0,
+   "timeout": 600
+  },
+  "entity_probes": {
+   "max_tokens": 1024,
+   "model": "deepseek-ai/DeepSeek-V4.1-Flash",
+   "provider": "deepinfra",
+   "response_format": "json_object",
+   "temperature": 0.0,
+   "timeout": 90
+  },
+  "entity_validate": {
+   "max_tokens": 4096,
+   "model": "modal/qwen27b",
+   "provider": "modal",
+   "response_format": "json_object",
+   "temperature": 0.0,
+   "timeout": 300
+  },
+  "eval_definition_judge": {
+   "concurrency": 8,
+   "items_per_call": 20,
+   "max_tokens": 4096,
+   "model": "deepseek-ai/DeepSeek-V4.1-Flash",
+   "prompt_set": "deepseek",
+   "provider": "deepinfra",
+   "response_format": "json_object",
+   "temperature": 0.0,
+   "timeout": 300
+  },
+  "eval_typing_judge": {
+   "concurrency": 8,
+   "items_per_call": 20,
+   "max_tokens": 4096,
+   "model": "deepseek-ai/DeepSeek-V4.1-Flash",
+   "prompt_set": "deepseek",
+   "provider": "deepinfra",
+   "response_format": "json_object",
+   "temperature": 0.0,
+   "timeout": 300
+  },
+  "evaluated_summary_chunk": {
+   "max_tokens": 8192,
+   "model": "modal/qwen27b",
+   "provider": "modal",
+   "stream": true,
+   "temperature": 0.0,
+   "timeout": 600
+  },
+  "follow_up_resolution": {
+   "max_tokens": 512,
+   "model": "deepseek-ai/DeepSeek-V4.1-Flash",
+   "provider": "deepinfra",
+   "temperature": 0.0,
+   "timeout": 90
+  },
+  "geographic_containment": {
+   "max_tokens": 4096,
+   "model": "modal/qwen27b",
+   "provider": "modal",
+   "response_format": "json_object",
+   "temperature": 0.0,
+   "timeout": 240
+  },
+  "insight_gen": {
+   "max_tokens": 2048,
+   "model": "modal/qwen27b",
+   "provider": "modal",
+   "response_format": "json_object",
+   "temperature": 0.2,
+   "timeout": 150
+  },
+  "judge_comprehensiveness": {
+   "max_tokens": 1024,
+   "model": "deepseek-ai/DeepSeek-V4.1-Flash",
+   "prompt_set": "deepseek",
+   "provider": "deepinfra",
+   "response_format": "json_object",
+   "temperature": 0.0,
+   "timeout": 90
+  },
+  "judge_consistency": {
+   "max_tokens": 2048,
+   "model": "deepseek-ai/DeepSeek-V4.1-Flash",
+   "prompt_set": "deepseek",
+   "provider": "deepinfra",
+   "response_format": "json_object",
+   "temperature": 0.0,
+   "timeout": 150
+  },
+  "judge_gap_detection": {
+   "max_tokens": 1024,
+   "model": "deepseek-ai/DeepSeek-V4.1-Flash",
+   "prompt_set": "deepseek",
+   "provider": "deepinfra",
+   "response_format": "json_object",
+   "temperature": 0.0,
+   "timeout": 90
+  },
+  "judge_no_hallucination": {
+   "max_tokens": 1024,
+   "model": "deepseek-ai/DeepSeek-V4.1-Flash",
+   "prompt_set": "deepseek",
+   "provider": "deepinfra",
+   "response_format": "json_object",
+   "temperature": 0.0,
+   "timeout": 90
+  },
+  "match_dedup": {
+   "audit": true,
+   "embed_concurrency": 8,
+   "index_build_mem_mb": 256,
+   "index_build_workers": 0,
+   "judge_batch": 60,
+   "judge_concurrency": 24,
+   "k": 10,
+   "keep_staging": false,
+   "max_group": 25,
+   "max_tokens": 32768,
+   "method": "pairwise",
+   "model": "modal/qwen27b",
+   "provider": "modal",
+   "response_format": "json_object",
+   "stream": true,
+   "t_hi": null,
+   "t_lo": 0.85,
+   "temperature": 0.0,
+   "timeout": 300
+  },
+  "qa_synthesis": {
+   "max_tokens": 4096,
+   "model": "deepseek-ai/DeepSeek-V4.1-Flash",
+   "provider": "deepinfra",
+   "temperature": 0.1,
+   "timeout": 300
+  },
+  "query_decompose": {
+   "max_tokens": 1024,
+   "model": "deepseek-ai/DeepSeek-V4.1-Flash",
+   "provider": "deepinfra",
+   "response_format": "json_object",
+   "temperature": 0.0,
+   "timeout": 90
+  },
+  "question_parse": {
+   "max_tokens": 1024,
+   "model": "deepseek-ai/DeepSeek-V4.1-Flash",
+   "provider": "deepinfra",
+   "response_format": "json_object",
+   "temperature": 0.0,
+   "timeout": 90
+  },
+  "question_relations": {
+   "max_tokens": 1024,
+   "model": "deepseek-ai/DeepSeek-V4.1-Flash",
+   "provider": "deepinfra",
+   "response_format": "json_object",
+   "temperature": 0.0,
+   "timeout": 90
+  },
+  "recommendation_gen": {
+   "max_tokens": 2048,
+   "model": "modal/qwen27b",
+   "provider": "modal",
+   "response_format": "json_object",
+   "temperature": 0.2,
+   "timeout": 150
+  },
+  "relationship_extract": {
+   "evidence_context": "heading",
+   "max_tokens": 16384,
+   "model": "deepseek-ai/DeepSeek-V4.1-Flash",
+   "prompt_set": "deepseek",
+   "provider": "deepinfra",
+   "temperature": 0.0,
+   "timeout": 900
+  },
+  "relationship_orphan_check": {
+   "max_tokens": 8192,
+   "model": "modal/qwen27b",
+   "provider": "modal",
+   "temperature": 0.0,
+   "timeout": 420
+  },
+  "relationship_repair": {
+   "max_tokens": 2048,
+   "model": "deepseek-ai/DeepSeek-V4.1-Flash",
+   "prompt_set": "deepseek",
+   "provider": "deepinfra",
+   "temperature": 0.0,
+   "timeout": 120
+  },
+  "relationship_verify": {
+   "max_tokens": 8192,
+   "model": "modal/qwen27b",
+   "prompt_set": "qwen",
+   "provider": "modal",
+   "temperature": 0.0,
+   "timeout": 420
+  },
+  "retrieval_rounds_plan": {
+   "max_tokens": 1024,
+   "model": "deepseek-ai/DeepSeek-V4.1-Flash",
+   "provider": "deepinfra",
+   "response_format": "json_object",
+   "temperature": 0.0,
+   "timeout": 90
+  },
+  "source_class_relation_judge": {
+   "enabled": true,
+   "max_pairs": 300,
+   "max_tokens": 8192,
+   "model": "deepseek-ai/DeepSeek-V4.1-Flash",
+   "pairs_per_call": 40,
+   "prompt_set": "deepseek",
+   "provider": "deepinfra",
+   "response_format": "json_object",
+   "temperature": 0.0,
+   "threshold": 0.83,
+   "timeout": 600
+  },
+  "summary_evaluate": {
+   "max_tokens": 4096,
+   "model": "modal/qwen27b",
+   "provider": "modal",
+   "response_format": "json_object",
+   "temperature": 0.0,
+   "timeout": 300
+  },
+  "summary_merge": {
+   "max_tokens": 16384,
+   "model": "modal/qwen27b",
+   "provider": "modal",
+   "response_format": "json_object",
+   "temperature": 0.2,
+   "timeout": 1200
+  },
+  "summary_merge_evaluate": {
+   "max_tokens": 8192,
+   "model": "modal/qwen27b",
+   "provider": "modal",
+   "response_format": "json_object",
+   "temperature": 0.0,
+   "timeout": 600
+  },
+  "summary_merge_revise": {
+   "max_tokens": 16384,
+   "model": "modal/qwen27b",
+   "provider": "modal",
+   "response_format": "json_object",
+   "temperature": 0.2,
+   "timeout": 1200
+  },
+  "summary_question_gen": {
+   "max_tokens": 4096,
+   "model": "modal/qwen27b",
+   "provider": "modal",
+   "response_format": "json_object",
+   "temperature": 0.0,
+   "timeout": 300
+  },
+  "summary_revise": {
+   "max_tokens": 8192,
+   "model": "modal/qwen27b",
+   "provider": "modal",
+   "stream": true,
+   "temperature": 0.0,
+   "timeout": 600
+  },
+  "table_concept_grouping": {
+   "max_tokens": 2048,
+   "model": "modal/qwen27b",
+   "provider": "modal",
+   "response_format": "json_object",
+   "temperature": 0.0,
+   "timeout": 150
+  },
+  "table_concept_map": {
+   "max_tokens": 8192,
+   "model": "modal/qwen27b",
+   "provider": "modal",
+   "response_format": "json_object",
+   "stream": true,
+   "temperature": 0.0,
+   "timeout": 300
+  },
+  "table_extract_page_vision": {
+   "max_retries": 1,
+   "max_tokens": 8192,
+   "model": "Qwen/Qwen3-VL-235B-A22B-Instruct",
+   "provider": "deepinfra",
+   "response_format": "json_object",
+   "temperature": 0.0,
+   "timeout": 750
+  },
+  "table_extract_vision": {
+   "max_tokens": 4096,
+   "model": "Qwen/Qwen3-VL-235B-A22B-Instruct",
+   "provider": "deepinfra",
+   "response_format": "json_object",
+   "temperature": 0.0,
+   "timeout": 420
+  },
+  "table_lookups": {
+   "max_tokens": 8192,
+   "model": "modal/qwen27b",
+   "provider": "modal",
+   "response_format": "json_object",
+   "stream": true,
+   "temperature": 0.0,
+   "timeout": 300
+  },
+  "table_profile": {
+   "continuation": {
+    "batch": 40,
+    "max_calls": 40,
+    "max_output_tokens": 1500000,
+    "no_progress_calls": 2
+   },
+   "max_tokens": 32768,
+   "model": "modal/qwen27b",
+   "prompt_set": "qwen",
+   "provider": "modal",
+   "response_format": "json_object",
+   "salvage_truncated": true,
+   "stream": true,
+   "temperature": 0.0,
+   "timeout": 300
+  },
+  "table_query_select": {
+   "max_tokens": 4096,
+   "model": "deepseek-ai/DeepSeek-V4.1-Flash",
+   "provider": "deepinfra",
+   "response_format": "json_object",
+   "temperature": 0.0,
+   "timeout": 240
+  },
+  "table_refine": {
+   "continuation": {
+    "batch": 15,
+    "max_calls": 40,
+    "max_output_tokens": 1500000,
+    "no_progress_calls": 2
+   },
+   "max_tokens": 32768,
+   "model": "modal/qwen27b",
+   "provider": "modal",
+   "response_format": "json_object",
+   "stream": true,
+   "temperature": 0.0,
+   "timeout": 300
+  },
+  "table_verify": {
+   "max_tokens": 8192,
+   "model": "modal/qwen27b",
+   "provider": "modal",
+   "response_format": "json_object",
+   "stream": true,
+   "temperature": 0.0,
+   "timeout": 300
+  }
+ }
+}

@@ -15,8 +15,8 @@ pytestmark = pytest.mark.skipif(
     not _SAFE, reason="set ONTOLOGY_BUILD_TEST_DSN to a migrated database named *_test")
 
 FOAF = "http://xmlns.com/foaf/0.1/Person"
-OCRE = "http://purl.org/net/OCRe/OCRe.owl#OCRE400076"
-STUDENT = "http://purl.org/net/OCRe/OCRe.owl#Student"
+TRIAL = "https://example.org/yegi-test/trials/general.owl#TRL400076"
+STUDENT = "https://example.org/yegi-test/trials/general.owl#Student"
 
 
 def _ref(i):
@@ -24,10 +24,10 @@ def _ref(i):
 
 
 CLASSES = {
-    FOAF: {"name": "Person", "equivalent_to": [_ref(OCRE)], "primary_class_iri": FOAF},
-    OCRE: {"name": "OCRE400076", "labels": ["Person"], "equivalent_to": [_ref(FOAF)],
+    FOAF: {"name": "Person", "equivalent_to": [_ref(TRIAL)], "primary_class_iri": FOAF},
+    TRIAL: {"name": "TRL400076", "labels": ["Person"], "equivalent_to": [_ref(FOAF)],
            "primary_class_iri": FOAF},
-    STUDENT: {"name": "Student", "superclasses": [_ref(OCRE)]},
+    STUDENT: {"name": "Student", "superclasses": [_ref(TRIAL)]},
 }
 
 
@@ -63,14 +63,14 @@ async def test_import_sets_primary_and_walk_crosses_equivalence(db):
 
     await _materialize_ontology_edges(CLASSES)
     assert await _apply_primary_classes(CLASSES) == 1
-    assert await _load_secondary_map() == {OCRE: FOAF}
+    assert await _load_secondary_map() == {TRIAL: FOAF}
 
     async with db() as s:
         ids = dict((await s.execute(text("SELECT iri, id FROM graphrag.ontology_classes"))).all())
-        # A question matching foaf:Person reaches Student, typed under OCRe's
+        # A question matching foaf:Person reaches Student, typed under the test ontology's
         # Person (its equivalent), with the subclass hop counted once.
         sub = await retrieval_sql.fetch_class_subtree(s, [ids[FOAF]], max_depth=1)
-    assert {ids[FOAF], ids[OCRE], ids[STUDENT]} <= sub
+    assert {ids[FOAF], ids[TRIAL], ids[STUDENT]} <= sub
 
     # Re-import with the group dissolved clears the stale primary.
     plain = {k: {kk: vv for kk, vv in v.items() if kk != "primary_class_iri"} for k, v in CLASSES.items()}

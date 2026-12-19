@@ -49,6 +49,8 @@
         <rdfs:label>Domain Concepts</rdfs:label>
         <owl:versionInfo>2.0</owl:versionInfo>
         <rdfs:comment>YEGI's compact concept layer for finance, pharma, and manufacturing and supply chain. Types (rdfs:subClassOf) anchor newly minted concept classes in the prune-expand pipeline; concept areas (skos, via inConceptArea and skos:broader) route broad questions to the concepts they cover. Each class is dual-typed owl:Class and skos:Concept. Maintained by the curator.</rdfs:comment>
+        <dcterms:license rdf:resource="https://creativecommons.org/licenses/by/4.0/"/>
+        <dcterms:rights>Copyright 2026 Veerla Venkata Ram Rao. Licensed under CC BY 4.0.</dcterms:rights>
     </owl:Ontology>
 
     <!-- Annotation properties -->

@@ -1,0 +1,13 @@
+{
+ "answer_simple_qa": "58325fe87072f5cc",
+ "chunk_classification": "ac4d9d5452be5722",
+ "class_proposal": "dc74c04f9014312d",
+ "entity_extract": "e5ce4d2d4ed8fb92",
+ "match_dedup": "ab9c753eaa29b379",
+ "query_decompose": "4a41f63a7923f61d",
+ "question_parse": "afe713a2179b1896",
+ "question_relations": "56d4510b3b43e4ab",
+ "relationship_extract": "0cfa5a2847512d27",
+ "relationship_orphan_check": "f0cafefc01e55619",
+ "relationship_verify": "d2395205ff829b8f"
+}

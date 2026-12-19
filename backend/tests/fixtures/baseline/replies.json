@@ -1,0 +1,376 @@
+[
+ {
+  "task": "chunk_classification",
+  "contains": [
+   "Results of the Lumen-1 trial"
+  ],
+  "reply": {
+   "relevant_iris": [
+    "https://example.org/yegi-test/trials/trials.owl#TRL0201",
+    "https://example.org/yegi-test/trials/trials.owl#TRL0204",
+    "https://example.org/yegi-test/trials/general.owl#TRL0003",
+    "https://example.org/yegi-test/trials/design.owl#TRL0101"
+   ]
+  }
+ },
+ {
+  "task": "chunk_classification",
+  "contains": [
+   "Company profile: Norvane"
+  ],
+  "reply": {
+   "relevant_iris": [
+    "https://example.org/yegi-test/trials/general.owl#TRL0003",
+    "https://example.org/yegi-test/trials/general.owl#TRL0002"
+   ]
+  }
+ },
+ {
+  "task": "chunk_classification",
+  "contains": [
+   "Safety note on Zelorin"
+  ],
+  "reply": {
+   "relevant_iris": [
+    "https://example.org/yegi-test/trials/trials.owl#TRL0206"
+   ]
+  }
+ },
+ {
+  "task": "class_proposal",
+  "contains": [
+   "Results of the Lumen-1 trial"
+  ],
+  "reply": {
+   "MATCHES FOUND": [
+    {
+     "IRI": "https://example.org/yegi-test/trials/trials.owl#TRL0201",
+     "TEXT_SNIPPET": "Lumen-1 trial"
+    },
+    {
+     "IRI": "https://example.org/yegi-test/trials/trials.owl#TRL0204",
+     "TEXT_SNIPPET": "Zelorin"
+    }
+   ],
+   "MATCH NOT FOUND": [
+    {
+     "LABEL": "SleepDisorder",
+     "DESCRIPTION": "A lasting problem with sleep.",
+     "PARENT_LABEL": "Trial thing"
+    }
+   ],
+   "MATCH NOT FOUND RELATIONS": []
+  }
+ },
+ {
+  "task": "class_proposal",
+  "contains": [
+   "Company profile: Norvane"
+  ],
+  "reply": {
+   "MATCHES FOUND": [
+    {
+     "IRI": "https://example.org/yegi-test/trials/general.owl#TRL0003",
+     "TEXT_SNIPPET": "Norvane Therapeutics"
+    },
+    {
+     "IRI": "https://example.org/yegi-test/trials/general.owl#TRL0002",
+     "TEXT_SNIPPET": "Maren Oduya"
+    }
+   ],
+   "MATCH NOT FOUND": [
+    {
+     "LABEL": "MedicineMaker",
+     "DESCRIPTION": "An organization that makes medicines.",
+     "PARENT_LABEL": "Organization"
+    }
+   ],
+   "MATCH NOT FOUND RELATIONS": [
+    {
+     "LABEL": "makesMedicine",
+     "DESCRIPTION": "The maker produces the medicine.",
+     "DOMAIN": "MedicineMaker",
+     "RANGE": "Medicine"
+    }
+   ]
+  }
+ },
+ {
+  "task": "class_proposal",
+  "contains": [
+   "Safety note on Zelorin"
+  ],
+  "reply": {
+   "MATCHES FOUND": [
+    {
+     "IRI": "https://example.org/yegi-test/trials/trials.owl#TRL0206",
+     "TEXT_SNIPPET": "headache"
+    }
+   ],
+   "MATCH NOT FOUND": [],
+   "MATCH NOT FOUND RELATIONS": []
+  }
+ },
+ {
+  "task": "match_dedup",
+  "contains": [],
+  "reply": "@same_as_input"
+ },
+ {
+  "task": "concept_grouping",
+  "contains": [],
+  "reply": {}
+ },
+ {
+  "task": "classification_audit",
+  "contains": [],
+  "reply": {}
+ },
+ {
+  "task": "question_parse",
+  "contains": [
+   "Lumen-1"
+  ],
+  "reply": {
+   "entities": [
+    "Lumen-1"
+   ],
+   "classes": [
+    "organization"
+   ],
+   "time_terms": [],
+   "intent": "factoid"
+  }
+ },
+ {
+  "task": "question_relations",
+  "contains": [
+   "Lumen-1"
+  ],
+  "reply": {
+   "relations": [
+    {
+     "subject": {
+      "text": "organization",
+      "kind": "unknown"
+     },
+     "relation": "sponsors",
+     "object": {
+      "text": "Lumen-1",
+      "kind": "entity"
+     }
+    }
+   ]
+  }
+ },
+ {
+  "task": "concept_expansion",
+  "contains": [],
+  "reply": {
+   "related_classes": []
+  }
+ },
+ {
+  "task": "query_decompose",
+  "contains": [],
+  "reply": {
+   "sub_questions": []
+  }
+ },
+ {
+  "task": "relationship_verify",
+  "contains": [
+   "Norvane Therapeutics sponsors the Lumen-1 trial."
+  ],
+  "reply": {
+   "verdicts": [
+    {
+     "index": 0,
+     "verdict": "supported",
+     "reason": "stated"
+    },
+    {
+     "index": 1,
+     "verdict": "supported",
+     "reason": "stated"
+    }
+   ]
+  }
+ },
+ {
+  "task": "entity_extract",
+  "contains": [
+   "Results of the Lumen-1 trial"
+  ],
+  "reply": {
+   "entities": [
+    {
+     "canonical_name": "Norvane Therapeutics",
+     "short_name": "Norvane",
+     "class_iri": "https://example.org/yegi-test/trials/general.owl#TRL0003",
+     "confidence": 0.95
+    },
+    {
+     "canonical_name": "Lumen-1",
+     "short_name": "Lumen-1",
+     "class_iri": "https://example.org/yegi-test/trials/trials.owl#TRL0201",
+     "confidence": 0.95
+    },
+    {
+     "canonical_name": "Zelorin",
+     "short_name": "Zelorin",
+     "class_iri": "https://example.org/yegi-test/trials/trials.owl#TRL0204",
+     "confidence": 0.95
+    }
+   ]
+  }
+ },
+ {
+  "task": "entity_extract",
+  "contains": [
+   "Company profile: Norvane"
+  ],
+  "reply": {
+   "entities": [
+    {
+     "canonical_name": "Norvane Therapeutics",
+     "short_name": "Norvane",
+     "class_iri": "https://example.org/yegi-test/trials/general.owl#TRL0003",
+     "confidence": 0.95
+    },
+    {
+     "canonical_name": "Maren Oduya",
+     "short_name": "Maren Oduya",
+     "class_iri": "https://example.org/yegi-test/trials/general.owl#TRL0002",
+     "confidence": 0.95
+    },
+    {
+     "canonical_name": "Zelorin",
+     "short_name": "Zelorin",
+     "class_iri": "https://example.org/yegi-test/trials/trials.owl#TRL0204",
+     "confidence": 0.95
+    }
+   ]
+  }
+ },
+ {
+  "task": "entity_extract",
+  "contains": [
+   "Safety note on Zelorin"
+  ],
+  "reply": {
+   "entities": [
+    {
+     "canonical_name": "Zelorin",
+     "short_name": "Zelorin",
+     "class_iri": "https://example.org/yegi-test/trials/trials.owl#TRL0204",
+     "confidence": 0.95
+    },
+    {
+     "canonical_name": "Lumen-1",
+     "short_name": "Lumen-1",
+     "class_iri": "https://example.org/yegi-test/trials/trials.owl#TRL0201",
+     "confidence": 0.95
+    }
+   ]
+  }
+ },
+ {
+  "task": "relationship_extract",
+  "contains": [
+   "Results of the Lumen-1 trial"
+  ],
+  "reply": {
+   "relationships": [
+    {
+     "subject": "Norvane Therapeutics",
+     "predicate_iri": "https://example.org/yegi-test/trials/trials.owl#sponsors",
+     "object": "Lumen-1",
+     "evidence": "Norvane Therapeutics sponsors the Lumen-1 trial.",
+     "confidence": 0.9
+    },
+    {
+     "subject": "Lumen-1",
+     "predicate_iri": "https://example.org/yegi-test/trials/trials.owl#tests",
+     "object": "Zelorin",
+     "evidence": "The Lumen-1 trial tests Zelorin in adults with chronic sleep loss.",
+     "confidence": 0.9
+    },
+    {
+     "subject": "Zelorin",
+     "predicate_iri": "https://example.org/yegi-test/trials/trials.owl#tests",
+     "object": "Norvane Therapeutics",
+     "evidence": "This sentence is not in the passage.",
+     "confidence": 0.9
+    }
+   ]
+  }
+ },
+ {
+  "task": "relationship_extract",
+  "contains": [
+   "Company profile: Norvane"
+  ],
+  "reply": {
+   "relationships": []
+  }
+ },
+ {
+  "task": "relationship_extract",
+  "contains": [
+   "Safety note on Zelorin"
+  ],
+  "reply": {
+   "relationships": []
+  }
+ },
+ {
+  "task": "relationship_orphan_check",
+  "contains": [
+   "Company profile: Norvane"
+  ],
+  "reply": {
+   "relationships": [],
+   "no_relationship": [
+    {
+     "entity": "Norvane Therapeutics",
+     "reason": "no_partner"
+    },
+    {
+     "entity": "Maren Oduya",
+     "reason": "no_partner"
+    },
+    {
+     "entity": "Zelorin",
+     "reason": "no_partner"
+    }
+   ]
+  }
+ },
+ {
+  "task": "relationship_orphan_check",
+  "contains": [
+   "Safety note on Zelorin"
+  ],
+  "reply": {
+   "relationships": [],
+   "no_relationship": [
+    {
+     "entity": "Zelorin",
+     "reason": "no_partner"
+    },
+    {
+     "entity": "Lumen-1",
+     "reason": "no_partner"
+    }
+   ]
+  }
+ },
+ {
+  "task": "answer_simple_qa",
+  "contains": [
+   "Results of the Lumen-1 trial"
+  ],
+  "reply": "Norvane Therapeutics sponsors the Lumen-1 trial [viao:Chunk_82582f842d9a2e2c_0000]. [viao:Chunk_0000000000000000_0000]"
+ }
+]

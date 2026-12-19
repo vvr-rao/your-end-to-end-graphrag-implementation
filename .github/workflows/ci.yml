@@ -59,7 +59,7 @@ jobs:
         # The fast suite (-m 'not slow', from pyproject addopts) needs no
         # live Postgres -- DB/large-ontology tests are @slow or self-skip.
         # Coverage is printed to the CI log only; not published anywhere.
-        run: uv run --python ${{ matrix.python-version }} pytest --cov --cov-report=term-missing
+        run: uv run --python ${{ matrix.python-version }} pytest -rs --cov --cov-report=term-missing
 
   cross-platform-helpers:
     # Verify the cross-platform skill helpers + durable-run harness on all three
@@ -102,7 +102,7 @@ jobs:
       # libraries (libgobject) that the macOS/Windows runners do not ship.
       - name: Test structured-data downloaders (cross-platform)
         run: >-
-          uv run --python 3.12 pytest -v
+          uv run --python 3.12 pytest -v -rs
           backend/tests/unit/test_structured_core.py
           backend/tests/unit/test_structured_sources.py
           backend/tests/unit/test_source_doc_downloaders.py
@@ -118,7 +118,7 @@ jobs:
       # need Postgres (ONTOLOGY_BUILD_TEST_DSN) and skip here.
       - name: Test ontology-build units (cross-platform)
         run: >-
-          uv run --python 3.12 pytest -v
+          uv run --python 3.12 pytest -v -rs
           backend/tests/unit/test_class_junk_filter.py
           backend/tests/unit/test_pairwise_dedup.py
           backend/tests/unit/test_dedup_audit.py
@@ -146,6 +146,13 @@ jobs:
           backend/tests/unit/test_bracket_links.py
           backend/tests/unit/test_deploy_smoke.py
           backend/tests/unit/test_render_branch_sync.py
+          backend/tests/unit/test_notice_and_licenses.py
+
+      # Baseline of today's behaviour: presets, cache keys, CLI flags, REST and
+      # MCP surface, a small ontology build, and known defects (strict xfail).
+      # The database parts need Postgres and skip here; the Linux job runs them.
+      - name: Test baselines (cross-platform)
+        run: uv run --python 3.12 pytest -v -rsxX backend/tests/baseline
 
       # Structured-data support: discovery, profiling, the two-tier metadata
       # cache (atomic UTF-8 writes, cache hits make zero LLM calls), the SQL
@@ -154,7 +161,7 @@ jobs:
       # parts. test_structured_db needs Postgres and self-skips here.
       - name: Test structured-data pipeline (cross-platform)
         run: >-
-          uv run --python 3.12 pytest -v
+          uv run --python 3.12 pytest -v -rs
           backend/tests/unit/test_structured_discovery.py
           backend/tests/unit/test_structured_profiling.py
           backend/tests/unit/test_structured_cache.py
