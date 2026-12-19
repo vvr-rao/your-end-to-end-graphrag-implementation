@@ -15,7 +15,7 @@ import os
 import re
 import sys
 import time
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -25,7 +25,7 @@ from groq import AsyncGroq
 from openai import AsyncOpenAI
 
 from backend.app.core.config import Settings, get_settings
-from backend.app.services import retry_policy
+from backend.app.services import retry_policy, supervised
 from backend.app.services.token_budget import count_tokens
 
 log = logging.getLogger("llm_router")
@@ -789,6 +789,14 @@ def _dump_cost_reports() -> None:
 _FALLBACK_TOKEN_RATIO = {"anthropic": 2.0}
 
 
+def _wait_as_told(usual: Any) -> Any:
+    """The usual backoff, or longer when the provider's Retry-After says so."""
+    def wait(state: tenacity.RetryCallState) -> float:
+        exc = state.outcome.exception() if state.outcome else None
+        return max(usual(state), retry_policy.retry_after(exc))
+    return wait
+
+
 class LLMRouter:
     """Single entry point for all chat calls. Caller supplies a task name
     (one of the keys in config/models.yaml::tasks); the router picks the
@@ -1063,77 +1071,90 @@ class LLMRouter:
         # a per-call larger output budget brings its own time budget (the
         # same tokens/20 floor the task configs follow)
         timeout = max(timeout, max_tokens // 20)
-        retryer = self._make_retryer(task, provider_name, model)
 
         self._preflight_size(
             task, model, system=system, user=user,
             cache_prefix=cache_prefix, max_tokens=max_tokens,
         )
 
-        async for attempt in retryer:
-            with attempt:
-                started = time.monotonic()
-                result = await provider.chat(
-                    model=model,
-                    system=system,
-                    user=user,
-                    temperature=float(spec.get("temperature", 0.0)),
-                    max_tokens=max_tokens,
-                    timeout=timeout,
-                    response_format=spec.get("response_format"),
-                    cache_prefix=cache_prefix,
-                    stream=bool(spec.get("stream", False)),
-                    # Only sent when the task sets it, so non-deepinfra calls
-                    # are unchanged (_validate_thinking rejects it elsewhere).
-                    **({"thinking": bool(spec["thinking"])} if "thinking" in spec else {}),
-                    # Only sent when the task sets it (validated to OpenAI
-                    # reasoning models by _validate_reasoning_effort).
-                    **({"reasoning_effort": str(spec["reasoning_effort"]).lower()}
-                       if spec.get("reasoning_effort") is not None else {}),
-                )
-                elapsed = time.monotonic() - started
-                result.requested_max_tokens = requested
-                result.effective_max_tokens = max_tokens
-                result.attempts = attempt.retry_state.attempt_number
-                if result.reasoning_tokens:
-                    self._reasoning_by_task[task] = self._reasoning_by_task.get(task, 0) + result.reasoning_tokens
-                fin = self._finish_by_task.setdefault(task, {})
-                fin[str(result.finish_reason)] = fin.get(str(result.finish_reason), 0) + 1
-                if result.attempts and result.attempts > 1:
-                    self._retries_by_task[task] = self._retries_by_task.get(task, 0) + result.attempts - 1
-                # A call sitting near its deadline is the signal that precedes a
-                # timeout-and-retry spiral. Without it, a healthy-but-slow run is
-                # indistinguishable from a deadlocked one from the outside --
-                # which is exactly how a working run got killed after an hour.
-                self._warn_if_near_deadline(
-                    task=task, provider_name=provider_name, model=model,
-                    elapsed=elapsed, timeout=timeout, max_tokens=max_tokens,
-                    result=result,
-                )
-                if result.cost_usd:
-                    self._total_cost_usd += result.cost_usd
-                    self._cost_by_task[task] = self._cost_by_task.get(task, 0.0) + result.cost_usd
-                self._calls_by_task[task] = self._calls_by_task.get(task, 0) + 1
-                self._in_tokens_by_task[task] = (
-                    self._in_tokens_by_task.get(task, 0) + (result.prompt_tokens or 0)
-                )
-                self._seconds_by_task[task] = self._seconds_by_task.get(task, 0.0) + elapsed
-                if result.completion_tokens:
-                    self._out_tokens_by_task.setdefault(task, []).append(
-                        result.completion_tokens
-                    )
-                # Prompt-cache accounting. OpenAI reports prompt_tokens INCLUDING
-                # the cached portion; Anthropic reports input_tokens EXCLUDING it.
-                read = result.cache_read_tokens or 0
-                write = result.cache_write_tokens or 0
-                prompt = result.prompt_tokens or 0
-                # DeepInfra is OpenAI-compatible: prompt_tokens includes cached.
-                full = (prompt - read) if result.provider in ("openai", "deepinfra", "modal") else prompt
-                self._cache_read_tokens += read
-                self._cache_write_tokens += write
-                self._input_full_tokens += max(0, full)
-                return result
-        raise RuntimeError(f"LLM call for task '{task}' exhausted retries")
+        kwargs: dict[str, Any] = dict(
+            model=model,
+            system=system,
+            user=user,
+            temperature=float(spec.get("temperature", 0.0)),
+            max_tokens=max_tokens,
+            timeout=timeout,
+            response_format=spec.get("response_format"),
+            cache_prefix=cache_prefix,
+            stream=bool(spec.get("stream", False)),
+            # Only sent when the task sets it, so non-deepinfra calls
+            # are unchanged (_validate_thinking rejects it elsewhere).
+            **({"thinking": bool(spec["thinking"])} if "thinking" in spec else {}),
+            # Only sent when the task sets it (validated to OpenAI
+            # reasoning models by _validate_reasoning_effort).
+            **({"reasoning_effort": str(spec["reasoning_effort"]).lower()}
+               if spec.get("reasoning_effort") is not None else {}),
+        )
+        started = time.monotonic()
+
+        async def send() -> ChatResult:
+            nonlocal started
+            async for attempt in self._make_retryer(task, provider_name, model):
+                with attempt:
+                    started = time.monotonic()
+                    reply = await provider.chat(**kwargs)
+                    reply.attempts = attempt.retry_state.attempt_number
+                    return reply
+            raise RuntimeError(f"LLM call for task '{task}' exhausted retries")
+
+        # In a run of `cli ingest`, a reply this run already paid for is used again.
+        request = {"task": task, "provider": provider_name, **{k: v for k, v in kwargs.items() if k != "timeout"}}
+        result: ChatResult = await supervised.paid_call(
+            request, send, pack=asdict,
+            unpack=lambda saved: ChatResult(**{**saved, "cost_usd": 0.0}),
+            usage=lambda r: {"provider": r.provider, "model": r.model, "in": r.prompt_tokens,
+                             "out": r.completion_tokens, "cost_usd": r.cost_usd})
+        elapsed = time.monotonic() - started
+        result.requested_max_tokens = requested
+        result.effective_max_tokens = max_tokens
+        if result.reasoning_tokens:
+            self._reasoning_by_task[task] = self._reasoning_by_task.get(task, 0) + result.reasoning_tokens
+        fin = self._finish_by_task.setdefault(task, {})
+        fin[str(result.finish_reason)] = fin.get(str(result.finish_reason), 0) + 1
+        if result.attempts and result.attempts > 1:
+            self._retries_by_task[task] = self._retries_by_task.get(task, 0) + result.attempts - 1
+        # A call sitting near its deadline is the signal that precedes a
+        # timeout-and-retry spiral. Without it, a healthy-but-slow run is
+        # indistinguishable from a deadlocked one from the outside --
+        # which is exactly how a working run got killed after an hour.
+        self._warn_if_near_deadline(
+            task=task, provider_name=provider_name, model=model,
+            elapsed=elapsed, timeout=timeout, max_tokens=max_tokens,
+            result=result,
+        )
+        if result.cost_usd:
+            self._total_cost_usd += result.cost_usd
+            self._cost_by_task[task] = self._cost_by_task.get(task, 0.0) + result.cost_usd
+        self._calls_by_task[task] = self._calls_by_task.get(task, 0) + 1
+        self._in_tokens_by_task[task] = (
+            self._in_tokens_by_task.get(task, 0) + (result.prompt_tokens or 0)
+        )
+        self._seconds_by_task[task] = self._seconds_by_task.get(task, 0.0) + elapsed
+        if result.completion_tokens:
+            self._out_tokens_by_task.setdefault(task, []).append(
+                result.completion_tokens
+            )
+        # Prompt-cache accounting. OpenAI reports prompt_tokens INCLUDING
+        # the cached portion; Anthropic reports input_tokens EXCLUDING it.
+        read = result.cache_read_tokens or 0
+        write = result.cache_write_tokens or 0
+        prompt = result.prompt_tokens or 0
+        # DeepInfra is OpenAI-compatible: prompt_tokens includes cached.
+        full = (prompt - read) if result.provider in ("openai", "deepinfra", "modal") else prompt
+        self._cache_read_tokens += read
+        self._cache_write_tokens += write
+        self._input_full_tokens += max(0, full)
+        return result
 
     def _warn_if_near_deadline(
         self,
@@ -1282,10 +1303,10 @@ class LLMRouter:
 
         return tenacity.AsyncRetrying(
             stop=tenacity.stop_after_attempt(max_attempts),
-            wait=tenacity.wait_exponential(
+            wait=_wait_as_told(tenacity.wait_exponential(
                 multiplier=float(self._retry.get("initial_wait_seconds", 1)),
                 max=float(self._retry.get("max_wait_seconds", 30)),
-            ),
+            )),
             # Retrying a deterministic failure cannot succeed, it only
             # multiplies the time spent discovering that: a 400
             # context_length_exceeded was observed burning all five attempts.

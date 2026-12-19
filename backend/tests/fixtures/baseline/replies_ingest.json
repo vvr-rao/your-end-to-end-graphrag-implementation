@@ -1,0 +1,337 @@
+[
+ {
+  "task": "artifact_chunk_extract_with_entities",
+  "contains": [
+   "Results of the Lumen-1 trial"
+  ],
+  "reply": {
+   "claims": [
+    {
+     "text": "Norvane Therapeutics sponsors the Lumen-1 trial.",
+     "confidence": 0.9,
+     "evidence_status": "stated",
+     "claim_source": "document",
+     "time_scope": null
+    }
+   ],
+   "findings": [
+    {
+     "text": "Average sleep rose by 47 minutes a night in the Zelorin group of the Lumen-1 trial.",
+     "confidence": 0.9,
+     "evidence_status": "stated",
+     "claim_source": "document",
+     "time_scope": null
+    }
+   ],
+   "observations": [
+    {
+     "text": "The Lumen-1 trial enrolled 240 participants.",
+     "confidence": 0.9,
+     "evidence_status": "stated",
+     "claim_source": "document",
+     "time_scope": null
+    }
+   ],
+   "events": [
+    {
+     "text": "The Lumen-1 trial ran in Toronto from January 2023 to April 2023.",
+     "confidence": 0.9,
+     "event_date": null,
+     "event_start_date": "2023-01",
+     "event_end_date": "2023-04",
+     "event_category": "study"
+    }
+   ]
+  }
+ },
+ {
+  "task": "artifact_chunk_extract_with_entities",
+  "contains": [
+   "Company profile: Norvane"
+  ],
+  "reply": {
+   "claims": [
+    {
+     "text": "Norvane Therapeutics makes Zelorin.",
+     "confidence": 0.9,
+     "evidence_status": "stated",
+     "claim_source": "document",
+     "time_scope": null
+    }
+   ],
+   "findings": [],
+   "observations": [],
+   "events": [
+    {
+     "text": "Maren Oduya founded Norvane Therapeutics in 2016.",
+     "confidence": 0.9,
+     "event_date": "2016",
+     "event_start_date": null,
+     "event_end_date": null,
+     "event_category": "founding"
+    }
+   ]
+  }
+ },
+ {
+  "task": "artifact_chunk_extract_with_entities",
+  "contains": [
+   "Safety note on Zelorin"
+  ],
+  "reply": {
+   "claims": [],
+   "findings": [
+    {
+     "text": "In the Lumen-1 trial, 18 of 120 people who took Zelorin reported headache.",
+     "confidence": 0.9,
+     "evidence_status": "stated",
+     "claim_source": "document",
+     "time_scope": null
+    }
+   ],
+   "observations": [],
+   "events": []
+  }
+ },
+ {
+  "task": "concept_extract",
+  "reply": {
+   "entities": []
+  }
+ },
+ {
+  "task": "document_type_label",
+  "reply": {
+   "doc_type": "report",
+   "region": "",
+   "subject": "",
+   "confidence": 0.9
+  }
+ },
+ {
+  "task": "table_profile",
+  "contains": [
+   "participants"
+  ],
+  "reply": {
+   "description": "Participants enrolled per site and month.",
+   "grain": "one row per site and month",
+   "columns": [
+    {
+     "name": "site_id",
+     "description": "The site.",
+     "role": "identifier",
+     "roles": [
+      "identifier"
+     ],
+     "evidence": "name and values",
+     "uncertain": false,
+     "unit": null,
+     "entity_kind": null,
+     "concept": {
+      "iri": "https://example.org/yegi-test/trials/general.owl#TRL0006",
+      "label": "Site",
+      "parent_label": null
+     }
+    },
+    {
+     "name": "month",
+     "description": "Calendar month.",
+     "role": "period",
+     "roles": [
+      "period"
+     ],
+     "evidence": "name and values",
+     "uncertain": false,
+     "unit": null,
+     "entity_kind": null,
+     "concept": null
+    },
+    {
+     "name": "participants",
+     "description": "People enrolled in the month.",
+     "role": "quantity",
+     "roles": [
+      "quantity"
+     ],
+     "evidence": "name and values",
+     "uncertain": false,
+     "unit": null,
+     "entity_kind": null,
+     "concept": {
+      "iri": null,
+      "label": "Enrollment count",
+      "parent_label": "Event"
+     }
+    }
+   ],
+   "metrics": [
+    {
+     "id": "participants_by_site",
+     "label": "Participants by site",
+     "description": "Participants per month at one site",
+     "columns": [
+      "participants"
+     ],
+     "concept": null,
+     "params": [
+      {
+       "name": "site",
+       "type": "string",
+       "description": "site id",
+       "example": "S01"
+      }
+     ],
+     "query": {
+      "select": [
+       "month",
+       "participants"
+      ],
+      "where": [
+       {
+        "column": "site_id",
+        "op": "=",
+        "param": "site"
+       }
+      ],
+      "order_by": [
+       "month"
+      ]
+     }
+    }
+   ],
+   "filters": [],
+   "queries": [
+    {
+     "id": "all_months",
+     "label": "All months",
+     "description": "",
+     "params": [],
+     "query": {
+      "select": [
+       "month"
+      ],
+      "distinct": true
+     }
+    }
+   ]
+  }
+ },
+ {
+  "task": "table_profile",
+  "contains": [
+   "Montreal"
+  ],
+  "reply": {
+   "description": "The sites of the trial.",
+   "grain": "one row per site",
+   "columns": [
+    {
+     "name": "site_id",
+     "description": "The site.",
+     "role": "identifier",
+     "roles": [
+      "identifier"
+     ],
+     "evidence": "name and values",
+     "uncertain": false,
+     "unit": null,
+     "entity_kind": null,
+     "concept": {
+      "iri": "https://example.org/yegi-test/trials/general.owl#TRL0006",
+      "label": "Site",
+      "parent_label": null
+     }
+    },
+    {
+     "name": "city",
+     "description": "City of the site.",
+     "role": "dimension",
+     "roles": [
+      "dimension"
+     ],
+     "evidence": "name and values",
+     "uncertain": false,
+     "unit": null,
+     "entity_kind": null,
+     "concept": null
+    },
+    {
+     "name": "country",
+     "description": "Country of the site.",
+     "role": "dimension",
+     "roles": [
+      "dimension"
+     ],
+     "evidence": "name and values",
+     "uncertain": false,
+     "unit": null,
+     "entity_kind": null,
+     "concept": null
+    },
+    {
+     "name": "opened",
+     "description": "Opening date.",
+     "role": "period",
+     "roles": [
+      "period"
+     ],
+     "evidence": "name and values",
+     "uncertain": false,
+     "unit": null,
+     "entity_kind": null,
+     "concept": null
+    }
+   ],
+   "metrics": [],
+   "filters": [
+    {
+     "id": "sites_in_city",
+     "label": "Sites in a city",
+     "description": "Sites of one city",
+     "columns": [
+      "city"
+     ],
+     "concept": null,
+     "params": [
+      {
+       "name": "city",
+       "type": "string",
+       "description": "city",
+       "example": "Toronto"
+      }
+     ],
+     "query": {
+      "select": [
+       "site_id",
+       "opened"
+      ],
+      "where": [
+       {
+        "column": "city",
+        "op": "=",
+        "param": "city"
+       }
+      ]
+     }
+    }
+   ],
+   "queries": []
+  }
+ },
+ {
+  "task": "table_lookups",
+  "reply": {
+   "lookups": []
+  }
+ },
+ {
+  "task": "table_refine",
+  "reply": {
+   "measures": [],
+   "usage_notes": [],
+   "typical_questions": [],
+   "queries": []
+  }
+ }
+]

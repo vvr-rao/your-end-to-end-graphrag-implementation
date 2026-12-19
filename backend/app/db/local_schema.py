@@ -9,7 +9,9 @@ from __future__ import annotations
 
 from sqlalchemy import text
 from sqlalchemy.engine import make_url
-from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
+from sqlalchemy.ext.asyncio import AsyncEngine
+
+from backend.app.db.engine import make_admin_engine
 
 CONVERSATIONS_SCHEMA = "graphrag"  # the names the graph database uses for them
 CONVERSATIONS: list[str] = [
@@ -44,6 +46,40 @@ CONVERSATIONS: list[str] = [
     """,
 ]
 
+CONTROL_SCHEMA = "control"
+CONTROL: list[str] = [
+    """
+    CREATE TABLE runs (
+      id text PRIMARY KEY, status text NOT NULL, mode text NOT NULL, graph_database text NOT NULL,
+      plan jsonb NOT NULL, config jsonb NOT NULL, folder text NOT NULL, state jsonb NOT NULL DEFAULT '{}',
+      problem jsonb, request text, lease_owner text, lease_until timestamptz,
+      created_at timestamptz NOT NULL DEFAULT now(), finished_at timestamptz);
+    CREATE UNIQUE INDEX one_unfinished_run ON runs (graph_database)
+      WHERE status NOT IN ('completed', 'completed with warnings', 'cancelled');
+    CREATE TABLE stages (
+      run_id text NOT NULL REFERENCES runs(id) ON DELETE CASCADE, name text NOT NULL, position integer NOT NULL,
+      status text NOT NULL DEFAULT 'pending', attempts integer NOT NULL DEFAULT 0, exit_code integer,
+      result jsonb, problem jsonb, log text, started_at timestamptz, finished_at timestamptz,
+      PRIMARY KEY (run_id, name));
+    CREATE TABLE items (
+      run_id text NOT NULL REFERENCES runs(id) ON DELETE CASCADE, path text NOT NULL, kind text NOT NULL,
+      sha256 text, size bigint NOT NULL, modified_ns bigint NOT NULL, tokens_low bigint, tokens_high bigint,
+      status text NOT NULL, reason text, PRIMARY KEY (run_id, path));
+    CREATE TABLE approvals (
+      run_id text NOT NULL REFERENCES runs(id) ON DELETE CASCADE, kind text NOT NULL, subject text NOT NULL,
+      decision text NOT NULL, decided_by text NOT NULL, details jsonb, decided_at timestamptz NOT NULL DEFAULT now(),
+      PRIMARY KEY (run_id, kind, subject));
+    CREATE TABLE spending (
+      run_id text NOT NULL REFERENCES runs(id) ON DELETE CASCADE, stage text NOT NULL, provider text NOT NULL,
+      model text NOT NULL, calls integer NOT NULL, input_tokens bigint NOT NULL, output_tokens bigint NOT NULL,
+      usd double precision NOT NULL, PRIMARY KEY (run_id, stage, provider, model));
+    CREATE TABLE events (
+      id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, run_id text NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
+      stage text, kind text NOT NULL, message text NOT NULL, details jsonb, at timestamptz NOT NULL DEFAULT now());
+    CREATE INDEX events_run_idx ON events (run_id, id);
+    """,
+]
+
 
 async def apply_steps(engine: AsyncEngine, schema: str, steps: list[str]) -> int:
     """Run the steps this database has not had yet. Returns how many ran."""
@@ -65,7 +101,7 @@ async def create_database(dsn: str) -> bool:
     """Create the database a DSN names, if the server allows it. Returns False
     when it was already there."""
     url = make_url(dsn)
-    admin = create_async_engine(url.set(database="postgres"), isolation_level="AUTOCOMMIT")
+    admin = make_admin_engine(dsn)
     try:
         async with admin.connect() as con:
             if (await con.execute(text("SELECT 1 FROM pg_database WHERE datname = :n"), {"n": url.database})).first():

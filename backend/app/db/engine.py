@@ -9,12 +9,14 @@ from __future__ import annotations
 
 from functools import lru_cache
 
+from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
     async_sessionmaker,
     create_async_engine,
 )
+from sqlalchemy.pool import NullPool
 
 from backend.app.core.config import get_settings
 
@@ -114,6 +116,14 @@ def make_small_engine(raw_dsn: str) -> AsyncEngine:
     dsn, connect_args = _asyncpg_args(raw_dsn)
     return create_async_engine(dsn, connect_args=connect_args, pool_size=4, max_overflow=12,
                                pool_pre_ping=True, pool_recycle=300)
+
+
+def make_admin_engine(raw_dsn: str) -> AsyncEngine:
+    """For statements about databases themselves, which cannot run from inside
+    the database they are about, nor inside a transaction."""
+    dsn, connect_args = _asyncpg_args(raw_dsn)
+    return create_async_engine(make_url(dsn).set(database="postgres"), connect_args=connect_args,
+                               isolation_level="AUTOCOMMIT", poolclass=NullPool)
 
 
 @lru_cache(maxsize=1)

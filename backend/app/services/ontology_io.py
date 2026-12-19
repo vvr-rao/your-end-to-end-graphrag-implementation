@@ -25,6 +25,7 @@ from backend.app.helpers.ontology_parsing import (
     import_ontologies,
     register_local_iri_map,
 )
+from backend.app.services import supervised
 
 # Patterns used to discover hardcoded import URLs inside .owl/.rdf source files.
 # We sniff these to register filename-based aliases so cross-file imports
@@ -630,9 +631,11 @@ def iter_documents(documents_dir: Path) -> Iterator[Path]:
         raise FileNotFoundError(f"Documents folder not found: {documents_dir}")
     if not documents_dir.is_dir():
         raise NotADirectoryError(f"Not a directory: {documents_dir}")
+    chosen = supervised.document_list()
     for f in sorted(documents_dir.rglob("*")):
         if f.is_file() and f.suffix.lower() in (".pdf", ".txt"):
-            yield f
+            if chosen is None or f.relative_to(documents_dir).as_posix() in chosen:
+                yield f
 
 
 def copy_to_version(src: Path, dst_dir: Path) -> Path:

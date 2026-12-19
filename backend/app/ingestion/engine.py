@@ -1,0 +1,544 @@
+"""Runs the stages of one run: start, check, recover, wait, continue.
+
+Each stage is a command of this app, started as its own program, so its memory
+is released and it can be killed at any moment. What is finished is recorded in
+the control database, and saved replies are in the run's folder, so `resume`
+continues where a kill, a restart or an error stopped it.
+"""
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+from backend.app.core.config import REPO_ROOT, get_settings
+from backend.app.core.files import atomic_write_json, atomic_write_text
+from backend.app.ingestion import databases, inputs
+from backend.app.ingestion.control import Control, IngestError, LeaseLost, Spending
+from backend.app.ingestion.rules import CHOOSE_FOR_ME
+from backend.app.ingestion.stages import COMMANDS, TEST, Check, Context, Stage, new_documents
+from backend.app.services import supervised
+
+_DATABASE_LOST = re.compile(
+    r"ConnectionRefusedError|ConnectionDoesNotExistError|CannotConnectNow|TooManyConnections|EMAXCONN|"
+    r"connection was closed in the middle|Connect call failed|the database system is|DeadlockDetected|"
+    r"SerializationError", re.I)
+_DISK_FULL = re.compile(r"No space left on device|DiskFullError|could not extend file|not enough space on the disk", re.I)
+DATABASE_TRIES = 5
+
+
+class Stop(Exception):
+    """End this session; the run can be continued. `status`: paused, failed or awaiting user."""
+
+    def __init__(self, status: str, kind: str, message: str, **details: Any) -> None:
+        super().__init__(message)
+        self.status = status
+        self.problem = {"kind": kind, "message": message, **details}
+
+
+def settings_for_runs() -> dict[str, Any]:
+    return get_settings().app_config.get("ingestion") or {}
+
+
+class Engine:
+    def __init__(self, control: Control, run: dict[str, Any], *, spawned: Callable[[str, Any], None] | None = None):
+        self.control = control
+        self.id: str = run["id"]
+        self.plan: dict[str, Any] = run["plan"]
+        self.state: dict[str, Any] = run["state"]
+        self.folder = Path(run["folder"])
+        self.live = get_settings().database_url
+        if databases.name_of(self.live) != run["graph_database"]:
+            raise IngestError(f"Run {self.id} belongs to the database {run['graph_database']}, but DATABASE_URL names "
+                              f"{databases.name_of(self.live)}.")
+        self.names = databases.names(run["graph_database"], self.id)
+        self.settings = settings_for_runs()
+        self.lease = int(self.settings.get("lease_seconds", 60))
+        self.spending = Spending(self.folder)
+        self.request: str | None = None
+        self.lost = False
+        self.spawned = spawned or (lambda name, process: None)  # tests interrupt here
+
+    @property
+    def copies(self) -> bool:
+        return self.plan["copy_database"]
+
+    @property
+    def work_dsn(self) -> str:
+        return databases.with_name(self.live, self.names["work"]) if self.copies else self.live
+
+    @property
+    def test_dsn(self) -> str:
+        return databases.with_name(self.live, self.names["smoke"]) if self.copies else self.live
+
+    async def remember(self, **state: Any) -> None:
+        self.state |= state
+        await self.control.update(self.id, state=state)
+
+    # --- the session ---
+
+    async def work(self) -> str:
+        """Run until the end or until something has to wait. Returns the run's status."""
+        await self.control.take(self.id, self.lease)
+        beat = asyncio.create_task(self._heartbeat())
+        try:
+            await self.control.update(self.id, status="running", problem=None)
+            await self._verify_resumable()
+            for row in await self.control.stages(self.id):
+                if row["status"] in ("completed", "completed with warnings", "skipped"):
+                    continue
+                self._obey_request()
+                if row["status"] == "failed" and (n := supervised.forget_unusable_replies(self.folder)):
+                    await self.control.event(self.id, "retry", f"{n} unusable replies will be asked for again")
+                await self._stage(row["name"])
+            return await self._finish()
+        except Stop as stop:
+            await self.control.update(self.id, status=stop.status, problem=stop.problem)
+            await self.control.event(self.id, stop.status, str(stop), details=stop.problem)
+            return stop.status
+        except LeaseLost:
+            self.lost = True
+            raise
+        finally:
+            beat.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await beat
+            if not self.lost:
+                self.spending.refresh()
+                await self.control.save_spending(self.id, self.spending)
+                await self.control.release(self.id)
+
+    async def _heartbeat(self) -> None:
+        good = time.monotonic()
+        while True:
+            try:
+                self.request = await self.control.beat(self.id, self.lease) or self.request
+                good = time.monotonic()
+            except LeaseLost:
+                self.lost = True
+                return
+            except Exception as exc:  # the database restarts: keep trying while the lease is ours
+                if time.monotonic() - good > self.lease * 0.8:
+                    print(f"[ingest] the control database does not answer: {exc}", file=sys.stderr, flush=True)
+                    self.lost = True
+                    return
+            await asyncio.sleep(min(5.0, self.lease / 4))
+
+    def _obey_request(self) -> None:
+        if self.lost:
+            raise LeaseLost(self.id)
+        if self.request:
+            raise Stop("paused", "request", "Paused as requested. Finished work is saved; continue with `ingest resume`.")
+
+    async def _verify_resumable(self) -> None:
+        if self.copies and self.state.get("copied") and not self.state.get("published"):
+            async with databases.admin(self.live) as con:
+                if not await databases.exists(con, self.names["work"]) and not await databases.exists(
+                        con, self.names["previous"]):
+                    raise Stop("failed", "error", f"The working copy {self.names['work']} is gone. "
+                                                  "End this run with `ingest cancel` and start again.")
+
+    async def _finish(self) -> str:
+        stages = await self.control.stages(self.id)
+        status = "completed with warnings" if any(s["status"] == "completed with warnings" for s in stages) else "completed"
+        self.spending.refresh()
+        await self.control.save_spending(self.id, self.spending)
+        (self.folder / supervised.JOURNAL).unlink(missing_ok=True)  # recovery state, not a cache
+        await self.control.update(self.id, status=status, problem=None)
+        await self.control.event(self.id, status, f"The new graph is live. Spent ${self.spending.usd:.2f}"
+                                                  f"{' (PDF table reading not included)' if self.plan['pdf_tables'] else ''}.")
+        return status
+
+    # --- one stage ---
+
+    async def _stage(self, name: str) -> None:
+        internal = {"copy-database": self._copy, "copy-for-test": self._copy_for_test, "check-graph": self._check_graph,
+                    "publish": self._publish}
+        test = name.startswith(TEST)
+        if name.startswith("review-"):
+            return await self._review(name)
+        if name in internal:
+            await self.control.start_stage(self.id, name, None)
+            try:
+                check = await internal[name]()
+            except IngestError as exc:
+                await self.control.end_stage(self.id, name, "failed", problem={"message": str(exc)})
+                raise Stop("failed", "error", str(exc)) from exc
+            except Stop as stop:
+                await self.control.end_stage(self.id, name, "pending" if stop.status != "failed" else "failed",
+                                             problem=stop.problem)
+                raise
+            return await self._done(name, check)
+        stage = COMMANDS[name.removeprefix(TEST)]
+        c = Context(self.plan, self.state, output=Path(self.plan["output"]), test=test,
+                    dsn=self.test_dsn if test else self.work_dsn)
+        if reason := stage.skip(c):
+            await self.control.end_stage(self.id, name, "skipped", result={"message": reason})
+            return None
+        await self._run_command(name, stage, c)
+
+    async def _done(self, name: str, check: Check, exit_code: int | None = None) -> None:
+        status = "completed with warnings" if check.warning else "completed"
+        if check.state:  # before the stage is marked: a kill in between only repeats it
+            await self.remember(**check.state)
+        await self.control.end_stage(self.id, name, status, exit_code=exit_code, result={"message": check.message})
+        await self.control.event(self.id, status, check.message, stage=name)
+
+    async def _run_command(self, name: str, stage: Stage, c: Context) -> None:
+        tries: dict[str, int] = {}
+        while True:
+            self._obey_request()
+            await self._ready_for(stage)
+            if not self.copies and c.dsn == self.live and not self.state.get("chat_stopped"):
+                await self._stop_chat()
+            attempt = await self.control.start_stage(self.id, name, None)
+            log = self.folder / "logs" / f"{name.replace(': ', '-')}-{attempt}.log"
+            await self.control.all("UPDATE stages SET log = :l WHERE run_id = :r AND name = :n",
+                                   l=str(log), r=self.id, n=name)
+            await self.control.event(self.id, "started", f"started; log: {log}", stage=name)
+            code = await self._execute(name, stage.command(c), c, log)
+            problem = self._problem(code, log)
+            if problem is None:
+                check = await self._check(stage, c)
+                if check.ok:
+                    return await self._done(name, check, code)
+                problem = {"kind": "check", "message": f"The result is not complete: {check.message}"}
+            kind = problem["kind"]
+            problem |= {"stage": name, "log": str(log)}
+            tries[kind] = tries.get(kind, 0) + 1
+            if await self._recover(name, kind, tries[kind]):
+                continue
+            status = "paused" if kind in _PAUSE else "failed"
+            await self.control.end_stage(self.id, name, "paused" if status == "paused" else "failed", exit_code=code,
+                                         problem=problem)
+            if stage.optional and status == "failed":
+                await self.control.end_stage(self.id, name, "completed with warnings", exit_code=code,
+                                             problem=problem, result={"message": problem["message"]})
+                await self.control.event(self.id, "warning", problem["message"], stage=name)
+                return None
+            raise Stop(status, **problem)
+
+    async def _recover(self, name: str, kind: str, tried: int) -> bool:
+        """Whether to run the stage again now. No rule changes a model or a quality setting."""
+        if kind == "database" and tried <= DATABASE_TRIES:
+            wait = min(30, 2 ** (tried - 1))
+            await self.control.event(self.id, "retry", f"the database did not answer; again in {wait} s", stage=name)
+            await asyncio.sleep(wait)
+            return True
+        if kind == "memory" and tried == 1:
+            self._halve_concurrency()
+            await self.control.event(self.id, "retry", "stopped by the system, probably out of memory; "
+                                                       "again with half as many requests at a time", stage=name)
+            return True
+        if kind == "check" and tried == 1:
+            n = supervised.forget_unusable_replies(self.folder)
+            await self.control.event(self.id, "retry", f"not complete; trying what is missing once more "
+                                                       f"({n} unusable replies dropped)", stage=name)
+            return True
+        return False
+
+    async def _check(self, stage: Stage, c: Context) -> Check:
+        path = self.folder / supervised.REPORT
+        report = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+        return await stage.check(c, report)
+
+    def _problem(self, code: int, log: Path) -> dict[str, Any] | None:
+        if code == 0:
+            return None
+        path = self.folder / supervised.PROBLEM
+        if path.exists():
+            return json.loads(path.read_text(encoding="utf-8"))
+        if self.lost:
+            raise LeaseLost(self.id)
+        if self.over_budget:
+            return {"kind": "budget", "message": f"${self.spending.usd:.2f} is spent, which reaches the limit of "
+                                                 f"${self.plan['max_cost_usd']:.2f}. Raise it with "
+                                                 "`ingest resume --max-cost-usd`, or cancel."}
+        if self.request:
+            return {"kind": "request", "message": "Paused as requested. Finished work is saved; continue with "
+                                                  "`ingest resume`."}
+        if code in (-9, 137):
+            return {"kind": "memory", "message": "The system stopped the program twice, probably because memory ran "
+                                                 "out. Close other programs or lower `concurrency` in config.yaml."}
+        tail = _tail(log)
+        if _DISK_FULL.search(tail):
+            return {"kind": "disk", "message": "The disk is full. Free some space, then resume."}
+        if _DATABASE_LOST.search(tail):
+            return {"kind": "database", "message": "The database does not answer. Check that it runs, then resume."}
+        last = next((line for line in reversed(tail.splitlines()) if line.strip()), "no output")
+        return {"kind": "error", "message": f"The command ended with an error: {last.strip()[:500]}"}
+
+    @property
+    def over_budget(self) -> bool:
+        cap = self.plan.get("max_cost_usd")
+        return cap is not None and self.spending.usd >= cap
+
+    async def _execute(self, name: str, command: list[str], c: Context, log: Path) -> int:
+        for leftover in (supervised.PROBLEM, supervised.REPORT):
+            (self.folder / leftover).unlink(missing_ok=True)
+        log.parent.mkdir(parents=True, exist_ok=True)
+        documents = self.state["test_documents"] if c.test and "test_documents" in self.state else self.plan["files"]
+        atomic_write_json(self.folder / "documents.json", documents)
+        env = os.environ | {
+            "DATABASE_URL": c.dsn, "YEGI_RUN_DIR": str(self.folder), "YEGI_STAGE": name, "YEGI_SUPERVISED": "1",
+            "YEGI_DOCUMENT_LIST": str(self.folder / "documents.json"),
+            "APP_CONFIG_PATH": str(self.folder / "config.yaml"), "MODELS_CONFIG_PATH": str(self.folder / "models.yaml"),
+            "PYTHONUNBUFFERED": "1", "PYTHONUTF8": "1",
+            "PYTHONHASHSEED": "0"}  # a prompt built from a set must be the same after a restart
+        if self.copies:
+            env["YEGI_WORKING_COPY"] = "1"
+        with log.open("w", encoding="utf-8") as out:
+            process = subprocess.Popen(
+                [sys.executable, "-m", "backend.app.cli", *command], cwd=REPO_ROOT, env=env, stdin=subprocess.PIPE,
+                stdout=out, stderr=subprocess.STDOUT,
+                # Ctrl-C is for us: we ask the stage to stop after the replies being written.
+                **({"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if sys.platform == "win32"
+                   else {"start_new_session": True}))
+        self.spawned(name, process)
+        assert process.stdin is not None
+        asked = False
+        try:
+            while process.poll() is None:
+                await asyncio.sleep(0.5)
+                self.spending.refresh()
+                if self.lost:
+                    process.kill()
+                elif not asked and (self.request or self.over_budget):
+                    asked = True
+                    with contextlib.suppress(OSError):
+                        process.stdin.write(b"s")
+                        process.stdin.flush()
+        finally:  # also when we are interrupted: never leave a stage running
+            with contextlib.suppress(OSError):
+                process.stdin.close()
+            process.wait()
+        self.spending.refresh()
+        await self.control.save_spending(self.id, self.spending)
+        return process.returncode
+
+    async def _ready_for(self, stage: Stage) -> None:
+        if self.over_budget:
+            raise Stop("paused", "budget", f"${self.spending.usd:.2f} is spent, which reaches the limit of "
+                                           f"${self.plan['max_cost_usd']:.2f}.")
+        free, need = shutil.disk_usage(self.folder).free, int(self.settings.get("min_free_disk_mb", 500)) * 10**6
+        if free < need:
+            raise Stop("paused", "disk", f"Only {free / 1e6:.0f} MB of disk space is left; {need / 1e6:.0f} MB are kept "
+                                         "free. Free some space, then resume.")
+        if stage.reads is None:
+            return
+        folder = Path(self.plan[stage.reads])
+        for _ in range(3):
+            if inputs.connected(folder):
+                break
+            await asyncio.sleep(float(self.settings.get("source_wait_seconds", 10)))
+        else:
+            raise Stop("paused", "source", f"The folder {folder} is not connected. Connect it, then resume.")
+        if stage.reads == "documents" and (gone := inputs.changed(folder, await self.control.items(self.id))):
+            raise Stop("paused", "source", f"{len(gone)} documents changed or are missing since the run started: "
+                                           f"{', '.join(gone[:5])}. Put them back, or cancel and start again.")
+
+    def _halve_concurrency(self) -> None:
+        path = self.folder / "config.yaml"
+        config = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+        config["concurrency"] = {k: max(1, v // 2) if isinstance(v, int) else v
+                                 for k, v in (config.get("concurrency") or {}).items()}
+        atomic_write_text(path, yaml.safe_dump(config, sort_keys=False, allow_unicode=True))
+
+    # --- reviews ---
+
+    async def _review(self, name: str) -> None:
+        subject, what = self.subject_of(name)
+        if name == "review-table-classes" and not self.state.get("table_classes"):
+            await self.control.end_stage(self.id, name, "skipped", result={"message": "the tables need no new classes"})
+            return
+        if not await self.control.approved(self.id, name, subject):
+            if not await self._may_continue_alone(name):
+                await self.control.end_stage(self.id, name, "awaiting user")
+                raise Stop("awaiting user", "review", what + f" Then continue with `ingest approve {self.id}`.", stage=name)
+            await self.control.approve(self.id, name, subject, by="the authorization given at the start")
+        await self._done(name, Check(True, "approved"))
+
+    def subject_of(self, name: str) -> tuple[str, str]:
+        """What exactly is approved, as a hash, and what to look at."""
+        from backend.app.services.versioning import sha256_of_file
+
+        if name == "review-subset":
+            return self.state["selection_sha256"], f"Look at the chosen documents in {self.state['selection']}."
+        if name == "review-test":
+            return "test", (f"The test run is finished: {len(self.state['test_documents'])} documents. "
+                            f"Its results are in `ingest status {self.id}`.")
+        folder = Path(self.state["ontology"])
+        return sha256_of_file(folder / "merged.json"), (
+            f"Open {folder / 'merged.owl'} in Protégé and check the classes. Saved changes are found and applied.")
+
+    async def _may_continue_alone(self, name: str) -> bool:
+        if self.plan["mode"] != CHOOSE_FOR_ME:
+            return False
+        if name == "review-subset":
+            return True
+        if name == "review-test":
+            return all(s["status"] == "completed" for s in await self.control.stages(self.id) if s["name"].startswith(TEST))
+        return bool(self.plan.get("accept_ontologies"))
+
+    # --- databases ---
+
+    async def _copy(self) -> Check:
+        if not self.copies:
+            return Check(True, "this server cannot hold a copy; CHAT waits while the graph is written")
+        size = await databases.size_of(self.live)
+        last = await self.control.one("SELECT state->'copy_rate' AS rate FROM runs WHERE state ? 'copy_rate' "
+                                      "ORDER BY created_at DESC LIMIT 1")
+        rate = float(last["rate"]) if last else 45.0  # seconds per GB; the slowest of the copies measured so far
+        seconds, limit = size / 1e9 * rate, int(self.settings.get("max_pause_seconds", 60))
+        if seconds > limit and not await self.control.approved(self.id, "copy-database", "pause"):
+            raise Stop("awaiting user", "pause", f"Copying the graph ({size / 1e9:.1f} GB) would pause CHAT for about "
+                                                 f"{seconds:.0f} seconds; the limit is {limit}. Continue with "
+                                                 f"`ingest approve {self.id}` when that suits you.", stage="copy-database")
+        host = databases.make_url(self.live).host
+        if host in ("localhost", "127.0.0.1", "::1") and shutil.disk_usage(self.folder).free < size * (
+                2 if self.plan["test_run"] else 1) + int(self.settings.get("min_free_disk_mb", 500)) * 10**6:
+            raise Stop("paused", "disk", f"There is not enough disk space to copy the graph ({size / 1e9:.1f} GB).")
+        async with self._chat_paused("The knowledge graph is being copied for an update.", limit=int(2 * seconds) + limit):
+            before = await databases.fingerprint(self.live)
+            started = time.monotonic()
+            await databases.copy(self.live, self.names["work"])
+            took = time.monotonic() - started
+        return Check(True, f"{size / 1e6:.0f} MB copied; CHAT was paused for {took:.1f} s", state={
+            "copied": True, "live_before": before, **({"copy_rate": took / (size / 1e9)} if size > 10**8 else {})})
+
+    async def _copy_for_test(self) -> Check:
+        if self.copies:
+            async with databases.admin(self.live) as con:
+                await databases.drop(con, self.names["smoke"])
+                await con.execute(databases.text(f"CREATE DATABASE {databases.quoted(self.names['smoke'])} TEMPLATE "
+                                                 f"{databases.quoted(self.names['work'])}"))
+        async with databases.connect(self.work_dsn) as con:
+            fresh = await new_documents(con, self.plan["files"], Path(self.plan["documents"])) if self.plan[
+                "documents"] else []
+        chosen = fresh[:self.plan["test_documents"]]
+        return Check(True, f"the test uses {len(chosen)} documents", state={"test_documents": chosen})
+
+    async def _check_graph(self) -> Check:
+        if problems := await databases.broken(self.work_dsn):
+            raise IngestError("The new graph is not complete and is not published: " + "; ".join(problems) + ".")
+        now, before = await databases.fingerprint(self.work_dsn), self.state.get("live_before") or {}
+        # Only additions are planned here, so fewer documents means something went wrong.
+        if now["documents"] < before.get("documents", 0):
+            raise IngestError(f"The new graph has {now['documents']} documents; the live one had {before['documents']}.")
+        return Check(True, f"complete: {now['documents']:,} documents, {now['entities']:,} entities, "
+                           f"{now['relationships']:,} relationships")
+
+    async def _publish(self) -> Check:
+        from backend.app.db.engine import dispose_engine
+        from backend.app.services.saved_sources import finish_deletions
+
+        if self.copies:
+            async with self._chat_paused("The knowledge graph is being replaced by its new version.", limit=60):
+                async with databases.admin(self.live) as con:
+                    waiting = await databases.exists(con, self.names["work"])
+                if waiting:
+                    if await databases.fingerprint(self.live) != self.state["live_before"]:
+                        raise IngestError(
+                            "The live graph was changed by another command after it was copied, and publishing would undo "
+                            "that. Nothing was replaced. End this run with `ingest cancel` and start it again.")
+                    await databases.switch(self.live, self.names["work"], self.names["previous"])
+        await self.remember(published=True)
+        await finish_deletions()
+        await dispose_engine()
+        await self._drop_leftovers()
+        if self.state.get("chat_stopped"):
+            from backend.app.services.chat_pause import set_status
+
+            await set_status(False)
+        return Check(True, "CHAT uses the new graph" + (
+            f"; the one before is kept as {self.names['previous']} for `ingest rollback`" if self.copies else ""))
+
+    async def _drop_leftovers(self) -> None:
+        """The test database, and the replaced graphs of earlier runs."""
+        if not self.copies:
+            return
+        old = await self.control.all("SELECT id FROM runs WHERE graph_database = :g AND id <> :r",
+                                     g=databases.name_of(self.live), r=self.id)
+        async with databases.admin(self.live) as con:
+            await databases.drop(con, self.names["smoke"])
+            for run in old:
+                live = databases.name_of(self.live)
+                await databases.drop(con, databases.names(live, run["id"])["previous"])
+                await databases.drop(con, databases.undone_name(live, run["id"]))
+
+    @contextlib.asynccontextmanager
+    async def _chat_paused(self, reason: str, *, limit: int):
+        from backend.app.services.chat_pause import pause_chat
+
+        try:
+            async with pause_chat(reason, wait_seconds=int(self.settings.get("answer_wait_seconds", 180)),
+                                  expires_after=limit):
+                yield
+        except TimeoutError as exc:
+            raise Stop("paused", "chat", f"{exc}. Nothing was changed; resume when CHAT is idle.") from exc
+
+    async def _stop_chat(self) -> None:
+        """Without a copy, CHAT would read a half-written graph."""
+        from backend.app.services.chat_pause import set_status
+
+        await set_status(True, "The knowledge graph is being updated.")
+        await self.remember(chat_stopped=True)
+        await self.control.event(self.id, "chat", "CHAT is stopped until the graph is complete")
+
+
+_PAUSE = {"credit", "key", "model", "outage", "request", "budget", "memory", "disk", "database", "source"}
+
+
+def _tail(path: Path, size: int = 20_000) -> str:
+    with path.open("rb") as fh:
+        fh.seek(0, os.SEEK_END)
+        fh.seek(max(0, fh.tell() - size))
+        return fh.read().decode("utf-8", errors="replace")
+
+
+async def cancel(control: Control, run: dict[str, Any]) -> None:
+    """End a run for good and remove its databases. The live graph stays as it is."""
+    from backend.app.services.chat_pause import set_status
+
+    engine = Engine(control, run)
+    if run["leased"]:
+        await control.update(run["id"], request="cancel")
+        raise IngestError("The run is stopping. Cancel it again when it has.")
+    if engine.copies:
+        async with databases.admin(engine.live) as con:
+            for name in ("work", "smoke"):
+                await databases.drop(con, engine.names[name])
+    (engine.folder / supervised.JOURNAL).unlink(missing_ok=True)
+    await control.update(run["id"], status="cancelled")
+    if run["state"].get("chat_stopped"):
+        await set_status(False)
+        await control.event(run["id"], "warning", "The graph was written in place and may be incomplete.")
+    await control.event(run["id"], "cancelled", "cancelled")
+
+
+async def roll_back(control: Control, run: dict[str, Any]) -> str:
+    """Give CHAT the graph from before a finished run. Returns the name the
+    replaced one keeps."""
+    from backend.app.services.chat_pause import pause_chat
+
+    engine = Engine(control, run)
+    undone = databases.undone_name(run["graph_database"], run["id"])
+    async with databases.admin(engine.live) as con:
+        if not await databases.exists(con, engine.names["previous"]):
+            raise IngestError(f"The graph from before run {run['id']} is no longer there. Only the newest run can be undone.")
+    async with pause_chat("The knowledge graph is being replaced by its earlier version.", wait_seconds=180,
+                          expires_after=60):
+        await databases.switch(engine.live, engine.names["previous"], undone)
+    await control.event(run["id"], "rollback", f"undone; its graph is kept as {undone}")
+    return undone

@@ -18,8 +18,11 @@ import json
 import logging
 import os
 import sys
+from dataclasses import asdict
 from pathlib import Path
 from typing import Any
+
+from backend.app.services import supervised
 
 
 class _BenignAsyncTeardownFilter(logging.Filter):
@@ -571,6 +574,10 @@ def build_parser() -> argparse.ArgumentParser:
         description="your-end-to-end-graphrag-implementation CLI",
     )
     sub = parser.add_subparsers(dest="command", required=True)
+
+    from backend.app.ingestion.cli import add_parser as add_ingest
+
+    add_ingest(sub)
 
     p_merge = sub.add_parser(
         "merge",
@@ -2276,6 +2283,7 @@ def _cmd_merge(args: argparse.Namespace) -> int:
     from backend.app.services.pipeline import run_merge
 
     version_dir = run_merge(input_ontologies=args.ontology, output_root=args.output_dir)
+    supervised.report(folder=str(version_dir))
     print(f"\nMERGED ontology written to: {version_dir}")
     return 0
 
@@ -2359,6 +2367,7 @@ def _cmd_prune_expand(args: argparse.Namespace) -> int:
     version_dir = asyncio.run(
         run_prune_and_expand(input_folder=args.input, **_pe_kwargs(args))
     )
+    supervised.report(folder=str(version_dir))
     print(f"\nPRUNED+EXPANDED ontology written to: {version_dir}")
     _print_ontology_stats(version_dir)
     return 0
@@ -2370,6 +2379,7 @@ def _cmd_expand_only(args: argparse.Namespace) -> int:
     version_dir = asyncio.run(
         run_expand_only(input_folder=args.input, **_pe_kwargs(args))
     )
+    supervised.report(folder=str(version_dir))
     print(f"\nEXPANDED (no prune) ontology written to: {version_dir}")
     _print_ontology_stats(version_dir)
     return 0
@@ -2889,6 +2899,7 @@ def _cmd_register_documents(args: argparse.Namespace) -> int:
             mine_aliases=getattr(args, "mine_aliases", True),
         )
     )
+    supervised.report(documents=asdict(summary))
     return ALIAS_REFRESH_FAILED if summary.alias_refresh_failed else 0
 
 
@@ -2944,7 +2955,7 @@ def _cmd_enrich_time(args: argparse.Namespace) -> int:
         kinds = ["summary"]
         if _resolve_chunk_kind_following_corpus(args) == "fulltext":
             kinds.append("fulltext")
-    asyncio.run(
+    summary = asyncio.run(
         enrich_temporal(
             limit=args.limit,
             highest_level=args.highest_level,
@@ -2952,6 +2963,7 @@ def _cmd_enrich_time(args: argparse.Namespace) -> int:
             chunk_kinds=kinds,
         )
     )
+    supervised.report(dates=asdict(summary))
     return 0
 
 
@@ -3005,7 +3017,7 @@ def _cmd_extract_entities(args: argparse.Namespace) -> int:
     _batch_kw = {"batch_size": _batch} if _batch > 0 else {}
 
     async def _extract_then_classify() -> None:
-        await _runner(
+        extracted = await _runner(
             **_batch_kw,
             scope_document_iri=args.scope_iri,
             limit=args.limit,
@@ -3041,6 +3053,7 @@ def _cmd_extract_entities(args: argparse.Namespace) -> int:
             orphan_batch_size=int(_resolve_extraction_opt(
                 args, "orphan_batch_size", "orphan_batch_size", 8)),
         )
+        supervised.report(entities=asdict(extracted))
         if _concepts:
             from backend.app.services.concept_areas import retype_entities_by_term
             from backend.app.services.concept_kinds import classify_concept_kinds
@@ -3073,7 +3086,7 @@ def _cmd_extract_entities(args: argparse.Namespace) -> int:
         from backend.app.services.structured.graph_hook import run_structured_load
         from backend.app.services.structured.prune_expand_hook import resolve_concurrency
 
-        await run_structured_load(
+        profile, loaded = await run_structured_load(
             Path(_sd),
             limit=getattr(args, "structured_limit", None),
             tables=getattr(args, "structured_table", None),
@@ -3081,6 +3094,8 @@ def _cmd_extract_entities(args: argparse.Namespace) -> int:
                                             get_settings_app_config()),
             refresh=getattr(args, "refresh_table_metadata", False),
         )
+        supervised.report(tables={**profile, "loaded": loaded.loaded, "unchanged": loaded.unchanged,
+                                  "not_loaded": loaded.failed})
 
     async def _all() -> None:
         if not getattr(args, "structured_only", False):
@@ -3207,6 +3222,7 @@ def _cmd_table_ontology_update(args: argparse.Namespace) -> int:
     rep = asyncio.run(go())
     if args.json:
         print(json.dumps(rep, indent=2, default=str))
+    supervised.report(folder=rep["version_dir"], proposals=rep["proposals"], created=len(rep["created"]))
     print(f"[table-ontology-update] {rep['proposals']} proposal(s), {len(rep['created'])} new class(es) "
           f"-> {rep['version_dir']}")
     ag = rep.get("agreement")
@@ -3371,6 +3387,7 @@ def _cmd_enrich_geo(args: argparse.Namespace) -> int:
             ontology_only=args.ontology_only,
         )
     )
+    supervised.report(places=asdict(summary))
     print(
         f"[enrich-geo] ontology: matched={summary.ontology_matched} "
         f"containers={summary.ontology_nodes} edges={summary.ontology_edges} "
@@ -3417,6 +3434,7 @@ def _cmd_embed_relationships(args: argparse.Namespace) -> int:
             verbose=True,
         )
     )
+    supervised.report(embedded=asdict(summary))
     print(
         f"[embed-relationships] considered={summary.considered} "
         f"embedded={summary.embedded} "
@@ -3467,7 +3485,7 @@ def _cmd_generate_artifacts(args: argparse.Namespace) -> int:
         _runner = (generate_per_chunk_artifacts_streamed if _batch > 0
                    else generate_per_chunk_artifacts)
         _batch_kw = {"batch_size": _batch} if _batch > 0 else {}
-        asyncio.run(
+        made = asyncio.run(
             _runner(
                 **_batch_kw,
                 scope_document_iri=args.scope_iri,
@@ -3479,6 +3497,7 @@ def _cmd_generate_artifacts(args: argparse.Namespace) -> int:
                 chunk_kind=_resolve_chunk_kind_following_extraction(args),
             )
         )
+        supervised.report(artifacts=asdict(made))
         # The above asyncio.run's loop is now dead; drop the cached
         # engine so the next call builds fresh against its own loop.
         reset_engine_cache()
@@ -3594,6 +3613,8 @@ def _cmd_mine_aliases(args: argparse.Namespace) -> int:
         print(f"[mine-aliases] ERROR: {exc}", file=sys.stderr)
         return 1
 
+    supervised.report(aliases={k: getattr(summary, k) for k in (
+        "chunks_scanned", "classes_scanned", "pairs_mined", "pairs_found", "pairs_written")})
     print("=" * 72)
     print("MINE-ALIASES" + ("  (DRY RUN -- nothing written)" if args.dry_run else ""))
     print("=" * 72)
@@ -4444,6 +4465,7 @@ def _cmd_render_takedown(args: argparse.Namespace) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
+    supervised.end_with_parent()
     _silence_benign_asyncio_teardown()
     parser = build_parser()
     args = parser.parse_args(argv)

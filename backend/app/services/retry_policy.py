@@ -42,6 +42,9 @@ def is_retryable(exc: BaseException) -> bool:
     """
     if isinstance(exc, _NON_RETRYABLE_EXC):
         return False
+    # An account without credit answers 429, like a rate limit. Waiting does not help.
+    if "insufficient_quota" in str(exc):
+        return False
     # Cancellation / Ctrl-C is the operator stopping the run. Retrying it kept
     # an interrupted prune-expand alive (observed 2026-10-13: SIGINT surfaced
     # as `retry ... attempt=2/5 err=CancelledError`).
@@ -63,6 +66,15 @@ def is_retryable(exc: BaseException) -> bool:
         return True
 
     return True
+
+
+def retry_after(exc: BaseException | None) -> float:
+    """Seconds the provider asked us to wait, at most two minutes. 0 if it did not say."""
+    headers = getattr(getattr(exc, "response", None), "headers", None) or {}
+    try:
+        return min(120.0, max(0.0, float(headers.get("retry-after", 0))))
+    except (TypeError, ValueError):  # a date; the usual backoff is used
+        return 0.0
 
 
 def describe(exc: BaseException) -> str:

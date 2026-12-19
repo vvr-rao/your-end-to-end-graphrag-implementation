@@ -117,12 +117,20 @@ class Settings(BaseSettings):
     def app_config(self) -> dict[str, Any]:
         # APP_CONFIG_PATH / MODELS_CONFIG_PATH point a run at an alternate
         # file (e.g. one benchmark arm) without swapping config/*.yaml.
-        cfg = _load_yaml(Path(os.environ.get("APP_CONFIG_PATH") or CONFIG_DIR / "config.yaml"))
+        cfg = _load_yaml(app_config_path())
         return apply_embedding_profile(cfg, self.models_config)
 
     @property
     def models_config(self) -> dict[str, Any]:
-        return _load_yaml(Path(os.environ.get("MODELS_CONFIG_PATH") or CONFIG_DIR / "models.yaml"))
+        return _load_yaml(models_config_path())
+
+
+def app_config_path() -> Path:
+    return Path(os.environ.get("APP_CONFIG_PATH") or CONFIG_DIR / "config.yaml")
+
+
+def models_config_path() -> Path:
+    return Path(os.environ.get("MODELS_CONFIG_PATH") or CONFIG_DIR / "models.yaml")
 
 
 _SUPABASE_HOST_SUFFIXES = (".supabase.co", ".supabase.com")
@@ -161,7 +169,8 @@ def _normalize_postgres_dsn(raw: str) -> str:
 _YAML_CACHE: dict[tuple[str, int, int], dict[str, Any]] = {}
 
 
-def _load_yaml(path: Path) -> dict[str, Any]:
+def config_file(path: Path) -> Path:
+    """The file itself, or the shipped example when the user has none."""
     # Prefer the user's local .yaml (gitignored, may be tuned). Fall back
     # to the tracked .example.yaml so deployed images (which only ship the
     # examples, never the gitignored real files) boot cleanly. The two
@@ -175,6 +184,11 @@ def _load_yaml(path: Path) -> dict[str, Any]:
                 f"Missing {path.name} and {example.name}. Did you `cp "
                 f"config/{path.stem}.example.yaml config/{path.name}`?"
             )
+    return path
+
+
+def _load_yaml(path: Path) -> dict[str, Any]:
+    path = config_file(path)
     # Parsed once per file version: every config lookup used to re-read and
     # re-parse the YAML (config.yaml is 1,000+ lines); retrieval reads ~240
     # values per question, which was most of its CPU time. The file's

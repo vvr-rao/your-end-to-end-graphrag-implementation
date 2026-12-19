@@ -2000,16 +2000,15 @@ async def _pump_worker(proc: Any, pdf: Path, *, max_silent_s: float) -> int:
 def _find_pdfs(folder: Path) -> list[Path]:
     """Every PDF under `folder`, recursively and case-insensitively.
 
-    Must match how documents themselves are discovered -- ontology_io
-    .iter_documents walks with rglob and lowercases the suffix. These two
+    Must match how documents themselves are discovered (iter_documents). These two
     used `glob("*.pdf")`, so pointing --input at a corpus whose PDFs sit one
     level down ingested every document while extracting tables from none of
     them, and returned {} without a word. A paid, opt-in feature did nothing
     and said nothing.
     """
-    pdfs = sorted(
-        p for p in folder.rglob("*") if p.is_file() and p.suffix.lower() == ".pdf"
-    )
+    from backend.app.services.ontology_io import iter_documents
+
+    pdfs = [p for p in iter_documents(folder) if p.suffix.lower() == ".pdf"]
     if not pdfs:
         print(
             f"[tables] WARNING: no PDFs found under {folder} -- table "

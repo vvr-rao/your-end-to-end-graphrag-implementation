@@ -1,0 +1,635 @@
+"""Whole runs of `cli ingest` with invented model replies: one that is left alone,
+and others that are killed or stopped in every way and must end the same.
+
+Needs ONTOLOGY_BUILD_TEST_DSN. The runs use databases of their own, made and
+dropped here. CI runs these on Linux."""
+from __future__ import annotations
+
+import argparse
+import asyncio
+import shutil
+import subprocess
+import sys
+import threading
+import time
+from collections import Counter
+from collections.abc import Iterator
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+from urllib.parse import urlparse
+
+import pytest
+import yaml
+
+from backend.tests.baseline.conftest import DSN
+from backend.tests.baseline.fake_openai import FakeOpenAI, models_for_fake
+from backend.tests.baseline.support import DATA, ROOT, graph_summary
+
+pytestmark = pytest.mark.skipif(not urlparse(DSN).path.endswith("_test"),
+                                reason="set ONTOLOGY_BUILD_TEST_DSN to a database named *_test")
+GRAPH = "yegi_ingest_test"
+LEASE = 4
+
+
+def _dsn(name: str) -> str:
+    from backend.app.core.config import _normalize_postgres_dsn
+    from backend.app.ingestion.databases import with_name
+
+    return with_name(_normalize_postgres_dsn(DSN), name)
+
+
+async def _drop_all() -> list[str]:
+    from sqlalchemy import text
+
+    from backend.app.db.local_schema import quoted
+    from backend.app.ingestion.databases import admin
+
+    async with admin(_dsn(GRAPH)) as con:
+        found = (await con.execute(text("SELECT datname FROM pg_database WHERE datname LIKE :p"), {
+            "p": GRAPH.replace("_", r"\_") + "%"})).scalars().all()
+        for name in found:
+            await con.execute(text(f"DROP DATABASE {quoted(name)} WITH (FORCE)"))
+        return list(found)
+
+
+class World:
+    """One installation: folders, databases and the fake provider."""
+
+    def __init__(self, tmp: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        from backend.app.db.engine import dispose_engine
+        from backend.app.db.local_schema import create_database
+        from backend.app.services.conversation_store import setup_conversations
+
+        self.tmp, self.patch = tmp, monkeypatch
+        self.documents = tmp / "documents"
+        shutil.copytree(DATA / "texts", self.documents)
+        self.fake = FakeOpenAI("replies.json", "replies_ingest.json")
+        models_for_fake(tmp / "models.yaml")
+        self.configure()
+        for key, value in {
+            "OPENAI_BASE_URL": self.fake.url, "DATABASE_URL": _dsn(GRAPH), "CONVERSATIONS_DATABASE_URL": _dsn(GRAPH + "_chat"),
+            "APP_CONFIG_PATH": tmp / "config.yaml", "MODELS_CONFIG_PATH": tmp / "models.yaml",
+            "GRAPHRAG_CACHE_ROOT": tmp / "cache", "YEGI_OUTAGE_WAIT_SECONDS": "0.2", "YEGI_OUTAGE_CHECKS": "2",
+        }.items():
+            monkeypatch.setenv(key, str(value))
+        self.fresh()
+
+        async def prepare() -> None:
+            await _drop_all()
+            await create_database(_dsn(GRAPH))
+            await setup_conversations()
+            await dispose_engine()
+
+        asyncio.run(prepare())
+        self.processes: list[tuple[str, Any]] = []
+        popen = subprocess.Popen
+
+        def started(command: list[str], **kw: Any) -> Any:
+            p = popen(command, **kw)
+            if "YEGI_STAGE" in (kw.get("env") or {}):
+                self.processes.append((kw["env"]["YEGI_STAGE"], p))
+                self.on_start(kw["env"]["YEGI_STAGE"], p)
+            return p
+
+        self.on_start = lambda stage, process: None
+        monkeypatch.setattr("backend.app.ingestion.stages.CORE", [])  # 700 classes that only take time
+        monkeypatch.setattr("backend.app.ingestion.engine.subprocess.Popen", started)
+
+    def configure(self, **ingestion: Any) -> None:
+        config = yaml.safe_load((ROOT / "config" / "config.example.yaml").read_text(encoding="utf-8"))
+        config["ingestion"] |= {"runs_dir": str(self.tmp / "runs"), "lease_seconds": LEASE, "test_documents": 2,
+                                "source_wait_seconds": 0.1, "min_free_disk_mb": 1} | ingestion
+        config["concurrency"] = {k: 1 for k in config["concurrency"]}  # one request at a time: nothing else is lost in a kill
+        (self.tmp / "config.yaml").write_text(yaml.safe_dump(config), encoding="utf-8")
+
+    def fresh(self) -> None:
+        from backend.app.core.config import get_settings
+        from backend.app.db.engine import reset_engine_cache
+
+        get_settings.cache_clear()
+        reset_engine_cache()
+
+    def close(self) -> None:
+        self.fake.close()
+        self.fresh()
+        asyncio.run(_drop_all())
+
+    # --- using it ---
+
+    def ingest(self, *args: Any) -> int:
+        from backend.app.ingestion.cli import add_parser
+
+        parser = argparse.ArgumentParser()
+        add_parser(parser.add_subparsers())
+        parsed = parser.parse_args(["ingest", *map(str, args)])
+        self.fresh()
+        return parsed.func(parsed)
+
+    def start(self, *args: Any, ontology: bool = True) -> int:
+        source = ["--ontology", DATA / "trials_ontology.zip"] if ontology else []
+        return self.ingest("start", *(["--documents", self.documents] if self.documents else []), *source, "--output-dir", self.tmp / "out", *args)
+
+    def alone(self, *args: Any) -> int:
+        return self.start("--choose-for-me", "--max-cost-usd", 1, "--accept-ontologies", *args)
+
+    def control(self, sql: str, **args: Any) -> list[dict[str, Any]]:
+        from backend.app.ingestion.control import Control
+
+        async def go() -> list[dict[str, Any]]:
+            c = await Control.open()
+            try:
+                return await c.all(sql, **args)
+            finally:
+                await c.close()
+
+        self.fresh()
+        return asyncio.run(go())
+
+    def run(self) -> dict[str, Any]:
+        return self.control("SELECT * FROM runs ORDER BY created_at DESC LIMIT 1")[0]
+
+    def graph(self, name: str = GRAPH) -> dict[str, Any]:
+        from backend.app.ingestion.databases import connect
+
+        async def go() -> dict[str, Any]:
+            async with connect(_dsn(name)) as con:
+                return await graph_summary(con)
+
+        return asyncio.run(go())
+
+    def databases(self) -> list[str]:
+        from sqlalchemy import text
+
+        from backend.app.ingestion.databases import admin
+
+        async def go() -> list[str]:
+            async with admin(_dsn(GRAPH)) as con:
+                return sorted((await con.execute(text("SELECT datname FROM pg_database"))).scalars())
+
+        return [n.removeprefix(GRAPH) for n in asyncio.run(go()) if n.startswith(GRAPH)]
+
+    def chat_status(self) -> str:
+        from backend.app.services.chat_pause import GraphUpdating, answering
+
+        async def go() -> str:
+            from backend.app.db.engine import dispose_engine
+
+            try:
+                async with answering():
+                    return "answers"
+            except GraphUpdating:
+                return "updating"
+            finally:
+                await dispose_engine()
+
+        self.fresh()
+        return asyncio.run(go())
+
+
+@pytest.fixture
+def world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[World]:
+    w = World(tmp_path, monkeypatch)
+    yield w
+    w.close()
+
+
+@pytest.fixture(scope="module")
+def undisturbed(tmp_path_factory: pytest.TempPathFactory) -> Iterator[SimpleNamespace]:
+    """The result every other run is compared with."""
+    with pytest.MonkeyPatch.context() as mp:
+        w = World(tmp_path_factory.mktemp("undisturbed"), mp)
+        try:
+            assert w.alone() == 0, w.run()["problem"]
+            assert not w.fake.unexpected, w.fake.unexpected[0]
+            yield SimpleNamespace(graph=w.graph(), requests=Counter(w.fake.requests), databases=w.databases(),
+                                  run=w.run(), stages=w.control("SELECT * FROM stages ORDER BY position"))
+        finally:
+            w.close()
+
+
+def _paid(requests: Counter[tuple[str, str]]) -> Counter[tuple[str, str]]:
+    """Without the embeddings: the same text may be asked for twice at the same
+    moment, before the first vector is saved."""
+    return Counter({k: n for k, n in requests.items() if k[0] != "embeddings"})
+
+
+def test_a_whole_run(undisturbed: SimpleNamespace) -> None:
+    """Also the test run on two of the three documents: the full run asks for
+    nothing the test run already has."""
+    assert undisturbed.run["status"] == "completed"
+    stages = [s["name"] for s in undisturbed.stages]
+    assert "test: extract-entities" in stages and stages[-1] == "publish"
+    assert undisturbed.graph["documents"] == 3 and undisturbed.graph["entities"] == 4
+    assert max(_paid(undisturbed.requests).values()) == 1
+    assert undisturbed.databases == ["", f"_before_{undisturbed.run['id']}", "_chat", "_control"]
+    assert not (Path(undisturbed.run["folder"]) / "replies.jsonl").exists()
+
+
+def test_killing_every_stage_changes_nothing(world: World, undisturbed: SimpleNamespace) -> None:
+    """Each program is killed once: during its second paid request, or shortly
+    after its start when it pays nothing."""
+    killed: set[str] = set()
+    interrupted: list[tuple[str, str]] = []
+    in_stage: Counter[str] = Counter()
+
+    def before(task: str) -> None:
+        stage, process = world.processes[-1]
+        in_stage[stage] += 1
+        if stage not in killed and in_stage[stage] == 2:  # one reply is saved by now
+            killed.add(stage)
+            interrupted.extend(world.fake.interrupt(lambda: (process.kill(), process.wait())))
+
+    def on_start(stage: str, process: Any) -> None:
+        if stage in FREE and stage not in killed:
+            killed.add(stage)
+            threading.Timer(2.0, process.kill).start()
+
+    FREE = {"merge", "load-ontology", "enrich-time", "graph-stats", "eval-corpus"}
+    world.fake.before, world.on_start = before, on_start
+    assert world.alone() == 0, world.run()["problem"]
+    assert not world.fake.unexpected, world.fake.unexpected[0]
+    assert killed >= FREE | {"expand-ontology", "test: register-documents", "test: extract-entities",
+                             "test: generate-artifacts", "register-documents", "extract-entities"}, killed
+    assert world.graph() == undisturbed.graph
+    # Only a request that was cut off is sent twice; every saved reply is used again.
+    again = Counter(world.fake.requests) - Counter(interrupted)
+    assert _paid(again) == _paid(undisturbed.requests)
+    assert set(again) == set(undisturbed.requests) and not again - undisturbed.requests
+
+
+# --- one step at a time -----------------------------------------------------
+
+class Short(World):
+    """A run that has only the given steps, on an ontology made before, in a
+    database that is migrated. Steps take seconds instead of minutes."""
+
+    def begin(self, steps: list[str], *args: Any, guided: bool = False) -> int:
+        from sqlalchemy import text
+
+        from backend.app.ingestion.databases import admin
+
+        async def migrated() -> None:
+            async with admin(_dsn(GRAPH)) as con:
+                template = urlparse(DSN).path[1:]
+                await con.execute(text(f'DROP DATABASE "{GRAPH}"'))
+                await con.execute(text(f'CREATE DATABASE "{GRAPH}" TEMPLATE "{template}"'))
+
+        self.fresh()
+        asyncio.run(migrated())
+        self.patch.setattr("backend.app.ingestion.cli.stage_names", lambda plan: steps)
+        choices = ["--ontology-mode", "expand-only", "--corpus", "full"] if guided else [
+            "--choose-for-me", "--max-cost-usd", 1, "--accept-ontologies"]
+        return self.start("--ontology-folder", self.merged, *choices, *args, ontology=False)
+
+    @property
+    def merged(self) -> Path:
+        folder = self.tmp / "ontologies" / "v20260101T000000Z-merge"
+        if not folder.exists():
+            from backend.app.services.pipeline import run_merge
+
+            made = run_merge(input_ontologies=[DATA / "trials_ontology.zip"], output_root=folder.parent)
+            made.rename(folder)
+        return folder
+
+    def sql(self, statement: str, name: str = GRAPH) -> Any:
+        from sqlalchemy import text
+
+        from backend.app.ingestion.databases import connect
+
+        async def go() -> Any:
+            async with connect(_dsn(name)) as con:
+                res = await con.execute(text(statement))
+                out = res.scalar() if res.returns_rows else None
+                await con.commit()
+                return out
+
+        return asyncio.run(go())
+
+    def add_document(self, name: str) -> None:
+        self.sql("INSERT INTO graphrag.documents (id, document_identifier, title, file_name, file_path, document_hash, "
+                 f"status, version) VALUES (gen_random_uuid(), '{name}', '{name}', '{name}', '/{name}', '{name}', 'ACTIVE', 1)")
+
+    def titles(self, name: str = GRAPH) -> str:
+        return self.sql("SELECT coalesce(string_agg(title, ' ' ORDER BY title), '') FROM graphrag.documents", name)
+
+
+@pytest.fixture
+def short(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Short]:
+    w = Short(tmp_path, monkeypatch)
+    yield w
+    w.close()
+
+
+EXPAND = ["expand-ontology"]
+
+
+@pytest.mark.parametrize("status, message, kind", [
+    (429, "You exceeded your current quota: insufficient_quota", "credit"), (401, "Incorrect API key", "key"),
+    (503, "overloaded", "outage")])
+def test_provider_errors_pause_the_run(short: Short, status: int, message: str, kind: str) -> None:
+    """Paused, not failed, with what to do. Continuing asks only for what is missing."""
+    refused: list[tuple[str, str]] = []
+
+    def refuse(task: str) -> tuple[int, dict[str, Any]] | None:
+        if task != "class_proposal" or short.run_was_paused:
+            return None
+        refused.append(next(a for a in short.fake.open if a[0] == task))
+        return status, {"error": {"message": message}}
+
+    short.run_was_paused = False
+    short.fake.before = refuse
+    assert short.begin(EXPAND) == 3
+    run = short.run()
+    assert (run["status"], run["problem"]["kind"]) == ("paused", kind) and "resume" in run["problem"]["message"]
+    assert len(refused) == (6 if kind == "outage" else 1)  # 3 checks, two quick tries each
+    short.run_was_paused = True
+    assert short.ingest("resume") == 0
+    assert max((Counter(short.fake.requests) - Counter(refused)).values()) == 1
+
+
+def test_the_run_pauses_at_its_spending_limit(short: Short) -> None:
+    assert short.begin(EXPAND, "--max-cost-usd", "0.000000001") == 3
+    assert short.run()["problem"]["kind"] == "budget"
+    before = len(short.fake.requests)
+    assert short.ingest("resume") == 3 and len(short.fake.requests) == before
+    assert short.ingest("resume", "--max-cost-usd", 1) == 0
+    assert short.control("SELECT sum(usd) AS usd FROM spending")[0]["usd"] > 0
+
+
+def test_pausing_lets_the_open_reply_arrive(short: Short) -> None:
+    def ask_to_pause(task: str) -> None:
+        if task == "class_proposal" and not short.run_was_paused:
+            short.run_was_paused = True
+            short.control("UPDATE runs SET request = 'pause'")
+            time.sleep(7)  # the supervisor notices within 5 seconds
+
+    short.run_was_paused = False
+    short.fake.before = ask_to_pause
+    assert short.begin(EXPAND) == 3 and short.run()["problem"]["kind"] == "request"
+    assert short.ingest("resume") == 0
+    assert max(Counter(short.fake.requests).values()) == 1
+
+
+def test_running_out_of_memory_halves_the_requests_once(short: Short) -> None:
+    short.configure()
+    config = yaml.safe_load((short.tmp / "config.yaml").read_text(encoding="utf-8"))
+    config["concurrency"]["class_proposal"] = 8
+    (short.tmp / "config.yaml").write_text(yaml.safe_dump(config), encoding="utf-8")
+    short.on_start = lambda stage, process: process.kill()
+    assert short.begin(EXPAND) == 3
+    run = short.run()
+    assert run["problem"]["kind"] == "memory" and len(short.processes) == 2
+    assert yaml.safe_load((Path(run["folder"]) / "config.yaml").read_text(encoding="utf-8"))[
+        "concurrency"]["class_proposal"] == 4
+
+
+def test_a_changed_document_or_missing_folder_pauses(short: Short) -> None:
+    short.on_start = lambda stage, process: process.kill()
+    assert short.begin(EXPAND) == 3
+    short.on_start = lambda stage, process: None
+    started = len(short.processes)
+    moved = short.documents.rename(short.tmp / "unplugged")
+    assert short.ingest("resume") == 3 and "not connected" in short.run()["problem"]["message"]
+    moved.rename(short.documents)
+    (short.documents / "safety_note.txt").write_text("Something else.", encoding="utf-8")
+    assert short.ingest("resume") == 3 and "safety_note.txt" in short.run()["problem"]["message"]
+    assert len(short.processes) == started
+
+
+def test_a_killed_supervisor_takes_its_stage_with_it(short: Short) -> None:
+    """Nobody else continues while its lease runs; afterwards `resume` repeats
+    only the request that was cut off."""
+    from backend.app.ingestion.control import IngestError
+
+    def stop_before_working(*_: Any) -> None:
+        raise IngestError("only recorded")
+
+    short.configure(lease_seconds=12)
+    with pytest.MonkeyPatch.context() as mp:  # record the run, then work on it from another program
+        mp.setattr("backend.app.ingestion.cli.Engine", stop_before_working)
+        assert short.begin(EXPAND) == 1
+    supervisor: list[subprocess.Popen[bytes]] = []
+    cut_off: list[tuple[str, str]] = []
+    killed: list[int] = []
+
+    def kill(task: str) -> None:
+        if task == "class_proposal" and not killed:
+            killed.append(1)
+            cut_off.extend(short.fake.interrupt(
+                lambda: (supervisor[0].kill(), supervisor[0].wait(), time.sleep(1))))  # the stage follows
+
+    short.fake.before = kill
+    supervisor.append(subprocess.Popen([sys.executable, "-m", "backend.app.cli", "ingest", "resume"], cwd=ROOT,
+                                       stdin=subprocess.DEVNULL))
+    supervisor[0].wait(90)
+    time.sleep(3)  # the record of what was cut off is complete
+    assert cut_off
+    asked = len(short.fake.requests)
+    assert short.ingest("resume") == 1  # its lease has not ended
+    time.sleep(12)
+    assert len(short.fake.requests) == asked  # the stage ended with its supervisor
+    assert short.ingest("resume") == 0
+    assert Counter(short.fake.requests) - Counter(cut_off) == Counter(set(short.fake.requests))
+
+
+# --- copying, switching, undoing --------------------------------------------
+
+class Killed(BaseException):
+    """Stands in for the end of the whole computer: nothing is tidied up."""
+
+
+def test_publishing_survives_a_kill_before_and_after_every_step(short: Short, monkeypatch: pytest.MonkeyPatch) -> None:
+    from backend.app.ingestion import control, databases, engine
+
+    steps = ["copy-database", "publish"]
+    places = [(databases, "copy"), (engine.Engine, "remember"), (control.Control, "end_stage"),
+              (databases, "switch"), (engine.Engine, "remember")]
+    left = [(o, n, when) for o, n in places for when in ("before", "after")]
+
+    def interrupt(owner: Any, name: str, when: str, mp: pytest.MonkeyPatch) -> None:
+        real = getattr(owner, name)
+
+        async def dies(*a: Any, **k: Any) -> Any:
+            if when == "after":
+                await real(*a, **k)
+            raise Killed
+
+        async def no_release(*_: Any) -> None:
+            pass
+
+        mp.setattr(owner, name, dies)
+        mp.setattr(control.Control, "release", no_release)
+
+    first, rest = left[0], left[1:]
+    short.configure(lease_seconds=1)
+    with pytest.MonkeyPatch.context() as mp:
+        interrupt(*first, mp)
+        with pytest.raises(Killed):
+            short.begin(steps)
+    short.add_document("live")  # nothing was copied yet, so this must be in the result
+    for place in rest:
+        time.sleep(1.2)
+        with pytest.MonkeyPatch.context() as mp:
+            interrupt(*place, mp)
+            with pytest.raises(Killed):
+                short.ingest("resume")
+        assert short.titles() == "live", place
+    time.sleep(1.2)
+    assert short.ingest("resume") == 0
+    assert short.titles() == "live" and short.chat_status() == "answers"
+    assert short.databases() == ["", f"_before_{short.run()['id']}", "_chat", "_control"]
+
+
+def test_chat_reads_the_old_graph_until_the_switch_and_rollback_returns_it(short: Short, monkeypatch: pytest.MonkeyPatch) -> None:
+    from backend.app.ingestion.engine import Engine
+    from backend.app.ingestion.stages import Check
+
+    seen: list[str] = []
+
+    async def write(self: Engine) -> Check:
+        # what a stage does, without a program of its own
+        from sqlalchemy import text
+
+        from backend.app.ingestion.databases import connect
+
+        async with connect(self.work_dsn) as con:
+            await con.execute(text("UPDATE graphrag.documents SET title = 'new'"))
+            await con.commit()
+        async with connect(self.live) as con:
+            seen.append((await con.execute(text("SELECT title FROM graphrag.documents"))).scalar_one())
+        return Check(True, "written")
+
+    monkeypatch.setattr(Engine, "_copy_for_test", write)
+    short.begin([])  # makes the database
+    short.add_document("old")
+    def again(steps: list[str]) -> int:  # on the same database
+        monkeypatch.setattr("backend.app.ingestion.cli.stage_names", lambda plan: steps)
+        return short.start("--ontology-folder", short.merged, "--choose-for-me", "--max-cost-usd", 1, ontology=False)
+
+    assert again(["copy-database", "copy-for-test", "publish"]) == 0
+    assert seen == ["old"] and short.titles() == "new"
+    run = short.run()["id"]
+    assert short.titles(f"{GRAPH}_before_{run}") == "old"
+    assert short.ingest("rollback", run) == 0 and short.titles() == "old"
+    assert short.ingest("rollback", run) == 1  # once is enough
+    assert again(["copy-database", "publish"]) == 0
+    assert short.databases() == ["", f"_before_{short.run()['id']}", "_chat", "_control"]  # earlier ones are gone
+
+
+def test_a_change_to_the_live_graph_is_not_undone(short: Short, monkeypatch: pytest.MonkeyPatch) -> None:
+    from backend.app.ingestion.engine import Engine
+    from backend.app.ingestion.stages import Check
+
+    async def another_command(self: Engine) -> Check:
+        from sqlalchemy import text
+
+        from backend.app.ingestion.databases import connect
+
+        async with connect(self.live) as con:
+            await con.execute(text("UPDATE graphrag.graph_version_state SET current_value = current_value + 1"))
+            await con.commit()
+        return Check(True, "")
+
+    monkeypatch.setattr(Engine, "_check_graph", another_command)
+    assert short.begin(["copy-database", "check-graph", "publish"]) == 1
+    assert "changed by another command" in short.run()["problem"]["message"]
+    assert short.ingest("cancel") == 0
+    assert short.databases() == ["", "_chat", "_control"] and short.run()["status"] == "cancelled"
+
+
+def test_a_long_pause_needs_approval_first(short: Short) -> None:
+    short.configure(max_pause_seconds=0)
+    assert short.begin(["copy-database", "publish"]) == 3
+    assert short.run()["problem"]["kind"] == "pause" and short.databases() == ["", "_chat", "_control"]
+    assert short.ingest("approve") == 0
+
+
+def test_a_server_that_cannot_copy_stops_chat_while_writing(short: Short, monkeypatch: pytest.MonkeyPatch) -> None:
+    async def no(_: str) -> str:
+        return "it is hosted"
+
+    monkeypatch.setattr("backend.app.ingestion.databases.cannot_copy", no)
+    seen: list[str] = []
+    short.on_start = lambda stage, process: seen.append(stage)
+    assert short.begin(["copy-database", "enrich-time", "publish"]) == 1  # no passages: nothing to date
+    assert seen and short.chat_status() == "updating"
+    assert short.ingest("cancel") == 0 and short.chat_status() == "answers"
+
+
+# --- reviews ----------------------------------------------------------------
+
+def test_guided_waits_for_the_ontology_and_applies_edits(short: Short) -> None:
+    from rdflib import RDF, RDFS, Graph, Literal, URIRef
+    from rdflib.namespace import OWL
+
+    assert short.begin(["review-expanded-ontology"], guided=True) == 3
+    assert short.run()["status"] == "awaiting user"
+    owl = short.merged / "merged.owl"
+    g = Graph().parse(owl, format="xml")
+    new = URIRef("https://example.org/yegi-test/trials/trials.owl#NEW")
+    g.add((new, RDF.type, OWL.Class))
+    g.add((new, RDFS.label, Literal("Follow-up visit")))
+    g.add((new, RDFS.subClassOf, URIRef("https://example.org/yegi-test/trials/general.owl#TRL0005")))
+    g.serialize(owl, format="xml")
+    assert short.ingest("approve") == 1 and short.run()["status"] == "awaiting user"  # listed, not applied
+    assert short.ingest("approve", "--apply-edits") == 0
+    folder = Path(short.run()["state"]["ontology"])
+    assert folder != short.merged and str(new) in (folder / "merged.json").read_text(encoding="utf-8")
+
+
+def test_guided_never_decides_by_itself(short: Short) -> None:
+    assert short.start("--ontology-folder", short.merged, ontology=False) == 1
+    assert short.start("--ontology-folder", short.merged, "--choose-for-me", ontology=False) == 1  # no spending limit
+    assert short.control("SELECT * FROM runs") == []
+
+
+def test_one_unfinished_run_at_a_time(short: Short) -> None:
+    assert short.begin(["review-expanded-ontology"], guided=True) == 3
+    assert short.start("--ontology-folder", short.merged, "--choose-for-me", "--max-cost-usd", 1, ontology=False) == 1
+    assert len(short.control("SELECT * FROM runs")) == 1
+
+
+def test_conversations_must_be_somewhere_else(short: Short, monkeypatch: pytest.MonkeyPatch) -> None:
+    for value in ("", _dsn(GRAPH), _dsn(GRAPH + "_nothing")):
+        monkeypatch.setenv("CONVERSATIONS_DATABASE_URL", value)
+        assert short.start("--choose-for-me", "--max-cost-usd", 1) == 1
+
+
+def test_the_subset_is_approved_and_can_be_chosen_again(short: Short) -> None:
+    steps = ["preview-subset", "review-subset", "expand-ontology"]
+    assert short.begin(steps, "--corpus", "subset", guided=True) == 3
+    assert short.run()["problem"]["stage"] == "review-subset"
+    before = len(short.fake.requests)
+    assert short.ingest("preview-again", "--outlier-sigma", 0.1) == 3
+    assert len(short.fake.requests) == before  # everything it needs is saved
+    assert short.ingest("approve") == 0
+    assert not short.fake.unexpected, short.fake.unexpected[0]
+    assert max(_paid(Counter(short.fake.requests)).values()) == 1
+
+
+def test_a_run_with_only_tables(short: Short) -> None:
+    """Killed while the tables are described. A column's new class is approved
+    and added before the graph is published."""
+    from backend.app.ingestion.cli import stage_names
+
+    short.documents = None
+    cut_off: list[tuple[str, str]] = []
+    killed: list[str] = []
+
+    def kill(task: str) -> None:
+        stage, process = short.processes[-1]
+        if task == "table_refine" and not killed:
+            killed.append(stage)
+            cut_off.extend(short.fake.interrupt(lambda: (process.kill(), process.wait())))
+
+    short.fake.before = kill
+    steps = stage_names({
+        "documents": None, "tables": "data", "ontology": {"source": "folder"}, "test_run": False, "ontology_mode": "keep",
+        "classes_from_tables": True, "corpus": "full"})
+    assert short.begin(steps, "--structured-data", DATA / "tables") == 0
+    assert killed == ["load-tables"] and not short.fake.unexpected, short.fake.unexpected
+    assert max((Counter(short.fake.requests) - Counter(cut_off)).values()) == 1
+    assert short.sql('SELECT sum(participants) FROM graphrag."enrollment"') == 240
+    assert short.sql("SELECT count(*) FROM graphrag.ontology_classes WHERE label = 'City'") == 1
+    assert short.sql("SELECT count(*) FROM graphrag.intelligence_artifacts WHERE artifact_type = 'TableMetadata'") == 2
