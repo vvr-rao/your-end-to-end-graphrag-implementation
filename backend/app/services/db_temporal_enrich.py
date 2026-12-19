@@ -38,7 +38,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from backend.app.db.graph_version import bump_version, current_version
 from backend.app.db.models.documents import Chunk
 from backend.app.db.models.entities import TimeInstance
-from backend.app.db.models.graph import GraphRelationship
+from backend.app.db.models.graph import GraphRelationship, insert_relationships
 from backend.app.db.session import session_scope
 from backend.app.services.predicates import (
     TIME_HAS_TIME,
@@ -617,7 +617,7 @@ async def enrich_temporal(
 
             for i in range(0, len(filtered), EDGE_BATCH):
                 await session.execute(
-                    pg_insert(GraphRelationship).values(
+                    insert_relationships(
                         filtered[i : i + EDGE_BATCH]
                     )
                 )
@@ -728,7 +728,7 @@ async def propagate_time_to_artifacts() -> int:
                     "extra_metadata": {"time_from": "artifact_text" if named else "source_chunk"},
                 })
         for i in range(0, len(payloads), 500):
-            await session.execute(pg_insert(GraphRelationship).values(payloads[i:i + 500]))
+            await session.execute(insert_relationships(payloads[i:i + 500]))
     print(f"[enrich-time] artifact time edges added: {len(payloads)} over {len(rows)} "
           f"artifact(s) ({n_own} dated from their own text, "
           f"{len(rows) - n_own} from their source chunks)")

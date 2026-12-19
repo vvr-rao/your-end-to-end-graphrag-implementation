@@ -29,7 +29,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from backend.app.db.embedding_guard import ensure_embedding_model
 from backend.app.db.graph_version import bump_version, current_version
-from backend.app.db.models.graph import GraphRelationship
+from backend.app.db.models.graph import GraphRelationship, insert_relationships
 from backend.app.db.models.ontology import (
     OntologyClass,
     OntologyDataProperty,
@@ -506,7 +506,7 @@ async def _materialize_ontology_edges(classes_dict: dict[str, Any]) -> int:
     for batch_idx in range(0, len(payloads), BATCH):
         chunk = payloads[batch_idx : batch_idx + BATCH]
         async with session_scope() as session:
-            await session.execute(pg_insert(GraphRelationship).values(chunk))
+            await session.execute(insert_relationships(chunk))
         done = min(batch_idx + BATCH, len(payloads))
         if done % (BATCH * 4) == 0 or done == len(payloads):
             print(f"[db-import] edges: {done}/{len(payloads)} written")

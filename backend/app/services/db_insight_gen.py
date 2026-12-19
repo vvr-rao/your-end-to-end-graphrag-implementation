@@ -33,7 +33,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from backend.app.db.embedding_guard import ensure_embedding_model
 from backend.app.db.graph_version import bump_version, current_version
 from backend.app.db.models.artifacts import ArtifactSource, IntelligenceArtifact
-from backend.app.db.models.graph import GraphRelationship
+from backend.app.db.models.graph import insert_relationships
 from backend.app.db.session import session_scope
 from backend.app.services.db_artifact_gen import _extract_json
 from backend.app.services.embeddings import Embedder
@@ -375,7 +375,7 @@ async def generate_insights(
             )
         for i in range(0, len(edge_rows), 500):
             await session.execute(
-                pg_insert(GraphRelationship).values(edge_rows[i : i + 500])
+                insert_relationships(edge_rows[i : i + 500])
             )
         summary.new_graph_version = await bump_version(session)
 

@@ -498,7 +498,7 @@ def inbox(tmp_path: Path, monkeypatch, scripted) -> Path:
     from backend.app.services import db_document_ingest
 
     async def no_aliases(tag):
-        return None
+        return True
 
     monkeypatch.setattr(db_document_ingest, "_refresh_aliases", no_aliases)
     d = tmp_path / "inbox"
@@ -507,7 +507,6 @@ def inbox(tmp_path: Path, monkeypatch, scripted) -> Path:
     return d
 
 
-@defect("M1", "a document saved without its chunks is skipped for ever")
 async def test_interrupted_registration_is_completed(db, inbox, monkeypatch) -> None:
     from backend.app.services import db_document_ingest
 
@@ -525,7 +524,6 @@ async def test_interrupted_registration_is_completed(db, inbox, monkeypatch) -> 
     assert await _status(db) == [("note.txt", "ACTIVE", 1)]
 
 
-@defect("M1", "update-document removes the old version before the new one is saved")
 async def test_failed_update_keeps_the_old_version(db, inbox, tmp_path, monkeypatch) -> None:
     from backend.app.services import db_document_lifecycle as life
 
@@ -538,13 +536,12 @@ async def test_failed_update_keeps_the_old_version(db, inbox, tmp_path, monkeypa
     async def fail(*_a, **_k):
         raise ConnectionError("lost")
 
-    monkeypatch.setattr(life, "ingest_documents_folder", fail)
+    monkeypatch.setattr(life, "_retire", fail)
     with pytest.raises(ConnectionError):
         await life.update_document(iri, new / "note.txt")
     assert await _status(db) == [("note.txt", "ACTIVE", 1)]
 
 
-@defect("M1", "update-document also adds every other file in the folder")
 async def test_update_adds_only_the_named_file(db, inbox, tmp_path) -> None:
     from backend.app.services.db_document_lifecycle import update_document
 
@@ -557,7 +554,6 @@ async def test_update_adds_only_the_named_file(db, inbox, tmp_path) -> None:
     assert [r[0] for r in await _status(db) if r[1] == "ACTIVE"] == ["note.txt"]
 
 
-@defect("M1", "a deleted document cannot be added again")
 async def test_deleted_document_can_be_added_again(db, inbox) -> None:
     from backend.app.services.db_document_lifecycle import delete_document
 
@@ -567,7 +563,6 @@ async def test_deleted_document_can_be_added_again(db, inbox) -> None:
     assert await _status(db) == [("note.txt", "ACTIVE", 1)]
 
 
-@defect("M1", "returning to an older version leaves no active version")
 async def test_update_back_to_an_older_version(db, inbox) -> None:
     from backend.app.services.db_document_lifecycle import update_document
 
@@ -581,7 +576,6 @@ async def test_update_back_to_an_older_version(db, inbox) -> None:
     assert sorted(s for _, s, _ in await _status(db)) == ["ACTIVE", "DELETED"]
 
 
-@defect("M1", "register-documents reports success when the alias refresh fails")
 def test_failed_alias_refresh_is_reported(monkeypatch, db_url, scripted, tmp_path: Path) -> None:
     from backend.app.cli.main import main
     from backend.app.services import alias_mining
@@ -597,7 +591,6 @@ def test_failed_alias_refresh_is_reported(monkeypatch, db_url, scripted, tmp_pat
 
 # --- graph ------------------------------------------------------------------
 
-@defect("M1", "the database accepts the same relationship twice")
 async def test_identical_relationship_is_refused(db) -> None:
     from sqlalchemy import text
     from sqlalchemy.exc import IntegrityError

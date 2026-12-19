@@ -2779,12 +2779,12 @@ def _cmd_clear_corpus(args: argparse.Namespace) -> int:
 
 
 def _cmd_register_documents(args: argparse.Namespace) -> int:
-    from backend.app.services.db_document_ingest import ingest_documents_folder
+    from backend.app.services.db_document_ingest import ALIAS_REFRESH_FAILED, ingest_documents_folder
 
     concurrency = _resolve_concurrency(args, "summarization")
     print(f"[register-documents] summarization concurrency = {concurrency}")
 
-    asyncio.run(
+    summary = asyncio.run(
         ingest_documents_folder(
             folder=args.input,
             limit=args.limit,
@@ -2805,22 +2805,28 @@ def _cmd_register_documents(args: argparse.Namespace) -> int:
             mine_aliases=getattr(args, "mine_aliases", True),
         )
     )
-    return 0
+    return ALIAS_REFRESH_FAILED if summary.alias_refresh_failed else 0
 
 
 def _cmd_delete_document(args: argparse.Namespace) -> int:
+    from backend.app.services.db_document_ingest import ALIAS_REFRESH_FAILED
     from backend.app.services.db_document_lifecycle import delete_document
 
-    asyncio.run(delete_document(iri=args.iri, hard=args.hard))
-    return 0
+    result = asyncio.run(delete_document(iri=args.iri, hard=args.hard))
+    return ALIAS_REFRESH_FAILED if result["alias_refresh_failed"] else 0
 
 
 def _cmd_update_document(args: argparse.Namespace) -> int:
+    from backend.app.services.db_document_ingest import ALIAS_REFRESH_FAILED
     from backend.app.services.db_document_lifecycle import update_document
 
-    result = asyncio.run(update_document(iri=args.iri, new_path=args.path))
+    try:
+        result = asyncio.run(update_document(iri=args.iri, new_path=args.path))
+    except ValueError as exc:
+        print(f"[update-document] {exc}")
+        return 1
     print(result)
-    return 0
+    return ALIAS_REFRESH_FAILED if result.get("alias_refresh_failed") else 0
 
 
 def _cmd_list_documents(args: argparse.Namespace) -> int:

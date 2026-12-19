@@ -160,6 +160,7 @@ async def ensure_time_instances(session, identifiers: set[str], gv: int) -> dict
                    'intervalDuring', 'TIME_ENRICHMENT', true, :gv, '{{}}'::jsonb
              WHERE NOT EXISTS (SELECT 1 FROM {SCHEMA}.graph_relationships
                                 WHERE source_node_id = :c AND target_node_id = :p AND predicate_iri = :pred)
+            ON CONFLICT DO NOTHING
         """), {"c": cid, "p": pid, "pred": TIME_INTERVAL_DURING, "gv": gv})
     return ids
 
@@ -449,6 +450,7 @@ async def _write_containment(session, pairs, gv: int, table: str) -> int:
                    'DOCUMENT_EXTRACTION', true, :gv, CAST(:x AS jsonb)
              WHERE NOT EXISTS (SELECT 1 FROM {SCHEMA}.graph_relationships
                                 WHERE source_node_id = :c AND target_node_id = :p AND predicate_iri = :pred)
+            ON CONFLICT DO NOTHING
         """), {"c": child, "p": parent, "pred": GRAPHRAG_LOCATED_IN, "gv": gv,
                "x": json.dumps({"evidence_kind": "table_data", "found_by": "structured-data",
                                 "table": table, "evidence": why})})

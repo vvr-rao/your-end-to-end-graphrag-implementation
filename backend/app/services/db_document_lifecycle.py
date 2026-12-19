@@ -7,8 +7,8 @@ fully-dependent artifacts (all sources in this doc) to STALE, so retrieval
 excludes them either way (hard delete would otherwise leave them ACTIVE with
 their evidence gone).
 
-Update: insert a new versioned row that supersedes the old one; old
-goes DELETED, chunks for the new doc get freshly ingested.
+Update: store (or restore) the new content and mark the old version DELETED in
+ONE transaction. Until it commits, the old version stays active.
 
 List: read-only browse with chunk counts.
 """
@@ -20,7 +20,8 @@ from pathlib import Path
 from typing import Any
 
 from sqlalchemy import delete as sql_delete
-from sqlalchemy import func, select, update as sql_update
+from sqlalchemy import func, select, text
+from sqlalchemy import update as sql_update
 
 from backend.app.db.graph_version import bump_version
 from backend.app.db.models.artifacts import ArtifactSource, IntelligenceArtifact
@@ -30,10 +31,109 @@ from backend.app.db.session import session_scope
 from backend.app.services.db_document_ingest import (
     _document_iri,
     _refresh_aliases,
-    ingest_documents_folder,
+    ingest_documents,
 )
+from backend.app.services.db_document_restore import restore_documents, superseded_by_active
 from backend.app.services.document_io import load_document
 from backend.app.services.predicates import VIAO_DERIVED_FROM_DOCUMENT
+
+
+async def _retire(session: Any, doc_id: Any, *, hard: bool) -> dict[str, int]:
+    """Take one document out of use, in the caller's transaction."""
+    # Find artifacts that source from this doc's chunks.
+    chunk_ids_subq = select(Chunk.id).where(Chunk.document_id == doc_id)
+    affected_artifacts = await session.execute(
+        select(ArtifactSource.artifact_id).where(
+            ArtifactSource.chunk_id.in_(chunk_ids_subq)
+        ).distinct()
+    )
+    artifact_ids = [aid for (aid,) in affected_artifacts.all()]
+
+    # Of those, which have ALL sources in this doc? Those become STALE.
+    # (Mixed-source artifacts stay ACTIVE.)
+    stale_ids: list[Any] = []
+    for aid in artifact_ids:
+        total_sources = await session.execute(
+            select(func.count()).select_from(ArtifactSource).where(
+                ArtifactSource.artifact_id == aid
+            )
+        )
+        from_this_doc = await session.execute(
+            select(func.count()).select_from(ArtifactSource).where(
+                ArtifactSource.artifact_id == aid,
+                ArtifactSource.chunk_id.in_(chunk_ids_subq),
+            )
+        )
+        if total_sources.scalar_one() == from_this_doc.scalar_one():
+            stale_ids.append(aid)
+
+    # StructuredTables hang off the DOCUMENT (derivedFromDocument edge), not
+    # off chunks, so the ArtifactSource sweep above never sees them. Left
+    # alone they stayed ACTIVE after a delete, and a hard delete + re-register
+    # of the same PDF then collided on their artifact_identifier (2026-10-24).
+    table_ids = [aid for (aid,) in (await session.execute(
+        select(GraphRelationship.source_node_id).where(
+            GraphRelationship.source_node_type == "intelligence_artifact",
+            GraphRelationship.target_node_type == "document",
+            GraphRelationship.target_node_id == doc_id,
+            GraphRelationship.predicate_iri == VIAO_DERIVED_FROM_DOCUMENT,
+            GraphRelationship.source_node_id.in_(
+                select(IntelligenceArtifact.id).where(
+                    IntelligenceArtifact.artifact_type == "StructuredTable")),
+        ).distinct()
+    )).all()]
+
+    chunk_count_result = await session.execute(
+        select(func.count()).select_from(Chunk).where(
+            Chunk.document_id == doc_id
+        )
+    )
+    chunk_count = chunk_count_result.scalar_one()
+
+    # Fully-dependent artifacts (ALL sources in this doc) go STALE on BOTH the
+    # soft AND hard paths. On a hard delete the doc row is removed and the
+    # ArtifactSource rows cascade away, but the artifact row itself does NOT --
+    # so without this it would be left ACTIVE with its evidence gone. Mark it
+    # STALE before removing the doc so retrieval excludes it either way.
+    if stale_ids:
+        await session.execute(
+            sql_update(IntelligenceArtifact).where(
+                # A RETIRED artifact stays retired, also after a restore.
+                IntelligenceArtifact.id.in_(stale_ids), IntelligenceArtifact.status == "ACTIVE"
+            ).values(status="STALE")
+        )
+
+    if hard:
+        if table_ids:
+            await session.execute(sql_delete(GraphRelationship).where(
+                (GraphRelationship.source_node_id.in_(table_ids))
+                | (GraphRelationship.target_node_id.in_(table_ids))))
+            await session.execute(sql_delete(IntelligenceArtifact).where(
+                IntelligenceArtifact.id.in_(table_ids)))
+        await _drop_colliding_relationships(session, doc_id)
+        # A later version keeps existing; it just no longer names this one.
+        await session.execute(sql_update(Document).where(
+            Document.supersedes_document_id == doc_id).values(supersedes_document_id=None))
+        await session.execute(sql_delete(Document).where(Document.id == doc_id))
+    else:
+        now = datetime.now(timezone.utc)
+        await session.execute(
+            sql_update(Document).where(Document.id == doc_id).values(
+                status="DELETED", is_deleted=True, deleted_at=now
+            )
+        )
+        await session.execute(
+            sql_update(Chunk).where(Chunk.document_id == doc_id).values(
+                status="DELETED", is_deleted=True, deleted_at=now
+            )
+        )
+        if table_ids:
+            await session.execute(
+                sql_update(IntelligenceArtifact).where(
+                    IntelligenceArtifact.id.in_(table_ids)
+                ).values(status="STALE")
+            )
+    return {"chunks": chunk_count, "stale_artifacts": len(stale_ids), "tables": len(table_ids)}
 
 
 async def delete_document(iri: str, *, hard: bool = False) -> dict[str, Any]:
@@ -53,106 +153,16 @@ async def delete_document(iri: str, *, hard: bool = False) -> dict[str, Any]:
         row = result.first()
         if row is None:
             raise ValueError(f"document not found: {iri}")
-        doc_id, title, status = row
-
-        # Find artifacts that source from this doc's chunks.
-        chunk_ids_subq = select(Chunk.id).where(Chunk.document_id == doc_id)
-        affected_artifacts = await session.execute(
-            select(ArtifactSource.artifact_id).where(
-                ArtifactSource.chunk_id.in_(chunk_ids_subq)
-            ).distinct()
-        )
-        artifact_ids = [aid for (aid,) in affected_artifacts.all()]
-
-        # Of those, which have ALL sources in this doc? Those become STALE.
-        # (Mixed-source artifacts stay ACTIVE.)
-        stale_ids: list[Any] = []
-        for aid in artifact_ids:
-            total_sources = await session.execute(
-                select(func.count()).select_from(ArtifactSource).where(
-                    ArtifactSource.artifact_id == aid
-                )
-            )
-            from_this_doc = await session.execute(
-                select(func.count()).select_from(ArtifactSource).where(
-                    ArtifactSource.artifact_id == aid,
-                    ArtifactSource.chunk_id.in_(chunk_ids_subq),
-                )
-            )
-            if total_sources.scalar_one() == from_this_doc.scalar_one():
-                stale_ids.append(aid)
-
-        # StructuredTables hang off the DOCUMENT (derivedFromDocument edge), not
-        # off chunks, so the ArtifactSource sweep above never sees them. Left
-        # alone they stayed ACTIVE after a delete, and a hard delete + re-register
-        # of the same PDF then collided on their artifact_identifier (2026-10-24).
-        table_ids = [aid for (aid,) in (await session.execute(
-            select(GraphRelationship.source_node_id).where(
-                GraphRelationship.source_node_type == "intelligence_artifact",
-                GraphRelationship.target_node_type == "document",
-                GraphRelationship.target_node_id == doc_id,
-                GraphRelationship.predicate_iri == VIAO_DERIVED_FROM_DOCUMENT,
-                GraphRelationship.source_node_id.in_(
-                    select(IntelligenceArtifact.id).where(
-                        IntelligenceArtifact.artifact_type == "StructuredTable")),
-            ).distinct()
-        )).all()]
-
-        chunk_count_result = await session.execute(
-            select(func.count()).select_from(Chunk).where(
-                Chunk.document_id == doc_id
-            )
-        )
-        chunk_count = chunk_count_result.scalar_one()
-
-        # Fully-dependent artifacts (ALL sources in this doc) go STALE on BOTH the
-        # soft AND hard paths. On a hard delete the doc row is removed and the
-        # ArtifactSource rows cascade away, but the artifact row itself does NOT --
-        # so without this it would be left ACTIVE with its evidence gone. Mark it
-        # STALE before removing the doc so retrieval excludes it either way.
-        if stale_ids:
-            await session.execute(
-                sql_update(IntelligenceArtifact).where(
-                    IntelligenceArtifact.id.in_(stale_ids)
-                ).values(status="STALE")
-            )
-
-        if hard:
-            if table_ids:
-                await session.execute(sql_delete(GraphRelationship).where(
-                    (GraphRelationship.source_node_id.in_(table_ids))
-                    | (GraphRelationship.target_node_id.in_(table_ids))))
-                await session.execute(sql_delete(IntelligenceArtifact).where(
-                    IntelligenceArtifact.id.in_(table_ids)))
-            await session.execute(sql_delete(Document).where(Document.id == doc_id))
-            mode = "HARD"
-        else:
-            now = datetime.now(timezone.utc)
-            await session.execute(
-                sql_update(Document).where(Document.id == doc_id).values(
-                    status="DELETED", is_deleted=True, deleted_at=now
-                )
-            )
-            await session.execute(
-                sql_update(Chunk).where(Chunk.document_id == doc_id).values(
-                    status="DELETED", is_deleted=True, deleted_at=now
-                )
-            )
-            if table_ids:
-                await session.execute(
-                    sql_update(IntelligenceArtifact).where(
-                        IntelligenceArtifact.id.in_(table_ids)
-                    ).values(status="STALE")
-                )
-            mode = "SOFT"
-
+        doc_id, title, _status = row
+        counts = await _retire(session, doc_id, hard=hard)
         new_version = await bump_version(session)
 
+    mode = "HARD" if hard else "SOFT"
     print(
         f"[delete-document] {mode} delete: {title} ({iri})\n"
-        f"  chunks affected:    {chunk_count}\n"
-        f"  artifacts -> STALE: {len(stale_ids)}\n"
-        f"  tables {'deleted' if hard else '-> STALE'}: {len(table_ids)}\n"
+        f"  chunks affected:    {counts['chunks']}\n"
+        f"  artifacts -> STALE: {counts['stale_artifacts']}\n"
+        f"  tables {'deleted' if hard else '-> STALE'}: {counts['tables']}\n"
         f"  graph_version ->    {new_version}"
     )
 
@@ -162,42 +172,80 @@ async def delete_document(iri: str, *, hard: bool = False) -> dict[str, Any]:
     # Milder than the ingest case -- a probe for a term with no remaining
     # evidence now falls under `qa.probe_dist_floor` and casts no votes --
     # but the refresh is free, so keep the rule simple.
-    if chunk_count:
-        await _refresh_aliases("delete-document")
+    aliases_ok = not counts["chunks"] or await _refresh_aliases("delete-document")
 
     return {
         "mode": mode,
         "title": title,
-        "chunks": chunk_count,
-        "stale_artifacts": len(stale_ids),
-        "tables": len(table_ids),
+        **counts,
         "new_graph_version": new_version,
+        "alias_refresh_failed": not aliases_ok,
     }
 
 
+async def _drop_colliding_relationships(session: Any, doc_id: Any) -> None:
+    """Deleting a document empties the evidence columns that named it or its
+    chunks. Two relationships that differed only there would become the same
+    one, which the database refuses: keep the oldest of each."""
+    await session.execute(text("""
+        WITH gone AS (SELECT id FROM graphrag.chunks WHERE document_id = :d),
+        hit AS (
+          SELECT DISTINCT source_node_id, target_node_id FROM graphrag.graph_relationships
+          WHERE source_document_id = :d OR source_chunk_id IN (SELECT id FROM gone)),
+        ranked AS (
+          SELECT r.id, row_number() OVER (
+            PARTITION BY r.source_node_type, r.source_node_id, r.predicate_iri, r.target_node_type, r.target_node_id,
+              r.relationship_type, r.relationship_source, r.source_artifact_id,
+              CASE WHEN r.source_chunk_id IN (SELECT id FROM gone) THEN NULL ELSE r.source_chunk_id END,
+              CASE WHEN r.source_document_id = :d THEN NULL ELSE r.source_document_id END
+            ORDER BY r.created_at, r.id) AS n
+          FROM graphrag.graph_relationships r JOIN hit h USING (source_node_id, target_node_id))
+        DELETE FROM graphrag.graph_relationships WHERE id IN (SELECT id FROM ranked WHERE n > 1)"""), {"d": doc_id})
+
+
 async def update_document(iri: str, new_path: Path) -> dict[str, Any]:
-    """Insert a new versioned doc that supersedes `iri`. The old doc
-    moves to status=DELETED. If the new file has the same sha256 as
-    the existing doc, no-op + log."""
+    """Replace the document `iri` with the content of `new_path`. Only that
+    file is read. The new version is stored and the old one retired in one
+    transaction, so a failure leaves the old version active.
+
+    Content that is already stored -- the deleted document itself, or an older
+    version -- is restored without model calls. Same content as the active
+    version: no-op."""
     if not new_path.exists():
         raise FileNotFoundError(new_path)
 
     new_doc = load_document(new_path)
+    if not new_doc.text.strip():
+        raise ValueError(f"no text could be read from {new_path}; nothing was changed")
     new_hash = hashlib.sha256(new_doc.text.encode("utf-8")).hexdigest()
+    new_iri = _document_iri(new_hash)
 
     async with session_scope() as session:
-        result = await session.execute(
+        row = (await session.execute(
             select(
                 Document.id, Document.title, Document.document_hash,
-                Document.version, Document.status,
+                Document.version, Document.status, Document.extra_metadata,
             ).where(Document.document_identifier == iri)
-        )
-        row = result.first()
+        )).first()
         if row is None:
             raise ValueError(f"document not found: {iri}")
-        old_id, old_title, old_hash, old_version, old_status = row
+        old_id, old_title, old_hash, old_version, old_status, old_meta = row
+        if await superseded_by_active(session, [old_id]):
+            raise ValueError(
+                f"{iri} was already replaced by a newer version, which is active. "
+                f"Update that one instead (see list-documents).")
+        stored = (await session.execute(
+            select(Document.id, Document.status).where(Document.document_identifier == new_iri)
+        )).first()
+        had_fulltext = (await session.execute(select(func.count()).select_from(Chunk).where(
+            Chunk.document_id == old_id, Chunk.kind == "fulltext"))).scalar_one() > 0
+        had_tables = bool((old_meta or {}).get("tables_pending")) or (await session.execute(
+            select(func.count()).select_from(GraphRelationship).where(
+                GraphRelationship.source_node_type == "intelligence_artifact",
+                GraphRelationship.target_node_id == old_id,
+                GraphRelationship.predicate_iri == VIAO_DERIVED_FROM_DOCUMENT))).scalar_one() > 0
 
-    if new_hash == old_hash:
+    if new_hash == old_hash and old_status == "ACTIVE":
         print(
             f"[update-document] no-op: new file hash matches existing "
             f"(sha={new_hash[:16]}); no write."
@@ -208,36 +256,50 @@ async def update_document(iri: str, new_path: Path) -> dict[str, Any]:
             "hash": new_hash,
         }
 
-    # Soft-delete the old version first so chunks get marked correctly.
-    await delete_document(iri, hard=False)
+    if new_hash == old_hash:
+        async with session_scope() as session:
+            restored = await restore_documents(session, [old_id])
+            await bump_version(session)
+        print(f"[update-document] restored the deleted document {old_title}: {restored}")
+        return {"action": "restored", "old_iri": iri, "new_iri": iri, "new_version": old_version,
+                "chunks_added": 0, "alias_refresh_failed": not await _refresh_aliases("update-document")}
 
-    # Re-ingest from the new file's parent folder, but FILTER to just
-    # this one file by symlinking / copying into a temp dir? Simpler:
-    # process the single file directly using ingest_documents_folder's
-    # internal pipeline. To keep this generic without changing the
-    # ingest API, we use the parent folder + a 1-file limit and the
-    # filename match.
-    parent = new_path.parent
-    summary = await ingest_documents_folder(parent, limit=None)
-    # The ingest is keyed by hash; the just-added new doc is in the DB
-    # under its own IRI. Mark the relationship in DB metadata.
-    new_iri = _document_iri(new_hash)
-    async with session_scope() as session:
-        await session.execute(
-            sql_update(Document).where(
-                Document.document_identifier == new_iri
-            ).values(
-                version=old_version + 1,
-                supersedes_document_id=old_id,
-            )
-        )
+    async def switch(session: Any, ids: dict[str, Any]) -> None:
+        new_id = ids[new_iri]
+        if old_status == "ACTIVE":
+            await _retire(session, old_id, hard=False)
+        # Going back to an older version: it now comes last, so nothing may
+        # still name it as the one it replaced (that would be a loop).
+        await session.execute(sql_update(Document).where(
+            Document.supersedes_document_id == new_id).values(supersedes_document_id=None))
+        await session.execute(sql_update(Document).where(Document.id == new_id).values(
+            version=old_version + 1, supersedes_document_id=old_id))
+
+    if stored is not None:
+        new_id, status = stored
+        async with session_scope() as session:
+            if status != "ACTIVE":
+                await restore_documents(session, [new_id])
+            await switch(session, {new_iri: new_id})
+            await bump_version(session)
+        print(f"[update-document] {new_path.name}: this content was already stored; "
+              f"{'restored' if status != 'ACTIVE' else 'kept'} without model calls")
+        added, failed = 0, not await _refresh_aliases("update-document")
+    else:
+        # The same kinds of content the old version had.
+        summary = await ingest_documents(
+            [new_doc], full_text_chunks=had_fulltext, extract_tables=had_tables, in_transaction=switch)
+        added, failed = summary.chunks_inserted, summary.alias_refresh_failed
+        if not summary.docs_inserted:
+            raise RuntimeError(f"{new_path} could not be stored; the old version is still active")
 
     return {
         "action": "updated",
         "old_iri": iri,
         "new_iri": new_iri,
         "new_version": old_version + 1,
-        "chunks_added": summary.chunks_inserted,
+        "chunks_added": added,
+        "alias_refresh_failed": failed,
     }
 
 

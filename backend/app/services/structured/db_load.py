@@ -535,6 +535,7 @@ async def rebuild_edges(session: AsyncSession, node_id: uuid.UUID, meta: dict, g
             VALUES (:source_node_type, :source_node_id, :target_node_type, :target_node_id,
                     :predicate_iri, :predicate_label, :relationship_type, :relationship_source,
                     :is_authoritative, :source_artifact_id, :graph_version, CAST(:extra_metadata AS jsonb))
+            ON CONFLICT DO NOTHING
         """), batch)
     return n_class, n_ent
 

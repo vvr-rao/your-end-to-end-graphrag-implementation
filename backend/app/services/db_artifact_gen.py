@@ -44,7 +44,7 @@ from backend.app.db.graph_version import bump_version, current_version
 from backend.app.db.models.artifacts import ArtifactSource, IntelligenceArtifact
 from backend.app.db.models.documents import Chunk, Document
 from backend.app.db.models.entities import Entity
-from backend.app.db.models.graph import GraphRelationship
+from backend.app.db.models.graph import GraphRelationship, insert_relationships
 from backend.app.db.models.ontology import OntologyClass
 from backend.app.db.session import session_scope
 from backend.app.services.embeddings import Embedder
@@ -646,7 +646,7 @@ async def generate_per_chunk_artifacts(
             )
         for i in range(0, len(edge_payloads), BATCH):
             await session.execute(
-                pg_insert(GraphRelationship).values(
+                insert_relationships(
                     edge_payloads[i : i + BATCH]
                 )
             )
@@ -1112,7 +1112,7 @@ async def generate_document_summaries(
             )
         for i in range(0, len(edge_payloads), 500):
             await session.execute(
-                pg_insert(GraphRelationship).values(edge_payloads[i : i + 500])
+                insert_relationships(edge_payloads[i : i + 500])
             )
 
     summary.sources_inserted = len(source_payloads)
@@ -1216,7 +1216,7 @@ async def relink_artifact_entities(*, dry_run: bool = False) -> dict[str, int]:
         async with session_scope() as session:
             for i in range(0, len(new_edges), 500):
                 await session.execute(
-                    pg_insert(GraphRelationship).values(new_edges[i: i + 500]))
+                    insert_relationships(new_edges[i: i + 500]))
     out = {"artifacts_checked": len(chunk_arts) + len(doc_arts),
            "edges_added": len(new_edges), "dry_run": int(dry_run)}
     print(f"[relink-artifact-entities] checked {out['artifacts_checked']} artifact(s); "

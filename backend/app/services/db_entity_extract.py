@@ -43,7 +43,7 @@ from backend.app.db.graph_version import bump_version, current_version
 from backend.app.db.models.artifacts import IntelligenceArtifact
 from backend.app.db.models.documents import Chunk, Document
 from backend.app.db.models.entities import Entity
-from backend.app.db.models.graph import GraphRelationship
+from backend.app.db.models.graph import GraphRelationship, insert_relationships
 from backend.app.db.models.ontology import OntologyClass, OntologyObjectProperty
 from backend.app.db.session import session_scope
 from backend.app.helpers.ontology_pruning import split_disjunction_label
@@ -4133,15 +4133,15 @@ async def extract_entities(
     async with session_scope() as session:
         for i in range(0, len(edge_payloads), EDGE_BATCH):
             await session.execute(
-                pg_insert(GraphRelationship).values(edge_payloads[i : i + EDGE_BATCH])
+                insert_relationships(edge_payloads[i : i + EDGE_BATCH])
             )
         for i in range(0, len(type_edge_payloads), EDGE_BATCH):
             await session.execute(
-                pg_insert(GraphRelationship).values(type_edge_payloads[i : i + EDGE_BATCH])
+                insert_relationships(type_edge_payloads[i : i + EDGE_BATCH])
             )
         for i in range(0, len(rel_payloads), EDGE_BATCH):
             await session.execute(
-                pg_insert(GraphRelationship).values(rel_payloads[i : i + EDGE_BATCH])
+                insert_relationships(rel_payloads[i : i + EDGE_BATCH])
             )
 
     _phase["insert"] = time.time() - _t_step
@@ -4566,7 +4566,7 @@ async def _link_tables_to_entities(summary: EntityExtractSummary) -> None:
     async with session_scope() as session:
         for i in range(0, len(fresh), EDGE_BATCH):
             await session.execute(
-                pg_insert(GraphRelationship).values(fresh[i : i + EDGE_BATCH])
+                insert_relationships(fresh[i : i + EDGE_BATCH])
             )
 
     summary.table_entity_edges = len(fresh)

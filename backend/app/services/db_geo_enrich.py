@@ -536,6 +536,7 @@ async def _write_containment(
                :target_node_id, :predicate_iri, 'locatedInPlace',
                'locatedInPlace', 'LLM_INFERENCE', false,
                :graph_version, CAST(:extra_metadata AS jsonb))
+            ON CONFLICT DO NOTHING
         """), {
             "source_node_id": child_id,
             "target_node_id": parent_id,
