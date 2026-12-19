@@ -16,6 +16,7 @@ from __future__ import annotations
 import asyncio
 import json
 import re
+import shutil
 import time
 from pathlib import Path
 from typing import Any
@@ -4227,6 +4228,8 @@ async def _run(
     single_pass_summaries: bool = False,
     select_subset: bool = False,
     selection_yes: bool = False,
+    use_selection: Path | None = None,
+    selection_sha256: str | None = None,
     selection_k_max: int | None = None,
     selection_outlier_sigma: float | None = None,
     selection_concurrency: int | None = None,
@@ -4283,49 +4286,7 @@ async def _run(
     if documents_dir.exists():
         document_io.preflight_documents(documents_dir)
 
-    # Compact class descriptions (default ON; --no-summarize-descriptions skips).
-    # Stage 2 ships `compact_description` instead of the verbose text when it
-    # exists: 78% fewer description tokens on the pharma merge, for cents. The
-    # input folder is never written to: the descriptions go to this run's output
-    # and to a cache, so another run from the same merge does not pay again.
-    if compact_descriptions and not dry_run:
-        compact = await summarize_class_descriptions_async(
-            classes_dict=loaded.get("classes_dict", {}),
-            router=router,
-            max_cost_usd=min(5.0, effective_cost_cap),
-        )
-        if compact["classes_summarized"]:
-            print(f"[{operation}] compacted {compact['classes_summarized']} class "
-                  f"description(s) (${compact['cost_usd']:.4f})")
-
-    # Source-class relations: duplicate classes ACROSS source ontologies
-    # (different IRIs) -> owl:equivalentClass + primary / rdfs:subClassOf /
-    # left alone. Before Stage 1 so Stage-2 menus, the label index, prune and
-    # expand all see the links. Report mode previews and stops here.
-    if (source_class_relations or source_class_relations_report) and not dry_run:
-        from backend.app.services.source_class_relations import run_source_class_relations
-
-        with timer.stage("source-class-relations"):
-            scr_report = await run_source_class_relations(
-                loaded, router, app_cfg=app_cfg,
-                apply_changes=not source_class_relations_report,
-            )
-        (version_dir / "source_class_relations.json").write_text(
-            json.dumps(scr_report, indent=2), encoding="utf-8"
-        )
-        _append_audit(audit_path, -1, "source_class_relations", None, scr_report["counts"])
-        if source_class_relations_report:
-            print(
-                f"\n[{operation}] REPORT ONLY -- no ontology was built.\n"
-                f"  Review {version_dir / 'source_class_relations.json'}; re-run without "
-                f"--source-class-relations-report to apply it (judge decisions are cached)."
-            )
-            versioning.write_cost_report(version_dir, router.cost_report())
-            _print_cost_summary(router)
-            timer.print_report()
-            return version_dir
-    #
-    # Runs BEFORE table extraction so a run never pays vision costs for
+    # Corpus selection. Runs BEFORE table extraction so a run never pays vision costs for
     # documents the ontology will never see. Summarization here writes to the
     # shared eval_summaries/ cache, so the selected docs are free to summarize
     # again below and a later full register-documents reuses them too.
@@ -4333,7 +4294,7 @@ async def _run(
     # Default off => `selected_paths` stays None and every downstream stage
     # walks the folder exactly as before.
     selected_paths: list[Path] | None = None
-    if select_subset:
+    if (select_subset or use_selection) and not source_class_relations_report:
         from backend.app.services import corpus_selection as _cs
 
         sel_cfg = _cs.SelectionConfig.from_app_config(
@@ -4342,6 +4303,17 @@ async def _run(
             outlier_sigma=selection_outlier_sigma,
             label_concurrency=selection_concurrency,
         )
+        # An approved preview is used as it is, never selected again: a new file or
+        # another answer about document types could change the documents.
+        approved = use_selection or (
+            _cs.latest_preview(output_root, documents_dir, sel_cfg) if selection_yes else None)
+        if approved is not None:
+            report, selected_paths = _cs.read_approved(approved, documents_dir, sha256=selection_sha256)
+            shutil.copyfile(approved, version_dir / "selection.json")
+            print(f"[{operation}] using the approved subset in {approved}")
+            _append_audit(audit_path, -1, "corpus_selection", None, {
+                "approved": str(approved), "n_documents": report["n_documents"], "n_selected": len(selected_paths)})
+    if select_subset and selected_paths is None and not source_class_relations_report:
         all_paths = list(ontology_io.iter_documents(documents_dir))
         if not all_paths:
             raise RuntimeError(f"No PDF/TXT documents found in {documents_dir}")
@@ -4419,9 +4391,8 @@ async def _run(
             print(
                 f"\n[{operation}] PREVIEW ONLY -- no ontology was built.\n"
                 f"  Review {version_dir / 'selection.json'}, then re-run the same "
-                f"command with --yes to build from these "
-                f"{len(sel_result.selected)} document(s).\n"
-                f"  Selection is disk-cached, so the re-run re-profiles for free."
+                f"command with --yes to build from exactly these "
+                f"{len(sel_result.selected)} document(s)."
             )
             versioning.write_cost_report(version_dir, router.cost_report())
             _print_cost_summary(router)
@@ -4436,6 +4407,51 @@ async def _run(
             f"[{operation}] building ontology from {len(selected_paths)} selected "
             f"document(s) of {len(all_paths)}"
         )
+
+    # From here on a run pays for the ontology itself: the subset preview above
+    # stops before any of it.
+    #
+    # Compact class descriptions (default ON; --no-summarize-descriptions skips).
+    # Stage 2 ships `compact_description` instead of the verbose text when it
+    # exists: 78% fewer description tokens on the pharma merge, for cents. The
+    # input folder is never written to: the descriptions go to this run's output
+    # and to a cache, so another run from the same merge does not pay again.
+    if compact_descriptions and not dry_run:
+        compact = await summarize_class_descriptions_async(
+            classes_dict=loaded.get("classes_dict", {}),
+            router=router,
+            max_cost_usd=min(5.0, effective_cost_cap),
+        )
+        if compact["classes_summarized"]:
+            print(f"[{operation}] compacted {compact['classes_summarized']} class "
+                  f"description(s) (${compact['cost_usd']:.4f})")
+
+    # Source-class relations: duplicate classes ACROSS source ontologies
+    # (different IRIs) -> owl:equivalentClass + primary / rdfs:subClassOf /
+    # left alone. Before Stage 1 so Stage-2 menus, the label index, prune and
+    # expand all see the links. Report mode previews and stops here.
+    if (source_class_relations or source_class_relations_report) and not dry_run:
+        from backend.app.services.source_class_relations import run_source_class_relations
+
+        with timer.stage("source-class-relations"):
+            scr_report = await run_source_class_relations(
+                loaded, router, app_cfg=app_cfg,
+                apply_changes=not source_class_relations_report,
+            )
+        (version_dir / "source_class_relations.json").write_text(
+            json.dumps(scr_report, indent=2), encoding="utf-8"
+        )
+        _append_audit(audit_path, -1, "source_class_relations", None, scr_report["counts"])
+        if source_class_relations_report:
+            print(
+                f"\n[{operation}] REPORT ONLY -- no ontology was built.\n"
+                f"  Review {version_dir / 'source_class_relations.json'}; re-run without "
+                f"--source-class-relations-report to apply it (judge decisions are cached)."
+            )
+            versioning.write_cost_report(version_dir, router.cost_report())
+            _print_cost_summary(router)
+            timer.print_report()
+            return version_dir
 
     # Phase 2a v2 (Option B): table extraction runs in PER-PDF SUBPROCESS
     # workers. Each worker exits before the next starts, so the kernel

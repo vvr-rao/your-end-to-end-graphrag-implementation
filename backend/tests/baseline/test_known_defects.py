@@ -142,7 +142,6 @@ async def test_reviewed_folder_is_not_changed(monkeypatch, scripted, tmp_path: P
         assert (folder / f).read_bytes() == (reviewed / f).read_bytes(), f"{f} changed"
 
 
-@defect("M2", "paid compaction runs before the subset preview")
 async def test_subset_preview_comes_first(monkeypatch, scripted, tmp_path: Path) -> None:
     from backend.app.services import corpus_selection
 
@@ -216,7 +215,6 @@ def test_download_does_not_print_the_key(monkeypatch, capsys, tmp_path: Path) ->
     assert "SECRET-KEY" not in capsys.readouterr().out
 
 
-@defect("M2", "a build selects its documents again instead of using the approved selection.json")
 async def test_build_uses_the_approved_selection(monkeypatch, scripted, tmp_path: Path) -> None:
     """The selection step picks another document the second time, as it can after
     a file is added. The build must still use what the user approved."""
@@ -251,7 +249,6 @@ async def test_build_uses_the_approved_selection(monkeypatch, scripted, tmp_path
     assert chosen[1] == chosen[0]
 
 
-@defect("M2", "the document-type merge is paid for on every preview")
 async def test_second_preview_makes_no_paid_call(monkeypatch, tmp_path: Path) -> None:
     from types import SimpleNamespace
 
@@ -261,6 +258,9 @@ async def test_second_preview_makes_no_paid_call(monkeypatch, tmp_path: Path) ->
     calls = []
 
     class Router:
+        def task_spec(self, task):
+            return {"model": "m"}
+
         async def chat(self, task, **_):
             calls.append(task)
             return SimpleNamespace(text='{"annual report": "report", "report": "report"}')

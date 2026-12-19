@@ -245,3 +245,38 @@ async def test_without_the_flag_every_document_is_used(
         f"{kind}_{i:02d}" for kind in _CORPORA for i in range(4)
     }
     assert (result_dir / "merged.owl").exists()
+
+
+async def _subset(docs_dir, out_root, merged_dir, **kw):
+    return await pipeline_llm.prune_and_expand_async(
+        input_folder=merged_dir, documents_dir=docs_dir, output_root=out_root, max_hops=1, max_cost_usd=5.0,
+        dry_run=False, compact_descriptions=False, **kw)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("change", ["edited", "removed", "file tampered with", "none"])
+async def test_build_uses_only_the_approved_file(tmp_path, monkeypatch, change: str) -> None:
+    from backend.app.services.corpus_selection import SelectionChanged, file_sha256
+
+    docs_dir, out_root, merged_dir, classified = _prepare(tmp_path, monkeypatch)
+    preview = await _subset(docs_dir, out_root, merged_dir, select_subset=True)
+    approved = preview / "selection.json"
+    sha = file_sha256(approved)
+    names = {d["name"] for d in json.loads(approved.read_text(encoding="utf-8"))["documents"] if d["selected"]}
+    (docs_dir / "added_later.txt").write_text("A document nobody approved.", encoding="utf-8")
+    first = docs_dir / sorted(names)[0]
+    if change == "edited":
+        first.write_text("Something else.", encoding="utf-8")
+    elif change == "removed":
+        first.unlink()
+    elif change == "file tampered with":
+        approved.write_text(approved.read_text(encoding="utf-8") + " ", encoding="utf-8")
+    run = _subset(docs_dir, out_root, merged_dir, use_selection=approved, selection_sha256=sha)
+    if change != "none":
+        with pytest.raises(SelectionChanged, match="Preview the subset again"):
+            await run
+        assert not classified  # stopped before any ontology work
+        return
+    built = await run
+    assert _docs_touched(classified) == {Path(n).stem for n in names}
+    assert (built / "selection.json").read_bytes() == approved.read_bytes()

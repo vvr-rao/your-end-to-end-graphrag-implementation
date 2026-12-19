@@ -326,9 +326,21 @@ def _add_selection_flags(p: argparse.ArgumentParser) -> None:
     p.add_argument(
         "--yes", action="store_true",
         help=(
-            "Skip the --select-subset preview stop and build the ontology from "
-            "the selected subset immediately."
+            "Build the ontology from the subset. Uses the documents of the newest "
+            "preview of this corpus with the same selection settings, exactly as "
+            "listed; without a preview, selects and builds in one go."
         ),
+    )
+    p.add_argument(
+        "--use-selection", type=Path, default=None, metavar="SELECTION_JSON",
+        help=(
+            "Build from exactly the documents in this approved selection.json. "
+            "Nothing is selected again; the run stops if one of them changed."
+        ),
+    )
+    p.add_argument(
+        "--selection-sha256", default=None, metavar="HASH",
+        help="With --use-selection: stop if the file is not the approved one.",
     )
     p.add_argument(
         "--selection-k-max", type=int, default=None,
@@ -2314,6 +2326,8 @@ def _pe_kwargs(args: argparse.Namespace) -> dict:
         single_pass_summaries=getattr(args, "single_pass_summaries", False),
         select_subset=getattr(args, "select_subset", False),
         selection_yes=getattr(args, "yes", False),
+        use_selection=getattr(args, "use_selection", None),
+        selection_sha256=getattr(args, "selection_sha256", None),
         selection_k_max=getattr(args, "selection_k_max", None),
         selection_outlier_sigma=getattr(args, "outlier_sigma", None),
         selection_concurrency=getattr(args, "selection_concurrency", None),

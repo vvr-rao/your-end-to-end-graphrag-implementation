@@ -166,6 +166,13 @@
     "nargs": "None",
     "required": false
    },
+   "--selection-sha256": {
+    "action": "StoreAction",
+    "choices": null,
+    "default": "None",
+    "nargs": "None",
+    "required": false
+   },
    "--single-pass-summaries": {
     "action": "StoreTrueAction",
     "choices": null,
@@ -241,6 +248,13 @@
     "choices": null,
     "default": "None",
     "nargs": "0",
+    "required": false
+   },
+   "--use-selection": {
+    "action": "StoreAction",
+    "choices": null,
+    "default": "None",
+    "nargs": "None",
     "required": false
    },
    "--yes": {
@@ -1131,6 +1145,13 @@
     "nargs": "None",
     "required": false
    },
+   "--selection-sha256": {
+    "action": "StoreAction",
+    "choices": null,
+    "default": "None",
+    "nargs": "None",
+    "required": false
+   },
    "--single-pass-summaries": {
     "action": "StoreTrueAction",
     "choices": null,
@@ -1206,6 +1227,13 @@
     "choices": null,
     "default": "None",
     "nargs": "0",
+    "required": false
+   },
+   "--use-selection": {
+    "action": "StoreAction",
+    "choices": null,
+    "default": "None",
+    "nargs": "None",
     "required": false
    },
    "--yes": {
@@ -1908,6 +1936,13 @@
     "nargs": "None",
     "required": false
    },
+   "--selection-sha256": {
+    "action": "StoreAction",
+    "choices": null,
+    "default": "None",
+    "nargs": "None",
+    "required": false
+   },
    "--single-pass-summaries": {
     "action": "StoreTrueAction",
     "choices": null,
@@ -1983,6 +2018,13 @@
     "choices": null,
     "default": "None",
     "nargs": "0",
+    "required": false
+   },
+   "--use-selection": {
+    "action": "StoreAction",
+    "choices": null,
+    "default": "None",
+    "nargs": "None",
     "required": false
    },
    "--yes": {

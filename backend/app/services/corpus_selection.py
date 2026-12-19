@@ -46,6 +46,7 @@ from pathlib import Path
 from typing import Any
 
 from backend.app.core.config import cache_root
+from backend.app.core.files import atomic_write_json
 from backend.app.services import document_io
 from backend.app.services.document_io import LoadedDocument
 from backend.app.services.embed_compress import compress_for_embed, count_embed_tokens
@@ -182,6 +183,14 @@ def _profile_cache_key(text: str, model: str, target_tokens: int) -> str:
         h.update(part.encode("utf-8"))
         h.update(b"|")
     return h.hexdigest()
+
+
+def _profile_cache_load_json(path: Path) -> dict[str, Any] | None:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    return data if isinstance(data, dict) else None
 
 
 def _profile_cache_load(path: Path) -> dict[str, Any] | None:
@@ -388,7 +397,9 @@ async def consolidate_labels(
 ) -> dict[str, str]:
     """One call over the DISTINCT labels, merging near-duplicates.
 
-    Costs one call per corpus regardless of size. Falls back to identity on
+    The answer is cached on everything the call receives (the labels, the prompt
+    wording and the model), so a second preview is free and picks from the same
+    types. Costs one call per corpus regardless of size. Falls back to identity on
     any failure -- an un-consolidated label set over-selects slightly, which
     is a far better failure than aborting.
     """
@@ -397,11 +408,17 @@ async def consolidate_labels(
         return {label: label for label in distinct}
 
     system, user = PROMPTS["document_type_consolidate"](distinct)
+    model = str(router.task_spec(task).get("model"))
+    key = hashlib.sha256("|".join((model, system, user)).encode("utf-8")).hexdigest()
+    saved = cache_root() / "document_type_merges" / f"{key}.json"
     try:
-        result = await router.chat(task, system=system, user=user)
-        payload = json.loads(_strip_json_fences(result.text or ""))
-        if not isinstance(payload, dict):
-            raise ValueError("not an object")
+        payload = _profile_cache_load_json(saved)
+        if payload is None:
+            result = await router.chat(task, system=system, user=user)
+            payload = json.loads(_strip_json_fences(result.text or ""))
+            if not isinstance(payload, dict):
+                raise ValueError("not an object")
+            atomic_write_json(saved, payload)
     except Exception as exc:
         print(f"[select] label consolidation failed ({exc}); keeping raw labels")
         return {label: label for label in distinct}
@@ -943,6 +960,58 @@ def clustering_quality(result: SelectionResult) -> dict[str, Any]:
     }
 
 
+def file_sha256(path: Path) -> str:
+    with path.open("rb") as fh:
+        return hashlib.file_digest(fh, "sha256").hexdigest()
+
+
+class SelectionChanged(RuntimeError):
+    """The approved selection no longer describes the documents on disk."""
+
+
+def read_approved(path: Path, corpus_dir: Path, *, sha256: str | None = None) -> tuple[dict[str, Any], list[Path]]:
+    """The documents an approved selection.json lists, checked against the disk.
+
+    Raises SelectionChanged when the file is not the one that was approved, or
+    when a selected document is missing or has other content. Nothing is selected
+    again: that could pick documents nobody approved.
+    """
+    if sha256 is not None and file_sha256(path) != sha256:
+        raise SelectionChanged(f"{path} changed after it was approved. Preview the subset again.")
+    report = json.loads(path.read_text(encoding="utf-8"))
+    chosen = [d for d in report.get("documents", []) if d.get("selected")]
+    if not chosen or any("sha256" not in d or "relative_path" not in d for d in chosen):
+        raise SelectionChanged(f"{path} does not list its documents' contents (made by an older version). "
+                               "Preview the subset again; saved profiles make that free.")
+    root = corpus_dir.resolve()
+    paths, problems = [], []
+    for d in chosen:
+        p = corpus_dir / d["relative_path"]
+        if not p.resolve().is_relative_to(root) or not p.is_file():
+            problems.append(f"{d['relative_path']} is missing")
+        elif file_sha256(p) != d["sha256"]:
+            problems.append(f"{d['relative_path']} changed")
+        else:
+            paths.append(p)
+    if problems:
+        raise SelectionChanged("The approved subset no longer matches the documents: "
+                               + "; ".join(problems) + ". Preview the subset again.")
+    return report, sorted(paths, key=str)
+
+
+def latest_preview(output_root: Path, corpus_dir: Path, cfg: SelectionConfig) -> Path | None:
+    """The newest subset preview of this corpus made with these settings. A
+    folder that also holds an ontology is a build, not a preview."""
+    for path in sorted(output_root.glob("v*/selection.json"), reverse=True):
+        if (path.parent / "merged.json").exists():
+            continue
+        r = _profile_cache_load_json(path) or {}
+        if (str(corpus_dir.resolve()), cfg.outlier_sigma, cfg.k_max) == (
+                str(Path(r.get("corpus_dir", "")).resolve()), r.get("outlier_sigma"), r.get("k_max")):
+            return path
+    return None
+
+
 def selection_report(result: SelectionResult, corpus_dir: Path, cfg: SelectionConfig) -> dict[str, Any]:
     """The `selection.json` payload."""
     type_counts: dict[str, dict[str, int]] = {}
@@ -962,6 +1031,7 @@ def selection_report(result: SelectionResult, corpus_dir: Path, cfg: SelectionCo
         "k": result.k,
         "clustering": clustering_quality(result),
         "outlier_sigma": cfg.outlier_sigma,
+        "k_max": cfg.k_max,
         "note": result.note,
         "inertia_curve": {str(k): round(v, 4) for k, v in sorted(result.inertia_curve.items())},
         "silhouette_curve": {
@@ -972,6 +1042,8 @@ def selection_report(result: SelectionResult, corpus_dir: Path, cfg: SelectionCo
         "documents": [
             {
                 "path": str(prof.path),
+                "relative_path": prof.path.relative_to(corpus_dir).as_posix(),
+                "sha256": file_sha256(prof.path),
                 "name": prof.name,
                 "doc_type": prof.doc_type,
                 "cluster": result.cluster_of.get(prof.path, -1),

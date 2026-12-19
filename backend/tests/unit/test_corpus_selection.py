@@ -65,7 +65,16 @@ def _profiles(mat, doc_types: list[str] | None = None) -> list[DocProfile]:
     ]
 
 
+@pytest.fixture(autouse=True)
+def _documents_without_files(monkeypatch):
+    """The documents here are only names; the integration test checks real hashes."""
+    monkeypatch.setattr("backend.app.services.corpus_selection.file_sha256", lambda p: "0" * 64)
+
+
 class _StubRouter:
+    def task_spec(self, task):
+        return {"model": "stub"}
+
     """Duck-typed router (the house pattern -- see test_summarizer_concurrency)."""
 
     def __init__(self, text: str, fail: bool = False) -> None:
