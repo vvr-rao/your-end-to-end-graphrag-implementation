@@ -4,8 +4,6 @@ name: Slow merge test
 # small laptop. Started by hand: Actions -> Slow merge test -> Run workflow.
 on:
   workflow_dispatch:
-  push:
-    branches: [m0-baselines]  # one-off run for PR #72, removed in the next commit
 
 permissions:
   contents: read

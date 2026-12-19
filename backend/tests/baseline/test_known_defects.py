@@ -458,8 +458,8 @@ def test_deepinfra_rental_is_recorded_before_it_is_created(gpu, monkeypatch) -> 
     monkeypatch.setattr(gpu.deepinfra, "_call", call)
     sizing = gpu.ledger.parent / "sizing.json"
     sizing.write_text(json.dumps({
-        "repo": "Qwen/Qwen3.8-27B-FP8", "max_batch_size": 8, "concurrency": {}, "fallbacks": [],
-        "option": {"label": "1x H100", "gpu": "H100-80GB", "num_gpus": 1, "instances": 1, "usd_hr": 2.9}}),
+        "max_batch_size": 8, "concurrency": {}, "fallbacks": [],
+        "option": {"repo": "Qwen/Qwen3.8-27B-FP8", "label": "1x H100", "gpu": "H100-80GB", "num_gpus": 1, "instances": 1, "usd_hr": 2.9}}),
         encoding="utf-8")
     gpu.deepinfra.main(["create", "--from-sizing", str(sizing), "--ledger", str(gpu.ledger), "--yes", "--no-wait",
                         "--skip-availability"])
