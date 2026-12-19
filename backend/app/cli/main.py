@@ -3387,7 +3387,7 @@ def _cmd_enrich_geo(args: argparse.Namespace) -> int:
             ontology_only=args.ontology_only,
         )
     )
-    supervised.report(places=asdict(summary))
+    supervised.report(places=vars(summary))
     print(
         f"[enrich-geo] ontology: matched={summary.ontology_matched} "
         f"containers={summary.ontology_nodes} edges={summary.ontology_edges} "
