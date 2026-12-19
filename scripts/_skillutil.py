@@ -7,6 +7,7 @@ command that behaves identically on Linux, macOS, and Windows.
 """
 from __future__ import annotations
 
+import os
 import re
 import subprocess
 from pathlib import Path
@@ -31,14 +32,19 @@ ROOT = repo_root()
 _PLACEHOLDER = re.compile(r"\.\.\.")
 
 
+def env_file() -> Path:
+    """The .env in use. YEGI_ENV_FILE names another one; empty means none."""
+    return Path(os.environ.get("YEGI_ENV_FILE", ROOT / ".env"))
+
+
 def env_present(key: str, env_path: Path | None = None) -> bool:
     """True iff `key` is set to a real value in .env — not blank, not a placeholder.
 
     Reads the file directly and returns only a boolean; the VALUE is never returned
     or printed, so this is safe to use under the credential firewall.
     """
-    p = env_path or (ROOT / ".env")
-    if not p.exists():
+    p = env_path or env_file()
+    if not p.is_file():
         return False
     try:
         lines = p.read_text(encoding="utf-8", errors="replace").splitlines()
@@ -64,8 +70,8 @@ def env_value_nonsecret(key: str, env_path: Path | None = None) -> str | None:
     """
     if key not in _NON_SECRET_KEYS:
         raise ValueError(f"{key} is not an allow-listed non-secret key")
-    p = env_path or (ROOT / ".env")
-    if not p.exists():
+    p = env_path or env_file()
+    if not p.is_file():
         return None
     for line in p.read_text(encoding="utf-8", errors="replace").splitlines():
         s = line.strip()
@@ -96,7 +102,9 @@ def set_env_values(values: dict[str, str], env_path: Path | None = None) -> list
     every other line and the file's line endings. Returns the KEYS changed --
     never the values, so a script may store a generated secret without it
     reaching the console."""
-    p = env_path or (ROOT / ".env")
+    p = env_path or env_file()
+    if p == Path():
+        raise RuntimeError("YEGI_ENV_FILE is empty, so there is no .env file to write to")
     raw = p.read_bytes().decode("utf-8") if p.exists() else ""
     nl = "\r\n" if "\r\n" in raw else "\n"
     lines = raw.splitlines()

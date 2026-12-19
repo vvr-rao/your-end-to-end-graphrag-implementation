@@ -1,14 +1,78 @@
-"""Top-level conftest — provides minimum env vars so Settings() loads in tests."""
+"""Settings for every test: no real keys, no real .env, no network.
+
+See guard/sitecustomize.py for what is blocked. A test that needs the network is
+marked `live`, which is skipped unless you run `pytest -m live` with
+YEGI_LIVE_TESTS=1.
+"""
 
 from __future__ import annotations
 
 import os
+import sys
+import tempfile
+from pathlib import Path
+from urllib.parse import urlsplit
 
-os.environ.setdefault("DATABASE_URL", "postgresql://x:y@localhost:5432/db")
-os.environ.setdefault("BEARER_TOKEN", "test-bearer-token")
+GUARD = Path(__file__).resolve().parent / "guard"
+BLOCKED_LOG = Path(tempfile.mkdtemp(prefix="yegi-tests-")) / "blocked.txt"
+
+# Assigned, not defaulted: a key exported in the shell must not be used either.
+DUMMY_KEYS = {name: f"dummy-{name.lower().replace('_', '-')}" for name in (
+    "OPENAI_API_KEY", "GROQ_API_KEY", "ANTHROPIC_API_KEY", "DEEPINFRA_API_KEY", "MODAL_TOKEN_ID",
+    "MODAL_TOKEN_SECRET", "MODAL_LLM_API_KEY", "HF_TOKEN", "HUGGING_FACE_HUB_TOKEN", "BIOPORTAL_API_KEY",
+    "LANGSMITH_API_KEY", "RENDER_API_KEY", "BEARER_TOKEN",
+)}
+os.environ.update(DUMMY_KEYS)
+os.environ.update({
+    # Nothing listens on port 1. Tests that use a database set their own address.
+    "DATABASE_URL": "postgresql://x:y@localhost:1/db",
+    "YEGI_ENV_FILE": "",
+    "YEGI_TEST_BLOCKED_LOG": str(BLOCKED_LOG),
+    "PYTHONPATH": os.pathsep.join(filter(None, [str(GUARD), os.environ.get("PYTHONPATH")])),
+})
+# A local proxy would carry a call out past the guard; a base URL would redirect it.
+for _name in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "OPENAI_BASE_URL", "ANTHROPIC_BASE_URL",
+              "MODAL_LLM_BASE_URL", "YEGI_TEST_NETWORK"):
+    os.environ.pop(_name, None)
+    os.environ.pop(_name.lower(), None)
+
+from backend.tests.prepare import TOKENIZERS  # noqa: E402
+
+os.environ["TIKTOKEN_CACHE_DIR"] = str(TOKENIZERS)
+sys.path.insert(0, str(GUARD))
+sys.modules.pop("sitecustomize", None)
+import sitecustomize  # noqa: E402, F401
+
+import pytest  # noqa: E402
+
+_dsn = os.environ.get("ONTOLOGY_BUILD_TEST_DSN", "")
+if _dsn and urlsplit(_dsn).hostname not in ("localhost", "127.0.0.1", "::1"):
+    raise pytest.UsageError("ONTOLOGY_BUILD_TEST_DSN must be a database on this computer")
 
 
-import pytest
+def pytest_sessionstart(session: pytest.Session) -> None:
+    if not TOKENIZERS.is_dir() or not any(TOKENIZERS.iterdir()):
+        raise pytest.UsageError("tokenizer files are missing (tests cannot download them). Run once:\n"
+                                "    uv run python -m backend.tests.prepare")
+
+
+@pytest.fixture(autouse=True)
+def blocked_calls(request, monkeypatch):
+    """Fails a test that tried to reach the network or read the real .env, even
+    if the code under test swallowed the error. Yields the list of attempts;
+    only the guard's own tests clear it."""
+    if request.node.get_closest_marker("live") and os.environ.get("YEGI_LIVE_TESTS") == "1":
+        monkeypatch.setenv("YEGI_TEST_NETWORK", "allowed")
+
+    def attempts() -> list[str]:
+        return BLOCKED_LOG.read_text(encoding="utf-8").splitlines() if BLOCKED_LOG.exists() else []
+
+    BLOCKED_LOG.unlink(missing_ok=True)
+    yield attempts
+    found = attempts()
+    BLOCKED_LOG.unlink(missing_ok=True)
+    if found:
+        pytest.fail("this test tried to leave the test environment: " + "; ".join(sorted(set(found))), pytrace=False)
 
 
 @pytest.fixture(autouse=True)

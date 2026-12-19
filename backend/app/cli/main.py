@@ -3922,7 +3922,7 @@ def _read_env_file(path: str = ".env") -> dict[str, str]:
     from pathlib import Path
     out: dict[str, str] = {}
     p = Path(path)
-    if not p.exists():
+    if not p.is_file():
         return out
     for line in p.read_text(encoding="utf-8").splitlines():
         line = line.strip()
@@ -4020,7 +4020,7 @@ def _cmd_render_init(args: argparse.Namespace) -> int:
     with rys.open(encoding="utf-8") as f:
         blueprint = yaml.safe_load(f) or {}
 
-    env_file = _read_env_file(str(repo_root / ".env"))
+    env_file = _read_env_file(os.environ.get("YEGI_ENV_FILE", str(repo_root / ".env")))
     mode = args.llm_mode or _tracked_llm_mode(repo_root) or "groq-openai"
     if mode not in _RENDER_MODES:
         print(f"ERROR: unknown LLM mode {mode!r}; pass --llm-mode {{{','.join(_RENDER_MODES)}}}")

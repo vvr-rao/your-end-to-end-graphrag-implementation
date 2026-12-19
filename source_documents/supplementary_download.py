@@ -925,7 +925,9 @@ def main(argv: list[str] | None = None, fetcher: Fetcher | None = None) -> int:
     a = build_parser().parse_args(argv)
     try:
         from dotenv import load_dotenv  # optional OPENFDA_API_KEY
-        load_dotenv(HERE.parent / ".env")
+        env = Path(os.environ.get("YEGI_ENV_FILE", HERE.parent / ".env"))
+        if env.is_file():
+            load_dotenv(env)
     except ImportError:  # pragma: no cover
         pass
     source, dataset, fn = SOURCES[a.source]

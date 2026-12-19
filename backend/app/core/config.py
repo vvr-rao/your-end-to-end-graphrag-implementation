@@ -92,7 +92,9 @@ class Settings(BaseSettings):
     env: str = "development"
 
     model_config = SettingsConfigDict(
-        env_file=str(REPO_ROOT / ".env"),
+        # YEGI_ENV_FILE: another file, or empty for none (tests; containers that
+        # receive their variables from outside).
+        env_file=os.environ.get("YEGI_ENV_FILE", str(REPO_ROOT / ".env")) or None,
         env_file_encoding="utf-8",
         case_sensitive=False,
         extra="ignore",

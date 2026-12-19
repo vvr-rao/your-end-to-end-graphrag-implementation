@@ -142,8 +142,8 @@ def load_env() -> None:
         from dotenv import load_dotenv
     except ImportError:  # pragma: no cover
         return
-    env = REPO_ROOT / ".env"
-    if env.exists():
+    env = Path(os.environ.get("YEGI_ENV_FILE", REPO_ROOT / ".env"))
+    if env.is_file():
         load_dotenv(env, override=False)
 
 

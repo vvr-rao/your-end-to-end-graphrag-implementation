@@ -216,7 +216,9 @@ def load_env() -> None:
     """Make BIOPORTAL_API_KEY from .env available to this process only."""
     from dotenv import load_dotenv
 
-    load_dotenv(HERE.parent / ".env", override=False)
+    env = Path(os.environ.get("YEGI_ENV_FILE", HERE.parent / ".env"))
+    if env.is_file():
+        load_dotenv(env, override=False)
 
 
 def main() -> None:
