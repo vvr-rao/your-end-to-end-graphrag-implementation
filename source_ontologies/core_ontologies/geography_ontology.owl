@@ -1902,6 +1902,7 @@
     <dcterms:description>A class-based geography ontology for GraphRAG/document parsing. Specific continents, regions, and countries are modeled as OWL classes so document-derived mentions can be instantiated directly as members of those classes.</dcterms:description>
     <dcterms:creator>Generated for Venkat Ram Rao</dcterms:creator>
     <dcterms:license rdf:resource="https://creativecommons.org/licenses/by/4.0/"/>
+    <dcterms:rights>Copyright 2026 Veerla Venkata Ram Rao. Licensed under CC BY 4.0.</dcterms:rights>
     <owl:versionInfo>0.1.0</owl:versionInfo>
   </rdf:Description>
   <rdf:Description rdf:about="https://veerla-ramrao.ai/ontology/geography#Antarctica">
