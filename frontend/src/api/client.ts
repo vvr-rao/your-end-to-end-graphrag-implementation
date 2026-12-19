@@ -75,7 +75,7 @@ async function request<T>(
 // ---- API surface used by the UI ------------------------------------------
 
 export const api = {
-  health: () => request<{ status: string }>("/health"),
+  health: () => request<{ status: string; database?: string }>("/health"),
 
   ask: (body: AskRequest) =>
     request<AskResponse>("/qa", {

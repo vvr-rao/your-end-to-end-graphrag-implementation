@@ -111,6 +111,10 @@ class QAResponse(BaseModel):
     resolved_query: str
     evidence: list[QAEvidenceItem]
     retrieval_run_id: str | None
+    # False when the database refused the answer; `save_problem` says why. The
+    # answer itself is complete.
+    saved: bool
+    save_problem: str | None = None
     parsed: dict[str, Any]
     cost_usd: float
     wall_seconds: float
@@ -161,6 +165,8 @@ async def qa_ask(req: QARequest) -> QAResponse:
         resolved_query=result.resolved_query,
         evidence=[QAEvidenceItem(**ev) for ev in result.evidence],
         retrieval_run_id=str(result.retrieval_run_id) if result.retrieval_run_id else None,
+        saved=result.saved,
+        save_problem=result.save_problem,
         parsed=result.parsed,
         cost_usd=result.cost_usd,
         wall_seconds=result.wall_seconds,

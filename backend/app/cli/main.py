@@ -3705,6 +3705,8 @@ def _cmd_query(args: argparse.Namespace) -> int:
             "resolved_query": result.resolved_query,
             "evidence": result.evidence,
             "retrieval_run_id": str(result.retrieval_run_id) if result.retrieval_run_id else None,
+            "saved": result.saved,
+            "save_problem": result.save_problem,
             "parsed": result.parsed,
             "cost_usd": result.cost_usd,
             "wall_seconds": result.wall_seconds,
@@ -3725,7 +3727,7 @@ def _cmd_query(args: argparse.Namespace) -> int:
     print(
         f"RUN_ID:   {result.retrieval_run_id}"
         if result.retrieval_run_id
-        else "RUN_ID:   (not persisted -- --no-persist)"
+        else f"RUN_ID:   ({result.save_problem or 'not persisted -- --no-persist'})"
     )
     print("=" * 72)
 
@@ -3859,6 +3861,8 @@ def _cmd_conversation_turn(args: argparse.Namespace) -> int:
         print(f"RESOLVED: {result['resolved_question']}")
     print(f"COST:     ${result['cost_usd']:.4f}   wall: {result['wall_seconds']:.1f}s")
     print(f"RUN_ID:   {result['retrieval_run_id']}")
+    if result["save_problem"]:
+        print(f"NOT SAVED: {result['save_problem']}")
     print("=" * 72)
     if result.get("answer"):
         print("ANSWER:")

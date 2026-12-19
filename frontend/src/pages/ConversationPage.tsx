@@ -5,6 +5,7 @@ import { Send } from "lucide-react";
 import { api } from "../api/client";
 import { AnswerView } from "../components/AnswerView";
 import { LoadingSpinner } from "../components/LoadingSpinner";
+import { NotSaved } from "../components/NotSaved";
 import { TablesToggle, useTablesPreference } from "../components/TablesToggle";
 import type { ConversationTurn, Mode } from "../api/types";
 
@@ -133,6 +134,15 @@ export function ConversationPage() {
         </div>
         {addTurn.isPending && (
           <LoadingSpinner label="Retrieving + synthesizing follow-up..." />
+        )}
+        {addTurn.data?.save_problem && (
+          <div>
+            <NotSaved problem={addTurn.data.save_problem} />
+            {/* a saved turn is in the list above; this one is nowhere else */}
+            {addTurn.data.conversation_turn_id === null && (
+              <AnswerView answer={addTurn.data.answer} mode={addTurn.data.mode} />
+            )}
+          </div>
         )}
         {addTurn.isError && (
           <div className="text-rose-700 text-sm">

@@ -30,6 +30,9 @@ export interface AskResponse {
   answer: string | null;
   evidence: EvidenceItem[];
   retrieval_run_id: string | null;
+  // false when the backend could not save the answer; save_problem says why
+  saved: boolean;
+  save_problem: string | null;
   cost_usd: number;
   wall_seconds: number;
 }
@@ -62,7 +65,7 @@ export interface ConversationView {
 
 export interface TurnResponse {
   conversation_iri: string;
-  conversation_turn_id: string;
+  conversation_turn_id: string | null;
   turn_index: number;
   follow_up_resolved: boolean;
   user_question: string;
@@ -71,6 +74,9 @@ export interface TurnResponse {
   answer: string | null;
   evidence: EvidenceItem[];
   retrieval_run_id: string | null;
+  // false when the backend could not save the answer; save_problem says why
+  saved: boolean;
+  save_problem: string | null;
   cost_usd: number;
   wall_seconds: number;
 }

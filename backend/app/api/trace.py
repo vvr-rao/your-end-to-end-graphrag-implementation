@@ -57,8 +57,9 @@ async def trace_retrieval_run(run_id: str) -> dict[str, Any]:
         r = await session.execute(
             sql_text("""
             SELECT evidence_kind, evidence_iri, rank, score, snippet, created_at,
-                   sources, details, source_deleted_at
-              FROM graphrag.retrieval_evidence
+                   to_jsonb(e)->'sources', to_jsonb(e)->'details',  -- empty before migration 0018
+                   to_jsonb(e)->>'source_deleted_at'
+              FROM graphrag.retrieval_evidence e
              WHERE retrieval_run_id = :id
              ORDER BY rank
             """),

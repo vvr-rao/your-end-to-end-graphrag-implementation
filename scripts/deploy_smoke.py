@@ -170,6 +170,9 @@ def main(argv: list[str] | None = None) -> int:
                       headers={"Authorization": f"Bearer {token}"}) as client:
         r = client.get("/health")
         c.report("health", r.status_code == 200, f"status {r.status_code}")
+        if r.status_code == 200 and (database := r.json().get("database")):  # not in older versions
+            c.report("database revision", database == "ok",
+                     database if database != "behind" else "behind: back it up, then run db-migrate against it")
         headers = mcp_session(client, c)
         if headers:
             mcp_tools(client, c, headers)

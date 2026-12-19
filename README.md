@@ -1238,7 +1238,7 @@ uv run python scripts/deploy_smoke.py --backend https://<backend>.onrender.com \
   --doc-question "<a question the documents answer>" --table-question "<a question the tables answer>"
 ```
 
-The deployed backend never migrates the database: run `db-migrate` against it first if it was built with older code (`db-status` shows the revision).
+The deployed backend never migrates the database: run `db-migrate` against it first if it was built with older code (`db-status` shows the revision). If a migration is missing, the backend logs `DATABASE CHECK` at startup, `/health` reports `"database": "behind"`, and questions are still answered; an answer that could not be saved comes with `"saved": false` and the reason.
 
 ### 12. Monitor, suspend, terminate
 

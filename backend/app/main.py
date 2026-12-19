@@ -26,10 +26,12 @@ from backend.app.api.middleware.auth import BearerAuthMiddleware
 from backend.app.api.middleware.updating import GraphUpdatingMiddleware
 from backend.app.core.config import get_settings
 from backend.app.services.saved_sources import finish_deletions
+from backend.app.services.schema_check import check_schema, last_status
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    await check_schema()
     # A hard delete that stopped halfway must not leave text in saved answers.
     try:
         await finish_deletions()
@@ -66,7 +68,9 @@ app.add_middleware(BearerAuthMiddleware)
 
 @app.get("/health", operation_id="health")
 async def health() -> dict[str, str]:
-    return {"status": "ok"}
+    """`status` is the program's. `database` is what the last check found: ok,
+    behind (a migration is missing), unreachable or unchecked."""
+    return {"status": "ok", "database": last_status()}
 
 
 # Phase 2 / Milestone H: GraphRAG routes.

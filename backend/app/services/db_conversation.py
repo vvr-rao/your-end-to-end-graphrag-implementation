@@ -37,6 +37,7 @@ from backend.app.services.retrieval import (
     retrieve_and_answer,
     RetrievalResult,
 )
+from backend.app.services.schema_check import not_saved
 
 log = logging.getLogger(__name__)
 
@@ -208,31 +209,36 @@ async def add_turn(
     # 3. Pre-insert a conversation_turns row so retrieval can link to it
     #    via its conversation_turn_id (F's persistence layer expects
     #    this FK).
-    turn_uid = uuid.uuid4()
-    async with conversation_scope() as session:
-        await session.execute(
-            sql_text("""
-            INSERT INTO graphrag.conversation_turns (
-              id, conversation_id, turn_index, user_question,
-              resolved_question, retrieval_mode, answer_text,
-              extra_metadata, created_at
-            ) VALUES (
-              :id, :cid, :idx, :uq, :rq, :mode, NULL,
-              CAST(:meta AS jsonb), now()
+    turn_uid: uuid.UUID | None = uuid.uuid4()
+    turn_problem: str | None = None
+    try:
+        async with conversation_scope() as session:
+            await session.execute(
+                sql_text("""
+                INSERT INTO graphrag.conversation_turns (
+                  id, conversation_id, turn_index, user_question,
+                  resolved_question, retrieval_mode, answer_text,
+                  extra_metadata, created_at
+                ) VALUES (
+                  :id, :cid, :idx, :uq, :rq, :mode, NULL,
+                  CAST(:meta AS jsonb), now()
+                )
+                """),
+                {
+                    "id": turn_uid,
+                    "cid": conv_uid,
+                    "idx": next_turn_index,
+                    "uq": question,
+                    "rq": resolved_query,
+                    "mode": mode,
+                    "meta": '{"follow_up_resolved": '
+                            + ("true" if did_resolve else "false")
+                            + "}",
+                },
             )
-            """),
-            {
-                "id": turn_uid,
-                "cid": conv_uid,
-                "idx": next_turn_index,
-                "uq": question,
-                "rq": resolved_query,
-                "mode": mode,
-                "meta": '{"follow_up_resolved": '
-                        + ("true" if did_resolve else "false")
-                        + "}",
-            },
-        )
+    except Exception as exc:  # answer anyway, outside the conversation
+        turn_uid = None
+        turn_problem = await not_saved(exc, "This question and its answer were not saved in the conversation")
 
     # 4. Run the F pipeline (retrieves evidence + draft answer).
     result: RetrievalResult = await retrieve_and_answer(
@@ -302,20 +308,27 @@ async def add_turn(
             )
 
     # 5. Update the turn row with the (possibly re-synthesized) answer.
-    async with conversation_scope() as session:
-        await session.execute(
-            sql_text("""
-            UPDATE graphrag.conversation_turns
-               SET answer_text = :ans
-             WHERE id = :id
-            """),
-            {"ans": result.answer or "", "id": turn_uid},
-        )
+    if turn_uid is not None:
+        try:
+            async with conversation_scope() as session:
+                await session.execute(
+                    sql_text("""
+                    UPDATE graphrag.conversation_turns
+                       SET answer_text = :ans
+                     WHERE id = :id
+                    """),
+                    {"ans": result.answer or "", "id": turn_uid},
+                )
+        except Exception as exc:
+            turn_problem = await not_saved(exc, "This answer was not saved in the conversation")
+    # The turn without its run: later visits show the answer, but not its sources.
+    problem = turn_problem or (
+        result.save_problem and result.save_problem.replace("This answer and its sources were", "The sources of this answer were"))
 
     total_cost = router.total_cost_usd - cost_before + result.cost_usd
     return {
         "conversation_iri": conversation_iri,
-        "conversation_turn_id": str(turn_uid),
+        "conversation_turn_id": str(turn_uid) if turn_uid else None,
         "turn_index": next_turn_index,
         "follow_up_resolved": did_resolve,
         "user_question": question,
@@ -326,6 +339,8 @@ async def add_turn(
         "retrieval_run_id": (
             str(result.retrieval_run_id) if result.retrieval_run_id else None
         ),
+        "saved": result.saved and problem is None,
+        "save_problem": problem,
         "cost_usd": total_cost,
         "wall_seconds": result.wall_seconds,
     }

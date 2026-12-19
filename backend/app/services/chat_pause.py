@@ -12,13 +12,17 @@ during one. Without a separate conversations database nothing is ever paused.
 """
 from __future__ import annotations
 
+import logging
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 
 from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncConnection
 
 from backend.app.core.config import get_settings
 from backend.app.db.engine import get_conversation_engine
+
+log = logging.getLogger(__name__)
 
 LOCK = 2_041_127_018
 
@@ -40,19 +44,40 @@ async def answering() -> AsyncIterator[None]:
     if not get_settings().conversations_database_url:
         yield
         return
-    async with get_conversation_engine().connect() as con:
-        # The lock first, then the status: the other side marks the graph as
-        # updating before it waits for the lock.
-        got = (await con.execute(text("SELECT pg_try_advisory_lock_shared(:k)"), {"k": LOCK})).scalar_one()
+    con, got = None, False
+    try:
         try:
+            con = await get_conversation_engine().connect()
+            # The lock first, then the status: the other side marks the graph as
+            # updating before it waits for the lock.
+            got = (await con.execute(text("SELECT pg_try_advisory_lock_shared(:k)"), {"k": LOCK})).scalar_one()
             updating, reason, retry_after = (await con.execute(_STATUS)).one()
             await con.commit()
+        except Exception as exc:
+            # Missing or unreachable: `cli ingest` cannot pause anything there
+            # either. The question can still be answered; it will not be saved.
+            log.error("the conversations database did not answer: %s", type(exc).__name__)
+        else:
             if updating or not got:
                 raise GraphUpdating(reason, retry_after)
-            yield
-        finally:
-            if got:
-                await con.execute(text("SELECT pg_advisory_unlock_shared(:k)"), {"k": LOCK})
+        yield
+    finally:
+        if con is not None:
+            await _let_go(con, got)
+
+
+async def _let_go(con: AsyncConnection, got: bool) -> None:
+    """The answer was sent already, so nothing here may fail the request."""
+    try:
+        if got:
+            await con.rollback()
+            await con.execute(text("SELECT pg_advisory_unlock_shared(:k)"), {"k": LOCK})
+        await con.close()
+    except Exception as exc:
+        log.warning("the conversations database went away: %s", type(exc).__name__)
+        with suppress(Exception):
+            await con.invalidate()
+            await con.close()
 
 
 async def set_status(updating: bool, reason: str | None = None, *, expires_after: int | None = None) -> None:
