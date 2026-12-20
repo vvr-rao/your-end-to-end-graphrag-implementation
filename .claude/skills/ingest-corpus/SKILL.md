@@ -103,8 +103,10 @@ All commands use `uv run python …`, which works on Linux, macOS, and Windows.
   > longest time, most it can cost, shutdown) and run `ingest approve` ONLY after the
   > user approves that rental -- never for them, also not under CHOOSE FOR ME. It is
   > released by the run; `ingest status` shows it. A DeepInfra GPU needs the watchdog
-  > (`uv run --with "modal>=1.0" python scripts/modal_watchdog.py deploy`, after the
-  > user stores their DeepInfra key as the Modal secret `yegi-deepinfra` themselves).
+  > (`uv run --with "modal>=1.0" python scripts/modal_watchdog.py deploy`, with the
+  > user's OK: it copies DEEPINFRA_API_KEY, or DEEPINFRA_WATCHDOG_API_KEY, from .env
+  > to the Modal secret `yegi-deepinfra` itself, without showing it -- never read,
+  > print or ask for the key).
   > The steps below are for running the stages one by one.
   >
   > **DeepInfra mode, stage by stage:** a dedicated deployment has no TPM/RPM, so `tpm_check.py`

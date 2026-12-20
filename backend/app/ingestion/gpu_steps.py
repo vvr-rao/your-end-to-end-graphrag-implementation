@@ -174,7 +174,8 @@ class GpuSteps:
         raise Stop("awaiting user", "gpu", (
             f"A {approval['provider']} GPU does not stop by itself, and the watchdog that stops it when this computer "
             "cannot has not checked in recently. Deploy it with `uv run --with \"modal>=1.0\" python "
-            "scripts/modal_watchdog.py deploy`, then approve again."
+            "scripts/modal_watchdog.py deploy` (it copies your DeepInfra key "
+            "from .env to Modal without showing it), then approve again."
             + ("" if self.g["hard_cap"] else " Or approve with --unprotected to rent without it: a power or network "
                "failure can then leave the GPU billing past its limit.")), stage=stage)
 

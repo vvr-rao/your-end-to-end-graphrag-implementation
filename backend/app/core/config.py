@@ -58,6 +58,9 @@ class Settings(BaseSettings):
     groq_api_key: str | None = None
     anthropic_api_key: str | None = None
     deepinfra_api_key: str | None = None
+    # Optional: a DeepInfra key for the GPU watchdog only. scripts/modal_watchdog.py
+    # deploy copies it (else DEEPINFRA_API_KEY) to a Modal secret; never shown.
+    deepinfra_watchdog_api_key: str | None = None
     # Modal fallback for the DeepInfra mode's dedicated GPU (scripts/gpu_provision.py).
     # MODAL_TOKEN_ID / MODAL_TOKEN_SECRET authenticate the Modal client (user
     # sets them). MODAL_LLM_BASE_URL (".../v1") and MODAL_LLM_API_KEY (the

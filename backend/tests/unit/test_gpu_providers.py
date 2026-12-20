@@ -206,3 +206,83 @@ def test_the_server_stops_itself_at_its_deadline(server: Any, monkeypatch: pytes
     monkeypatch.setattr("urllib.request.urlopen", lambda *a, **k: (_ for _ in ()).throw(OSError("not up")))
     assert server.serve(run_id="t", deadline=2000.0, **ARGS) == -15
     assert server.store["t"]["state"] == "exited" and server.store["t"]["call"] == "fc-1"
+
+
+# --- deploying the watchdog: the key goes from .env to Modal unseen -------------
+
+KEY = "di-test-key-0123456789"
+
+
+@pytest.fixture
+def watchdog_script(monkeypatch: pytest.MonkeyPatch) -> Any:
+    calls: dict[str, Any] = {"secrets": [], "runs": []}
+    fake = types.ModuleType("modal")
+
+    class Objects:
+        fail = False
+
+        def delete(self, name: str, *, allow_missing: bool = False) -> None:
+            calls["secrets"].append(("delete", name))
+
+        def create(self, name: str, env: dict[str, str], **_: Any) -> None:
+            if Objects.fail:
+                raise RuntimeError(f"bad request: {env}")  # a message that quotes what was sent
+            calls["secrets"].append(("create", name, env))
+
+    class Image:
+        def __getattr__(self, _: str) -> Any:
+            return lambda *a, **k: self
+
+    fake.Image = types.SimpleNamespace(debian_slim=lambda *a, **k: Image())
+    fake.App = lambda *a, **k: types.SimpleNamespace(function=lambda **_: (lambda f: f))
+    fake.Secret = types.SimpleNamespace(objects=Objects(), from_name=lambda n: n)
+    fake.Period = lambda **k: k
+    fake.Dict = types.SimpleNamespace(from_name=lambda *a, **k: {})
+    monkeypatch.setitem(sys.modules, "modal", fake)
+    spec = importlib.util.spec_from_file_location("yegi_modal_watchdog", ROOT / "scripts" / "modal_watchdog.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+
+    settings = types.SimpleNamespace(modal_token_id="t", modal_token_secret="s", deepinfra_api_key=KEY,
+                                     deepinfra_watchdog_api_key=None)
+    monkeypatch.setattr("backend.app.core.config.get_settings", lambda: settings)
+    monkeypatch.setattr("subprocess.run", lambda cmd, **kw: calls["runs"].append((cmd, kw)) or
+                        types.SimpleNamespace(returncode=0))
+    module.calls, module.settings, module.Objects = calls, settings, Objects
+    return module
+
+
+def _nowhere(module: Any, out: str) -> None:
+    assert KEY not in out
+    for cmd, kw in module.calls["runs"]:
+        assert KEY not in " ".join(cmd) and KEY not in (kw.get("env") or {}).values()
+
+
+def test_deploy_copies_the_key_to_modal_without_showing_it(watchdog_script: Any, capsys: pytest.CaptureFixture) -> None:
+    assert watchdog_script.main(["deploy"]) == 0
+    out = capsys.readouterr()
+    _nowhere(watchdog_script, out.out + out.err)
+    assert watchdog_script.calls["secrets"] == [("delete", "yegi-deepinfra"),
+                                                ("create", "yegi-deepinfra", {"DEEPINFRA_API_KEY": KEY})]
+    assert "not shown" in out.out and len(watchdog_script.calls["runs"]) == 1
+
+
+def test_a_watchdog_key_of_its_own_is_copied_instead(watchdog_script: Any, capsys: pytest.CaptureFixture) -> None:
+    watchdog_script.settings.deepinfra_watchdog_api_key = "di-watchdog-only"
+    assert watchdog_script.main(["deploy"]) == 0
+    assert watchdog_script.calls["secrets"][-1][2] == {"DEEPINFRA_API_KEY": "di-watchdog-only"}
+    assert "di-watchdog-only" not in capsys.readouterr().out
+
+
+def test_a_failed_copy_blanks_the_key_and_deploys_nothing(watchdog_script: Any, capsys: pytest.CaptureFixture) -> None:
+    watchdog_script.Objects.fail = True
+    assert watchdog_script.main(["deploy"]) == 1
+    out = capsys.readouterr()
+    _nowhere(watchdog_script, out.out + out.err)
+    assert "[key]" in out.out and watchdog_script.calls["runs"] == []
+
+
+def test_keep_secret_and_a_missing_key(watchdog_script: Any, capsys: pytest.CaptureFixture) -> None:
+    assert watchdog_script.main(["deploy", "--keep-secret"]) == 0 and watchdog_script.calls["secrets"] == []
+    watchdog_script.settings.deepinfra_api_key = None
+    assert watchdog_script.main(["deploy"]) == 2 and len(watchdog_script.calls["runs"]) == 1
