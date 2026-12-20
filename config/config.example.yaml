@@ -1222,8 +1222,10 @@ ingestion:
   # Answers being written may finish first, for at most this long.
   answer_wait_seconds: 180
   min_free_disk_mb: 500
-  # Spending limit of a run in USD when you give none. Every request reserves the
-  # most it can cost before it is sent, so a run stops before the limit, not after.
+  # You are asked for the spending limit of each run, in USD. A value here is
+  # suggested as the answer, and used when nobody can be asked (a script).
+  # Every request reserves the most it can cost before it is sent, so a run stops
+  # before the limit, not after.
   max_cost_usd:
   # Say so in the log when these shares of the limit are spent.
   warn_at: [0.5, 0.8]

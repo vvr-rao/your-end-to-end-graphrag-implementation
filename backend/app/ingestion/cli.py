@@ -33,7 +33,7 @@ def add_parser(sub: Any) -> None:
     o.add_argument("--ontology-folder", type=Path, help="An ontology folder you have already reviewed.")
     o.add_argument("--current-ontology", action="store_true", help="The ontology already in the graph, unchanged.")
     s.add_argument("--choose-for-me", action="store_true",
-                   help="Let the rules decide what you do not say. Needs --max-cost-usd. Without it every choice is asked.")
+                   help="Let the rules decide everything you do not say, except the spending limit. Without it every choice is asked.")
     s.add_argument("--ontology-mode", choices=[rules.KEEP, rules.EXPAND, rules.PRUNE],
                    help="keep: use the ontology unchanged. expand-only: add classes from the documents, remove none. "
                         "prune-expand: also remove classes the documents do not use.")
@@ -45,7 +45,7 @@ def add_parser(sub: Any) -> None:
     s.add_argument("--tables", action=argparse.BooleanOptionalAction, default=None, help="Also read the tables in PDFs (paid).")
     s.add_argument("--financial", action="store_true", help="These are financial documents: with --tables, take classes from their tables too.")
     s.add_argument("--testset", type=Path, help="Questions to evaluate the finished graph with (paid).")
-    _add_limit(s, "The run pauses before it can cost more than this; default: ingestion.max_cost_usd in config.yaml.")
+    _add_limit(s, "The run pauses before it can cost more than this. Without it you are asked.")
     s.add_argument("--accept-ontologies", action="store_true",
                    help="With --choose-for-me: continue without your review of the ontology.")
     s.add_argument("--skip-unreadable", action="store_true", help="Start although many files cannot be read.")
@@ -111,8 +111,11 @@ async def _start(args: argparse.Namespace) -> int:
     mode = rules.CHOOSE_FOR_ME if args.choose_for_me else rules.GUIDED
     settings = get_settings()
     config = settings.app_config
-    cap = args.max_cost_usd or (None if args.no_cost_limit else settings_for_runs().get("max_cost_usd"))
-    if mode == rules.CHOOSE_FOR_ME and cap is None and not args.dry_run:
+    saved = settings_for_runs().get("max_cost_usd")
+    cap = args.max_cost_usd or (None if args.no_cost_limit else saved)
+    # In a terminal the limit is asked for in both modes, when the estimate is known.
+    ask = not (args.max_cost_usd or args.no_cost_limit or args.dry_run) and sys.stdin.isatty()
+    if mode == rules.CHOOSE_FOR_ME and not args.dry_run and not ask and cap is None:
         raise IngestError("--choose-for-me needs --max-cost-usd: it is what you authorize the run to spend.")
     _check_models(settings)
     if cap is not None:
@@ -161,10 +164,12 @@ async def _start(args: argparse.Namespace) -> int:
     _show_plan(plan, decisions, names, reason)
     if args.dry_run:
         return 0
-    if cap is None and not args.no_cost_limit:
-        plan["max_cost_usd"] = _ask_limit()
+    if ask:
+        plan["max_cost_usd"] = _ask_limit(saved, may_be_none=mode == rules.GUIDED)
         if plan["max_cost_usd"] is not None:
             _check_prices(settings)
+    elif cap is None and not args.no_cost_limit:
+        raise IngestError("This run needs a spending limit. Add --max-cost-usd, or --no-cost-limit if you want none.")
     if not args.yes and sys.stdin.isatty() and not _yes("\nStart this run?"):
         return 0
 
@@ -204,13 +209,15 @@ def _check_prices(settings: Any) -> None:
                             "start without a limit (--no-cost-limit).")
 
 
-def _ask_limit() -> float | None:
-    if not sys.stdin.isatty():
-        raise IngestError("This run needs a spending limit. Add --max-cost-usd, or --no-cost-limit if you want none.")
+def _ask_limit(saved: float | None, *, may_be_none: bool) -> float | None:
+    hints = [*(["none for no limit"] if may_be_none else []), *([f"Enter for ${saved:.2f}"] if saved else [])]
     while True:
-        answer = input("\nThe most this run may cost, in USD (or: none) ").strip().lower().lstrip("$")
-        if answer == "none":
+        answer = input("\nWhat is the most this run may cost, in USD?" + (f" ({', '.join(hints)})" if hints else "")
+                       + " ").strip().lower().lstrip("$")
+        if answer == "none" and may_be_none:
             return None
+        if not answer and saved:
+            return float(saved)
         try:
             return _dollars(answer)
         except (ValueError, argparse.ArgumentTypeError):

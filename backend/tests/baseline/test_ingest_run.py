@@ -396,6 +396,26 @@ def test_a_step_can_have_its_own_limit(short: Short) -> None:
     assert "expand-ontology has used" in short.run()["problem"]["message"] and not short.fake.requests
 
 
+@pytest.mark.parametrize("choose", [False, True])
+def test_the_limit_is_asked_for_in_both_modes(short: Short, choose: bool) -> None:
+    """Also when one is saved: that is only the suggested answer."""
+    short.configure(max_cost_usd=3)
+    asked: list[str] = []
+    answers = iter(["none", "much", "2.5"] if choose else ["much", ""])
+
+    def answer(question: str) -> str:
+        asked.append(question)
+        return "y" if "Start this run" in question else next(answers)
+
+    short.patch.setattr("builtins.input", answer)
+    short.patch.setattr("backend.app.ingestion.cli.sys.stdin", SimpleNamespace(isatty=lambda: True))
+    short.patch.setattr("backend.app.ingestion.cli.stage_names", lambda plan: [])
+    mode = ["--choose-for-me", "--accept-ontologies"] if choose else ["--ontology-mode", "expand-only", "--corpus", "full"]
+    assert short.start("--ontology-folder", short.merged, *mode, ontology=False) == 0
+    assert "Enter for $3.00" in asked[0] and ("none" in asked[0]) is not choose
+    assert short.control("SELECT cap FROM budgets")[0]["cap"] == (2.5 if choose else 3)
+
+
 def test_a_kill_leaves_the_open_request_uncertain(short: Short, capsys: pytest.CaptureFixture[str]) -> None:
     """Its reservation stays held, the retry has its own, and the user decides."""
     def before(task: str) -> None:
