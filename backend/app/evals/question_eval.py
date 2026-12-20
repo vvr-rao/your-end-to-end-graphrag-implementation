@@ -72,6 +72,18 @@ def runs_from_logs(paths: list[Path]) -> list[tuple[str, str]]:
     return out
 
 
+def _cost_of(result: Any) -> float | None:
+    """None when a model without a known price was used: that is not $0."""
+    used = (getattr(result, "parsed", None) or {}).get("usage_by_task") or {}
+    if any(u.get("cost_usd", 0.0) is None for u in used.values()):
+        return None
+    return round(float(getattr(result, "cost_usd", 0.0) or 0.0), 6)
+
+
+def add_costs(costs: list[float | None]) -> float | None:
+    return None if None in costs else sum(costs)  # type: ignore[arg-type]
+
+
 def trace_from_result(question: str, result: Any) -> dict[str, Any]:
     """The evaluation trace of one in-process `RetrievalResult`."""
     chunks = sorted((ev for ev in result.evidence if ev.get("kind") == "chunk"),
@@ -89,7 +101,7 @@ def trace_from_result(question: str, result: Any) -> dict[str, Any]:
                if (result.parsed.get("structured_data") or {}).get("calls") else {}),
             # measurement: what this question cost and how long it took
             "seconds": round(float(getattr(result, "wall_seconds", 0.0) or 0.0), 2),
-            "cost_usd": round(float(getattr(result, "cost_usd", 0.0) or 0.0), 6),
+            "cost_usd": _cost_of(result),
             **({"structured_seconds": result.parsed["structured_seconds"]}
                if result.parsed.get("structured_seconds") is not None else {}),
             **({"structured_needed": bool((result.parsed.get("structured_data") or {}).get("needed"))}
@@ -116,7 +128,7 @@ def trace_from_result(question: str, result: Any) -> dict[str, Any]:
 async def traces_by_retrieval(questions: list[str], *, mode: str = "simple_qa",
                               answer: bool = False, log=print, structured: bool = False,
                               concurrency: int = 1,
-                              ) -> tuple[list[dict[str, Any]], float]:
+                              ) -> tuple[list[dict[str, Any]], float | None]:
     """Trace each question; `concurrency` questions run at once in this process
     (each has its own model clients and database sessions). Order is kept."""
     import asyncio
@@ -126,7 +138,7 @@ async def traces_by_retrieval(questions: list[str], *, mode: str = "simple_qa",
     sem = asyncio.Semaphore(max(1, int(concurrency)))
     done = 0
 
-    async def one(q: str) -> tuple[dict[str, Any], float]:
+    async def one(q: str) -> tuple[dict[str, Any], float | None]:
         nonlocal done
         async with sem:
             res = await retrieve_and_answer(q, mode=mode, persist=False, answer_question=answer,
@@ -134,17 +146,17 @@ async def traces_by_retrieval(questions: list[str], *, mode: str = "simple_qa",
                                             use_structured_data=True if structured else None)
         done += 1
         log(f"[eval-questions] {done}/{len(questions)} traced")
-        return trace_from_result(q, res), float(res.cost_usd or 0.0)
+        return trace_from_result(q, res), _cost_of(res)
 
     rows = await asyncio.gather(*(one(q) for q in questions))
-    return [t for t, _ in rows], sum(c for _, c in rows)
+    return [t for t, _ in rows], add_costs([c for _, c in rows])
 
 
 def traces_in_batches(questions: list[str], *, mode: str = "simple_qa",
                       answer: bool = False, batch_size: int = 25,
                       traces_dir: Path, log=print, structured: bool = False,
                       concurrency: int = 1,
-                      ) -> tuple[list[dict[str, Any]], float]:
+                      ) -> tuple[list[dict[str, Any]], float | None]:
     """Run retrieval `batch_size` questions per child process, saving each batch's
     traces under `traces_dir`. One process for a whole test set holds its memory
     for hours (two at once took down a 2.7 GB machine); a crash here loses one
@@ -162,7 +174,7 @@ def traces_in_batches(questions: list[str], *, mode: str = "simple_qa",
         manifest.write_text(json.dumps(questions, ensure_ascii=False), encoding="utf-8")
     size = max(1, batch_size)
     traces: list[dict[str, Any]] = []
-    cost = 0.0
+    costs: list[float | None] = []
     n_batches = (len(questions) + size - 1) // size
     for b in range(n_batches):
         out = traces_dir / f"batch-{b + 1:03d}.json"
@@ -188,8 +200,8 @@ def traces_in_batches(questions: list[str], *, mode: str = "simple_qa",
             log(f"[eval-questions] batch {b + 1}/{n_batches} already done")
         data = json.loads(out.read_text(encoding="utf-8"))
         traces += data["traces"]
-        cost += data["cost_usd"]
-    return traces, cost
+        costs.append(data["cost_usd"])
+    return traces, add_costs(costs)
 
 
 async def run_batch_file(questions_file: Path, out: Path, *, mode: str,

@@ -134,4 +134,5 @@ def models_for_fake(path: Path) -> None:
             for key in ("reasoning_effort", "fallback_provider"):
                 spec.pop(key, None)
     models["defaults"]["retries"] = {"max_attempts": 2, "initial_wait_seconds": 0.01, "max_wait_seconds": 0.05}
+    models["prices"] = {task: {"input": 0.01, "output": 0.05} for task in models["tasks"] if task != EMBEDDING}
     path.write_text(yaml.safe_dump(models), encoding="utf-8")

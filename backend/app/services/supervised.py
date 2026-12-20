@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import contextlib
 import hashlib
 import json
 import os
@@ -24,7 +25,7 @@ import sys
 import threading
 import time
 from array import array
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterator
 from pathlib import Path
 from typing import Any
 
@@ -49,6 +50,40 @@ def _run_dir() -> Path | None:
 def running() -> bool:
     """Whether `cli ingest` started this program."""
     return _run_dir() is not None
+
+
+def stopping() -> bool:
+    return _State.stopping
+
+
+@contextlib.contextmanager
+def parked() -> Iterator[None]:
+    """For a request that has not been sent yet: nobody waits for its reply."""
+    _State.parked += 1
+    try:
+        yield
+    finally:
+        _State.parked -= 1
+
+
+@contextlib.contextmanager
+def open_request() -> Iterator[None]:
+    """For a paid request outside `paid_call`: its reply is waited for before the program stops."""
+    _State.waiting += 1
+    try:
+        yield
+    finally:
+        _State.waiting -= 1
+
+
+async def stop_with_worker() -> None:
+    """A program we started has stopped: so do we, after our own open requests.
+    Either it said why in problem.json, or we had asked it to."""
+    path = _run_dir() / PROBLEM  # type: ignore[operator]
+    if path.exists():
+        said = json.loads(path.read_text(encoding="utf-8"))
+        await stop_after_open_requests(said["kind"], said["message"], said.get("detail", ""))
+    await asyncio.Event().wait()
 
 
 def document_list() -> set[str] | None:
@@ -136,8 +171,7 @@ def journal() -> Journal | None:
 
 def forget_unusable_replies(run_dir: Path) -> int:
     """Before a FAILED stage is tried again: drop replies that were cut off or are
-    broken JSON, which would otherwise fail it the same way. Their cost still
-    counts. Returns how many."""
+    broken JSON, which would otherwise fail it the same way. Returns how many."""
     path = run_dir / JOURNAL
     if not path.exists():
         return 0
@@ -148,8 +182,8 @@ def forget_unusable_replies(run_dir: Path) -> int:
                 break
             row = json.loads(line)
             if "text" in row["reply"] and _unusable(row["reply"]):
-                dropped += 1  # its cost still counts
-                line = json.dumps({**row, "hash": "", "reply": {}}) + "\n"
+                dropped += 1
+                continue
             new.write(line)
     os.replace(tmp, path)
     return dropped
@@ -203,6 +237,7 @@ def is_outage(exc: BaseException) -> bool:
 
 class _State:
     waiting = 0  # requests sent, reply not yet saved
+    parked = 0  # of these, not sent yet: waiting for room in the budget
     limit: int | None = None  # most requests at a time; None: no extra limit
     last_success = 0.0
     stopping = False
@@ -218,11 +253,11 @@ def stop_program(kind: str, message: str, detail: str = "") -> None:
     os._exit(EXIT_STOPPED)
 
 
-async def _stop_after_open_requests(kind: str, message: str, detail: str) -> None:
+async def stop_after_open_requests(kind: str, message: str, detail: str) -> None:
     if not _State.stopping:
         _State.stopping = True
         end = time.monotonic() + _DRAIN_SECONDS
-        while _State.waiting and time.monotonic() < end:
+        while _State.waiting > _State.parked and time.monotonic() < end:
             await asyncio.sleep(0.2)
         stop_program(kind, message, detail)
     await asyncio.Event().wait()  # another call is already stopping the program
@@ -234,7 +269,6 @@ async def paid_call(
     *,
     pack: Callable[[Any], dict[str, Any]],
     unpack: Callable[[dict[str, Any]], Any],
-    usage: Callable[[Any], dict[str, Any]],
 ) -> Any:
     """Send one request, unless this run already has its reply. `send` does its
     own short retries; this adds what only a supervised program does."""
@@ -247,7 +281,7 @@ async def paid_call(
     reply = await _send(send)
     try:
         row = {"hash": key, "task": request.get("task"), "stage": os.environ.get("YEGI_STAGE"),
-               "at": time.time(), "usage": usage(reply), "reply": pack(reply)}
+               "at": time.time(), "reply": pack(reply)}
         await asyncio.to_thread(book.save, [row])
     finally:
         _State.waiting -= 1
@@ -274,9 +308,8 @@ async def embed_texts(
         tokens = res.prompt_tokens
         try:
             rows = [{"hash": k, "task": "embeddings", "stage": os.environ.get("YEGI_STAGE"), "at": time.time(),
-                     "usage": {"provider": request["provider"], "model": request["model"], "in": tokens, "cost_usd": res.cost_usd} if n == 0 else {},
                      "reply": {"vector": base64.b64encode(array("f", v).tobytes()).decode()}}
-                    for n, ((k, _), v) in enumerate(zip(missing, res.vectors, strict=True))]
+                    for (k, _), v in zip(missing, res.vectors, strict=True)]
             await asyncio.to_thread(book.save, rows)
         finally:
             _State.waiting -= 1
@@ -307,12 +340,12 @@ async def _send(send: Callable[[], Awaitable[Any]]) -> Any:
             # Others are getting through: this request is the problem, not the provider.
             alone = _State.last_success > started and not limited
             if not alone and (reason := stop_reason(exc)) is not None:
-                await _stop_after_open_requests(*reason, detail=str(exc))
+                await stop_after_open_requests(*reason, detail=str(exc))
             if alone or not (limited or is_outage(exc)):
                 raise
             checks += 1
             if checks > outage_minutes:
-                await _stop_after_open_requests(
+                await stop_after_open_requests(
                     "outage", "The provider did not answer for a while. Finished work is saved; resume later.",
                     detail=str(exc))
             if limited:
@@ -344,7 +377,7 @@ def end_with_parent() -> None:
 
     def finish() -> None:
         end = time.monotonic() + _DRAIN_SECONDS
-        while _State.waiting and time.monotonic() < end:
+        while _State.waiting > _State.parked and time.monotonic() < end:
             time.sleep(0.2)
         os._exit(EXIT_STOPPED)
 

@@ -271,7 +271,6 @@ async def test_second_preview_makes_no_paid_call(monkeypatch, tmp_path: Path) ->
     assert len(calls) == 1
 
 
-@defect("M3", "a model with no listed price is reported as free")
 def test_unknown_price_is_not_zero() -> None:
     from backend.app.services.llm_router import _estimate_cost
 

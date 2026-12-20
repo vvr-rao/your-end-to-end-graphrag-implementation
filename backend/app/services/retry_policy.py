@@ -68,6 +68,12 @@ def is_retryable(exc: BaseException) -> bool:
     return True
 
 
+def came_from_the_network(exc: BaseException) -> bool:
+    """An error status, or no answer: not a mistake in our own code."""
+    return isinstance(getattr(exc, "status_code", None), int) or isinstance(
+        exc, httpx.HTTPError) or isinstance(exc.__cause__, httpx.HTTPError)
+
+
 def retry_after(exc: BaseException | None) -> float:
     """Seconds the provider asked us to wait, at most two minutes. 0 if it did not say."""
     headers = getattr(getattr(exc, "response", None), "headers", None) or {}

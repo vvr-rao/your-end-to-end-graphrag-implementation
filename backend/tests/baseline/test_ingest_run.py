@@ -239,13 +239,14 @@ def test_the_statistics_of_a_run(undisturbed: SimpleNamespace, capsys: pytest.Ca
     run = undisturbed.run
     saved = json.loads((Path(run["folder"]) / "statistics.json").read_text(encoding="utf-8"))
     assert saved == run["state"]["statistics"]
+    assert saved["cost"]["spent_usd"] > 0 and saved["cost"]["unknown_cost_requests"] == 0
     assert saved["entities"] + saved["concepts"] == undisturbed.graph["entities"]
     stats = json.loads((Path(run["state"]["ontology"]) / "stats.json").read_text(encoding="utf-8"))
     assert saved["classes_created"] == len(stats["created_classes"]) > 0
     assert undisturbed.uploads == ["eval-corpus-1.log"]  # not the test run, and not each step
     _show_statistics(run["state"])
     shown = capsys.readouterr().out
-    for part in ("Classes:", "Entities:", "Concepts:", "Relationships:", "Summary chunks:", "without concepts:"):
+    for part in ("Classes:", "Entities:", "Concepts:", "Relationships:", "Cost: $", "Summary chunks:", "without concepts:"):
         assert part in shown
 
 
@@ -301,7 +302,7 @@ class Short(World):
         self.fresh()
         asyncio.run(migrated())
         self.patch.setattr("backend.app.ingestion.cli.stage_names", lambda plan: steps)
-        choices = ["--ontology-mode", "expand-only", "--corpus", "full"] if guided else [
+        choices = ["--ontology-mode", "expand-only", "--corpus", "full", "--no-cost-limit"] if guided else [
             "--choose-for-me", "--max-cost-usd", 1, "--accept-ontologies"]
         return self.start("--ontology-folder", self.merged, *choices, *args, ontology=False)
 
@@ -371,13 +372,102 @@ def test_provider_errors_pause_the_run(short: Short, status: int, message: str, 
     assert max((Counter(short.fake.requests) - Counter(refused)).values()) == 1
 
 
-def test_the_run_pauses_at_its_spending_limit(short: Short) -> None:
+def test_the_run_pauses_before_its_spending_limit(short: Short, capsys: pytest.CaptureFixture[str]) -> None:
+    """Not after it: a limit below the first request sends nothing."""
     assert short.begin(EXPAND, "--max-cost-usd", "0.000000001") == 3
-    assert short.run()["problem"]["kind"] == "budget"
-    before = len(short.fake.requests)
-    assert short.ingest("resume") == 3 and len(short.fake.requests) == before
+    assert short.run()["problem"]["kind"] == "budget" and not short.fake.requests
+    assert short.ingest("resume") == 3 and not short.fake.requests
     assert short.ingest("resume", "--max-cost-usd", 1) == 0
-    assert short.control("SELECT sum(usd) AS usd FROM spending")[0]["usd"] > 0
+    b = short.control("SELECT * FROM budgets")[0]
+    charges = short.control("SELECT state, usd, reserved_usd, task FROM charges")
+    assert {c["state"] for c in charges} == {"settled"}
+    chat = Counter(task for task, _ in short.fake.requests if task != "embeddings")  # those are sent in batches
+    assert Counter(c["task"] for c in charges if c["task"] != "embeddings") == chat
+    assert any(c["task"] == "embeddings" for c in charges)
+    assert b["held"] == pytest.approx(0, abs=1e-12) and 0 < b["spent"] < b["cap"] == 1
+    assert b["spent"] == pytest.approx(sum(c["usd"] for c in charges))
+    assert short.ingest("status", short.run()["id"]) == 0
+    shown = capsys.readouterr().out
+    assert "Estimated cost: $" in shown and "of at most $1.00; estimated $" in shown
+
+
+def test_a_step_can_have_its_own_limit(short: Short) -> None:
+    short.configure(stage_limits_usd={"expand-ontology": 0.000001})
+    assert short.begin(EXPAND) == 3
+    assert "expand-ontology has used" in short.run()["problem"]["message"] and not short.fake.requests
+
+
+@pytest.mark.parametrize("choose", [False, True])
+def test_the_limit_is_asked_for_in_both_modes(short: Short, choose: bool) -> None:
+    """Also when one is saved: that is only the suggested answer."""
+    short.configure(max_cost_usd=3)
+    asked: list[str] = []
+    answers = iter(["none", "much", "2.5"] if choose else ["much", ""])
+
+    def answer(question: str) -> str:
+        asked.append(question)
+        return "y" if "Start this run" in question else next(answers)
+
+    short.patch.setattr("builtins.input", answer)
+    short.patch.setattr("backend.app.ingestion.cli.sys.stdin", SimpleNamespace(isatty=lambda: True))
+    short.patch.setattr("backend.app.ingestion.cli.stage_names", lambda plan: [])
+    mode = ["--choose-for-me", "--accept-ontologies"] if choose else ["--ontology-mode", "expand-only", "--corpus", "full"]
+    assert short.start("--ontology-folder", short.merged, *mode, ontology=False) == 0
+    assert "Enter for $3.00" in asked[0] and ("none" in asked[0]) is not choose
+    assert short.control("SELECT cap FROM budgets")[0]["cap"] == (2.5 if choose else 3)
+
+
+def test_a_kill_leaves_the_open_request_uncertain(short: Short, capsys: pytest.CaptureFixture[str]) -> None:
+    """Its reservation stays held, the retry has its own, and the user decides."""
+    def before(task: str) -> None:
+        if task == "class_proposal" and not killed:
+            killed.append(task)
+            process = short.processes[-1][1]
+            short.fake.interrupt(lambda: (process.kill(), process.wait()))
+
+    killed: list[str] = []
+    short.fake.before = before
+    assert short.begin(EXPAND) == 0
+    b = short.control("SELECT * FROM budgets")[0]
+    lost = short.control("SELECT * FROM charges WHERE state = 'uncertain'")
+    assert [c["task"] for c in lost] == ["class_proposal"]
+    assert b["held"] == pytest.approx(lost[0]["reserved_usd"])
+    run = short.run()["id"]
+    assert short.ingest("resolve", run) == 0 and "at most $" in capsys.readouterr().out
+    assert short.ingest("resolve", run, "--charged") == 0
+    after = short.control("SELECT * FROM budgets")[0]
+    assert after["held"] == 0 and after["spent"] == pytest.approx(b["spent"] + lost[0]["reserved_usd"])
+    assert sum(after["stages"].values()) == pytest.approx(after["spent"])
+
+
+def test_a_model_without_a_price_needs_a_decision(short: Short, capsys: pytest.CaptureFixture[str]) -> None:
+    path = short.tmp / "models.yaml"
+    models = yaml.safe_load(path.read_text(encoding="utf-8"))
+    del models["prices"]["class_proposal"]
+    path.write_text(yaml.safe_dump(models), encoding="utf-8")
+    assert short.begin(EXPAND) == 1 and "The price of class_proposal" in capsys.readouterr().err
+    assert short.begin(EXPAND, guided=True) == 0  # without a limit it may run, and is never shown as free
+    assert "expand-ontology: $0.00 ($0.00 to $0.01) + unknown cost" in (said := capsys.readouterr().out)
+    n = sum(task == "class_proposal" for task, _ in short.fake.requests)
+    assert n > 1 and f" + unknown cost for {n} requests (class_proposal); estimated" in said
+    short.ingest("status", short.run()["id"])
+    said = capsys.readouterr().out
+    assert f" + unknown cost for {n} requests (class_proposal), no limit" in said
+    assert f"unknown cost  expand-ontology  class_proposal ({n} calls)" in said
+    report = json.loads(next((short.tmp / "out").rglob("cost.json")).read_text(encoding="utf-8"))
+    assert report["by_task"]["class_proposal"]["cost_usd"] is None
+    assert report["unknown_cost_tasks"] == {"class_proposal": "class_proposal"}
+
+
+def test_a_run_needs_a_limit_or_the_choice_of_none(short: Short, capsys: pytest.CaptureFixture[str]) -> None:
+    def start(*args: Any) -> int:
+        return short.start("--ontology-folder", short.merged, "--ontology-mode", "expand-only", "--corpus", "full",
+                           *args, ontology=False)
+
+    assert start() == 1 and "--no-cost-limit" in capsys.readouterr().err
+    assert start("--dry-run") == 0 and "There is no spending limit." in capsys.readouterr().out
+    short.configure(max_cost_usd=3)
+    assert start("--dry-run") == 0 and "more than $3.00" in capsys.readouterr().out
 
 
 def test_pausing_lets_the_open_reply_arrive(short: Short) -> None:

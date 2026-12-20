@@ -103,7 +103,7 @@ def arm_stats(run: Path, log: Path, ex_keys: set[str], ex_iris: set[str]) -> dic
     for f in run.glob("costs/*.json"):
         for t, v in (json.loads(f.read_text()).get("by_task") or {}).items():
             c = costs.setdefault(t, {"calls": 0, "out": 0, "sec": 0.0, "usd": 0.0})
-            c["calls"] += v["calls"]; c["out"] += v["out_tokens"]; c["sec"] += v["call_seconds"]; c["usd"] += v["cost_usd"]
+            c["calls"] += v["calls"]; c["out"] += v["out_tokens"]; c["sec"] += v["call_seconds"]; c["usd"] += v["cost_usd"] or 0
     cp = costs.get("class_proposal", {})
     srt = sorted(per_reply) or [0]
     ae_stats = adverse_event_stats(rows)

@@ -444,8 +444,7 @@ def test_page_vision_concurrency_default_and_override(monkeypatch) -> None:
 
 
 def test_vision_retries_come_from_the_task(monkeypatch) -> None:
-    """`max_retries` caps the SDK's silent retries of a whole-page request;
-    absent, the SDK default applies (None), so other presets are unchanged."""
+    """`max_retries` caps the retries of a whole-page request; absent: 2."""
     from types import SimpleNamespace
     tasks = {"table_extract_page_vision": {"provider": "deepinfra", "model": "m",
                                            "timeout": 750, "max_retries": 1},
@@ -457,26 +456,30 @@ def test_vision_retries_come_from_the_task(monkeypatch) -> None:
     assert te._vision_spec("table_extract_vision")["max_retries"] is None
 
 
-def test_vision_call_applies_max_retries(monkeypatch) -> None:
-    seen: dict[str, object] = {}
+@pytest.mark.parametrize(("status", "told", "sent"), [(503, 1, 2), (503, None, 3), (400, None, 1), (None, None, 1)])
+def test_vision_retries_are_ours_and_counted(monkeypatch, status, told, sent) -> None:
+    """The client library retries nothing, so every request sent is seen by the budget."""
+    asked: list[int] = []
 
     class _Completions:
         async def create(self, **kw):
-            raise RuntimeError("stop")
+            asked.append(1)
+            exc = RuntimeError("stop")
+            if status:
+                exc.status_code = status
+            raise exc
 
-    class _Client:
-        def with_options(self, **kw):
-            seen.update(kw)
-            return self
+    async def no_wait(_seconds):
+        return None
 
-    client = _Client()
-    client.chat = types.SimpleNamespace(completions=_Completions())
+    client = types.SimpleNamespace(chat=types.SimpleNamespace(completions=_Completions()))
     monkeypatch.setattr(te, "_get_deepinfra_vision_client", lambda: client)
+    monkeypatch.setattr(te.asyncio, "sleep", no_wait)
     with pytest.raises(te.VisionCallError):
         asyncio.run(te._vision_call_openai("s", "u", "png", model="m", timeout=1,
                                            temperature=0.0, max_tokens=1,
-                                           provider="deepinfra", max_retries=1))
-    assert seen == {"max_retries": 1}
+                                           provider="deepinfra", max_retries=told))
+    assert len(asked) == sent
 
 
 def test_one_slow_page_does_not_stop_new_pages_being_sent(monkeypatch, fake_pdf) -> None:

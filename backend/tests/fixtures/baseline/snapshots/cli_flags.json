@@ -1717,12 +1717,42 @@
       "required": false
      }
     },
+    "resolve": {
+     "--charged": {
+      "action": "StoreTrueAction",
+      "choices": null,
+      "default": "False",
+      "nargs": "0",
+      "required": false
+     },
+     "--not-charged": {
+      "action": "StoreTrueAction",
+      "choices": null,
+      "default": "False",
+      "nargs": "0",
+      "required": false
+     },
+     "run": {
+      "action": "StoreAction",
+      "choices": null,
+      "default": "None",
+      "nargs": "?",
+      "required": false
+     }
+    },
     "resume": {
      "--max-cost-usd": {
       "action": "StoreAction",
       "choices": null,
       "default": "None",
       "nargs": "None",
+      "required": false
+     },
+     "--no-cost-limit": {
+      "action": "StoreTrueAction",
+      "choices": null,
+      "default": "False",
+      "nargs": "0",
       "required": false
      },
      "--removed-class": {
@@ -1821,6 +1851,13 @@
       "choices": null,
       "default": "None",
       "nargs": "None",
+      "required": false
+     },
+     "--no-cost-limit": {
+      "action": "StoreTrueAction",
+      "choices": null,
+      "default": "False",
+      "nargs": "0",
       "required": false
      },
      "--ontology": {

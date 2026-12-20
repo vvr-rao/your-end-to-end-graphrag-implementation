@@ -19,6 +19,11 @@
 # max_tokens / timeouts. Previous gpt-4.1 settings: git history of this file.
 # =============================================================================
 
+# USD per million tokens, for a model that backend/app/services/prices.py does not
+# list or whose price has changed (cached_input is optional):
+#   prices:
+#     some-model: {input: 1.0, output: 5.0, cached_input: 0.05}
+
 tasks:
   # OpenAI Stage-1 classifier (default now gpt-6-luna). Older notes:
   #  - gpt-4o-mini was the cheap default and fine for SMALL/MEDIUM ontologies.
