@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from backend.app.gpu.providers import Endpoint, Found, GpuError, NoCapacity, Offer
+from backend.app.gpu.providers import Endpoint, Found, GpuError, NoCapacityError, Offer
 
 
 class Clock:
@@ -53,7 +53,7 @@ class FakeGpu:
         self.calls.append(f"create {tag}")
         self.keys.append(api_key)
         if self.no_capacity:
-            raise NoCapacity("no 2x H200 free")
+            raise NoCapacityError("no 2x H200 free")
         if self.lost_create:
             raise TimeoutError("no answer")
         pid = f"d{len(self.deployments) + 1}"

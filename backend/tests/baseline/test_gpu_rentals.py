@@ -9,7 +9,7 @@ from urllib.parse import urlparse
 import pytest
 
 from backend.app.gpu import rentals as r
-from backend.app.gpu.providers import GpuError, NoCapacity
+from backend.app.gpu.providers import GpuError, NoCapacityError
 from backend.tests.baseline.conftest import DSN
 from backend.tests.baseline.fake_gpu import Clock, FakeGpu
 
@@ -107,7 +107,7 @@ async def test_no_capacity_creates_nothing(control, gpu, clock) -> None:
     gpu.no_capacity = True
     rent = rentals(control, gpu, clock)
     rid = await rent.approve(RUN, an_hour(gpu), by="the user")
-    with pytest.raises(NoCapacity):
+    with pytest.raises(NoCapacityError):
         await rent.start(rid)
     assert (await rent.get(rid))["state"] == "failed" and await money(control) == (0, 0)
 
@@ -151,7 +151,7 @@ async def test_a_failed_stop_leaves_it_marked_as_running(control, gpu, clock) ->
     rid = await rent.approve(RUN, an_hour(gpu), by="the user")
     await rent.start(rid)
     gpu.refuse_delete = 1
-    with pytest.raises(GpuError, match="may still be running and billing.*deepinfra.com/dash/deployments"):
+    with pytest.raises(GpuError, match=r"may still be running and billing.*deepinfra\.com/dash/deployments"):
         await rent.release(rid, "done")
     assert (await rent.get(rid))["state"] == "stopping" and gpu.running() == ["d1"]
     assert (await money(control))[1] > 0  # still held

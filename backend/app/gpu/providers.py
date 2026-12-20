@@ -11,18 +11,18 @@ import re
 from dataclasses import asdict, dataclass
 from typing import Any, Protocol
 
-TAG = re.compile(r"^yegi-[0-9a-f]{8}-[0-9a-z]{1,32}-\d{1,3}$")
+TAG = re.compile(r"^yegi-[0-9a-f]{8}-[0-9a-z]{1,32}-\d{1,9}$")
 
 
 class GpuError(Exception):
     """Something went wrong with a rental. The message says what to do."""
 
 
-class NoCapacity(GpuError):
+class NoCapacityError(GpuError):
     """The provider has no free GPU of this kind. Nothing was created."""
 
 
-class Refused(GpuError):
+class RefusedError(GpuError):
     """The provider answered that it will not create this. Nothing was created."""
 
 
@@ -69,7 +69,7 @@ class GpuProvider(Protocol):
         """What can be rented now, cheapest preferred first. Free to ask."""
 
     async def create(self, tag: str, offer: Offer, *, deadline: float, api_key: str | None) -> str:
-        """Start it and return the provider's id. NoCapacity or Refused: nothing was
+        """Start it and return the provider's id. NoCapacityError or RefusedError: nothing was
         created. Any other error: it may have been created; look for the tag."""
 
     async def find(self, tag: str) -> list[Found]:

@@ -26,7 +26,7 @@ import time
 from collections.abc import Awaitable, Callable, Mapping
 from typing import Any
 
-from backend.app.gpu.providers import Endpoint, GpuError, GpuProvider, NoCapacity, Offer, Refused
+from backend.app.gpu.providers import Endpoint, GpuError, GpuProvider, NoCapacityError, Offer, RefusedError
 from backend.app.services.budget import _RESERVE, _SETTLE
 
 OPEN = ("intended", "starting", "running", "stopping")
@@ -147,7 +147,7 @@ class Rentals:
                                t=self.clock(), i=rental_id)
         try:
             pid = await provider.create(tag, Offer(**o), deadline=now + t["approved_seconds"], api_key=api_key)
-        except (NoCapacity, Refused) as exc:
+        except (NoCapacityError, RefusedError) as exc:
             await self._end(rental_id, "failed", 0.0, tag, note=str(exc))
             raise
         except Exception as exc:  # it may have been created
