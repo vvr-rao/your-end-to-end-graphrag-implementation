@@ -33,7 +33,7 @@ from typing import Any
 
 from sqlalchemy import text
 
-from backend.app.db.session import session_scope
+from backend.app.db.session import conversation_scope, session_scope
 from backend.app.evals.common import entity_kinds, mean, median
 from backend.app.evals.retrieval_metrics import (
     answer_metrics,
@@ -207,7 +207,7 @@ async def run_batch_file(questions_file: Path, out: Path, *, mode: str,
 async def traces_from_runs(runs: list[tuple[str, str]]) -> list[dict[str, Any]]:
     """Traces of finished runs, from (run id, answer) pairs."""
     ids = [r for r, _ in runs]
-    async with session_scope() as session:
+    async with conversation_scope() as session:
         rows = await session.execute(text("""
             SELECT id::text, resolved_query, retrieval_plan->'eval_trace', retrieval_mode
               FROM graphrag.retrieval_runs WHERE id = ANY(CAST(:ids AS uuid[]))

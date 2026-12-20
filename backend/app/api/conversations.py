@@ -65,7 +65,7 @@ class TurnRequest(BaseModel):
 
 class TurnResponse(BaseModel):
     conversation_iri: str
-    conversation_turn_id: str
+    conversation_turn_id: str | None  # null when the turn was not saved
     turn_index: int
     follow_up_resolved: bool
     user_question: str
@@ -74,6 +74,10 @@ class TurnResponse(BaseModel):
     answer: str | None
     evidence: list[dict[str, Any]]
     retrieval_run_id: str | None
+    # False when the database refused the answer; `save_problem` says why. The
+    # answer itself is complete.
+    saved: bool
+    save_problem: str | None = None
     cost_usd: float
     wall_seconds: float
 

@@ -16,12 +16,19 @@ import json
 
 import pytest
 
+from backend.tests.baseline.support import use_word_vectors
 from backend.app.services.pipeline_llm import (
     DedupFailedError,
     _dedup,
     _existing_concept_names,
     _merge_dedup_batches,
 )
+
+
+@pytest.fixture(autouse=True)
+def _scripted_embeddings(monkeypatch):
+    """Batches are grouped by embedding; these tests used to ask OpenAI for them."""
+    use_word_vectors(monkeypatch)
 
 
 class _StubRouter:

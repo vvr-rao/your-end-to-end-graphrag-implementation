@@ -628,11 +628,11 @@ financial, and `--no-table-vision` to skip vision. Append `--structured-data
 "<DATA_DIR>"` (and `--table-profile-concurrency <N>` from Step 2c) only if they
 gave a structured-data folder — smoke it first with `--structured-limit 2`.
 
-If they approved a subset in Step 2d, append `--select-subset --yes` (plus any
-`--selection-k-max` / `--outlier-sigma` they settled on). **Only add `--yes`
-after they have seen the preview and said go** — it is what commits to the
-multi-hour, $20+ ontology build. Selection re-runs from cache, so the
-detached run does not re-pay for profiling.
+If they approved a subset in Step 2d, append `--use-selection
+"<SEL_DIR>/selection.json"`, the file from the preview they approved. **Only add
+it after they have seen the preview and said go** — it commits to the multi-hour,
+$20+ ontology build. The run uses exactly the documents in that file and never
+selects again. It stops if one of them changed or is missing: then preview again.
 
 **Carry the Step 2c values through as flags.** All six exist; substitute the numbers
 the user agreed to and drop any you are leaving at config default:

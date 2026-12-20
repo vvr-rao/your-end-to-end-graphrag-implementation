@@ -15,6 +15,7 @@ List: read-only browse with chunk counts.
 from __future__ import annotations
 
 import hashlib
+import os
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -36,6 +37,7 @@ from backend.app.services.db_document_ingest import (
 from backend.app.services.db_document_restore import restore_documents, superseded_by_active
 from backend.app.services.document_io import load_document
 from backend.app.services.predicates import VIAO_DERIVED_FROM_DOCUMENT
+from backend.app.services.saved_sources import finish_deletions, note_hard_delete
 
 
 async def _retire(session: Any, doc_id: Any, *, hard: bool) -> dict[str, int]:
@@ -104,6 +106,7 @@ async def _retire(session: Any, doc_id: Any, *, hard: bool) -> dict[str, int]:
         )
 
     if hard:
+        await note_hard_delete(session, doc_id, [*stale_ids, *table_ids])
         if table_ids:
             await session.execute(sql_delete(GraphRelationship).where(
                 (GraphRelationship.source_node_id.in_(table_ids))
@@ -165,6 +168,10 @@ async def delete_document(iri: str, *, hard: bool = False) -> dict[str, Any]:
         f"  tables {'deleted' if hard else '-> STALE'}: {counts['tables']}\n"
         f"  graph_version ->    {new_version}"
     )
+
+    # `cli ingest` deletes in a working copy; saved answers change when it goes live.
+    if hard and not os.environ.get("YEGI_WORKING_COPY"):
+        print(f"  saved sources emptied: {await finish_deletions()} (the answers stay and show a deleted source)")
 
     # Same invariant as ingest: the corpus changed, so re-derive synonyms.
     # A soft delete flags the chunks DELETED and mining reads only ACTIVE

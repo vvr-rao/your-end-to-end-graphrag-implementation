@@ -92,28 +92,45 @@ class Settings(BaseSettings):
     env: str = "development"
 
     model_config = SettingsConfigDict(
-        env_file=str(REPO_ROOT / ".env"),
+        # YEGI_ENV_FILE: another file, or empty for none (tests; containers that
+        # receive their variables from outside).
+        env_file=os.environ.get("YEGI_ENV_FILE", str(REPO_ROOT / ".env")) or None,
         env_file_encoding="utf-8",
         case_sensitive=False,
         extra="ignore",
     )
 
-    @field_validator("database_url", mode="after")
+    # Saved conversations. Unset: they stay in the graph database. Required for
+    # `cli ingest`, which replaces the graph database as a whole.
+    conversations_database_url: str | None = None
+    # Runs, approvals and costs of `cli ingest`. Unset: `<graph database>_control`
+    # on the same server.
+    control_database_url: str | None = None
+
+    @field_validator("database_url", "conversations_database_url", "control_database_url", mode="after")
     @classmethod
-    def _normalize_database_url(cls, raw: str) -> str:
-        return _normalize_postgres_dsn(raw)
+    def _normalize_database_url(cls, raw: str | None) -> str | None:
+        return _normalize_postgres_dsn(raw) if raw else None
 
     # --- Layered YAML config (loaded lazily) ---
     @property
     def app_config(self) -> dict[str, Any]:
         # APP_CONFIG_PATH / MODELS_CONFIG_PATH point a run at an alternate
         # file (e.g. one benchmark arm) without swapping config/*.yaml.
-        cfg = _load_yaml(Path(os.environ.get("APP_CONFIG_PATH") or CONFIG_DIR / "config.yaml"))
+        cfg = _load_yaml(app_config_path())
         return apply_embedding_profile(cfg, self.models_config)
 
     @property
     def models_config(self) -> dict[str, Any]:
-        return _load_yaml(Path(os.environ.get("MODELS_CONFIG_PATH") or CONFIG_DIR / "models.yaml"))
+        return _load_yaml(models_config_path())
+
+
+def app_config_path() -> Path:
+    return Path(os.environ.get("APP_CONFIG_PATH") or CONFIG_DIR / "config.yaml")
+
+
+def models_config_path() -> Path:
+    return Path(os.environ.get("MODELS_CONFIG_PATH") or CONFIG_DIR / "models.yaml")
 
 
 _SUPABASE_HOST_SUFFIXES = (".supabase.co", ".supabase.com")
@@ -152,7 +169,8 @@ def _normalize_postgres_dsn(raw: str) -> str:
 _YAML_CACHE: dict[tuple[str, int, int], dict[str, Any]] = {}
 
 
-def _load_yaml(path: Path) -> dict[str, Any]:
+def config_file(path: Path) -> Path:
+    """The file itself, or the shipped example when the user has none."""
     # Prefer the user's local .yaml (gitignored, may be tuned). Fall back
     # to the tracked .example.yaml so deployed images (which only ship the
     # examples, never the gitignored real files) boot cleanly. The two
@@ -166,6 +184,11 @@ def _load_yaml(path: Path) -> dict[str, Any]:
                 f"Missing {path.name} and {example.name}. Did you `cp "
                 f"config/{path.stem}.example.yaml config/{path.name}`?"
             )
+    return path
+
+
+def _load_yaml(path: Path) -> dict[str, Any]:
+    path = config_file(path)
     # Parsed once per file version: every config lookup used to re-read and
     # re-parse the YAML (config.yaml is 1,000+ lines); retrieval reads ~240
     # values per question, which was most of its CPU time. The file's

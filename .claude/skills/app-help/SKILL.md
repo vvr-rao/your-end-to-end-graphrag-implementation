@@ -82,6 +82,12 @@ time, SKOS, domain_concepts) is ALWAYS merged in as well.
 10. **query / conversation** — 2 retrieval modes: `simple_qa` (tight factoid) and
     `deep_research` (structured 7-section answer). Full traceability answer →
     artifact → chunk → document.
+**All of it in one run:** `uv run python -m backend.app.cli ingest start ...` runs
+steps 3-9 with checks, approvals, a spending limit and resuming, and CHAT stays on
+the old graph until the new one is complete. `ingest status | approve | resume |
+pause | cancel | rollback` manage a run. Needs `CONVERSATIONS_DATABASE_URL` and
+`conversation setup`. Details: README, "The whole pipeline in one run". The GPU of
+DeepInfra mode must still be rented first, and costs are not estimated yet.
 11. **Deploy** — `render-init` / `render-deploy --wait` / `render-status`.
 
 ## Handling a large corpus: representative-subset selection

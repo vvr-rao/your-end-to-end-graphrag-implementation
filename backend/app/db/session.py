@@ -11,12 +11,12 @@ transaction with auto-rollback on exception.
 """
 from __future__ import annotations
 
-from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from collections.abc import AsyncIterator, Callable
+from contextlib import AbstractAsyncContextManager, asynccontextmanager
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from backend.app.db.engine import get_sessionmaker
+from backend.app.db.engine import get_conversation_sessionmaker, get_sessionmaker
 
 
 async def get_session() -> AsyncIterator[AsyncSession]:
@@ -31,11 +31,20 @@ async def get_session() -> AsyncIterator[AsyncSession]:
             raise
 
 
-@asynccontextmanager
-async def session_scope() -> AsyncIterator[AsyncSession]:
+def session_scope() -> AbstractAsyncContextManager[AsyncSession]:
     """Service / CLI context manager. Same commit-on-success +
     rollback-on-exception contract as the FastAPI dependency."""
-    async with get_sessionmaker()() as session:
+    return _scope(get_sessionmaker())
+
+
+def conversation_scope() -> AbstractAsyncContextManager[AsyncSession]:
+    """The same for saved conversations, which may live in their own database."""
+    return _scope(get_conversation_sessionmaker())
+
+
+@asynccontextmanager
+async def _scope(make_session: Callable[[], AsyncSession]) -> AsyncIterator[AsyncSession]:
+    async with make_session() as session:
         try:
             yield session
             await session.commit()

@@ -9,12 +9,14 @@ from __future__ import annotations
 
 from functools import lru_cache
 
+from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
     async_sessionmaker,
     create_async_engine,
 )
+from sqlalchemy.pool import NullPool
 
 from backend.app.core.config import get_settings
 
@@ -94,6 +96,43 @@ def _ssl_context_for(dsn: str):
     return ctx
 
 
+def _asyncpg_args(raw_dsn: str) -> tuple[str, dict]:
+    """asyncpg doesn't accept libpq-style `sslmode`: strip it, and pass a real
+    SSL context where the host needs one. `application_name` lets `cli ingest`
+    tell this app's connections from other programs'."""
+    dsn, _, query = raw_dsn.partition("?")
+    params = [kv for kv in query.split("&") if kv and not kv.startswith(("sslmode=", "ssl="))]
+    if params:
+        dsn += "?" + "&".join(params)
+    connect_args: dict = {"server_settings": {"application_name": "yegi"}}
+    ssl_ctx = _ssl_context_for(dsn)
+    if ssl_ctx is not None:
+        connect_args["ssl"] = ssl_ctx
+    return dsn, connect_args
+
+
+def make_small_engine(raw_dsn: str) -> AsyncEngine:
+    """A few connections, for the conversations and control databases."""
+    dsn, connect_args = _asyncpg_args(raw_dsn)
+    return create_async_engine(dsn, connect_args=connect_args, pool_size=4, max_overflow=12,
+                               pool_pre_ping=True, pool_recycle=300)
+
+
+def make_admin_engine(raw_dsn: str) -> AsyncEngine:
+    """For statements about databases themselves, which cannot run from inside
+    the database they are about, nor inside a transaction."""
+    dsn, connect_args = _asyncpg_args(raw_dsn)
+    return create_async_engine(make_url(dsn).set(database="postgres"), connect_args=connect_args,
+                               isolation_level="AUTOCOMMIT", poolclass=NullPool)
+
+
+@lru_cache(maxsize=1)
+def get_conversation_engine() -> AsyncEngine:
+    """Where conversations are saved: their own database when one is set."""
+    dsn = get_settings().conversations_database_url
+    return make_small_engine(dsn) if dsn else get_engine()
+
+
 @lru_cache(maxsize=1)
 def get_engine() -> AsyncEngine:
     """Single shared engine for the whole process. The connection-string
@@ -102,22 +141,7 @@ def get_engine() -> AsyncEngine:
     Supabase hosts. We strip `sslmode` (libpq-only param) here and pass
     a real `ssl=` SSLContext via connect_args instead."""
     settings = get_settings()
-    raw_dsn = str(settings.database_url)
-    # asyncpg doesn't accept libpq-style `sslmode` -- strip it.
-    if "?" in raw_dsn:
-        head, _, query = raw_dsn.partition("?")
-        params = [
-            kv for kv in query.split("&")
-            if kv and not kv.startswith("sslmode=") and not kv.startswith("ssl=")
-        ]
-        dsn = head + ("?" + "&".join(params) if params else "")
-    else:
-        dsn = raw_dsn
-
-    connect_args: dict = {}
-    ssl_ctx = _ssl_context_for(dsn)
-    if ssl_ctx is not None:
-        connect_args["ssl"] = ssl_ctx
+    dsn, connect_args = _asyncpg_args(str(settings.database_url))
 
     # Pool sizing. The old fixed 4 + 4 was chosen for the API, where a request
     # holds a connection briefly. The batch CLI is the opposite: every worker
@@ -182,6 +206,11 @@ def get_sessionmaker() -> async_sessionmaker[AsyncSession]:
     )
 
 
+@lru_cache(maxsize=1)
+def get_conversation_sessionmaker() -> async_sessionmaker[AsyncSession]:
+    return async_sessionmaker(get_conversation_engine(), class_=AsyncSession, expire_on_commit=False, autoflush=False)
+
+
 def reset_engine_cache() -> None:
     """Clear the engine + sessionmaker caches so the next get_engine()
     builds a fresh engine bound to the current event loop.
@@ -192,16 +221,15 @@ def reset_engine_cache() -> None:
     that point, and trying to await on it raises 'Event loop is
     closed'. Underlying asyncpg connections leak briefly but the
     Supabase pooler reclaims them via idle timeout."""
-    get_engine.cache_clear()
-    get_sessionmaker.cache_clear()
+    for cached in (get_engine, get_sessionmaker, get_conversation_engine, get_conversation_sessionmaker):
+        cached.cache_clear()
 
 
 async def dispose_engine() -> None:
     """Tear down the global engine cleanly (test fixtures + graceful
     shutdown WITHIN the same event loop). For CLI use that crosses
     loop boundaries, call `reset_engine_cache()` instead."""
-    if get_engine.cache_info().currsize > 0:
-        engine = get_engine()
-        await engine.dispose()
-    get_engine.cache_clear()
-    get_sessionmaker.cache_clear()
+    for cached in (get_engine, get_conversation_engine):
+        if cached.cache_info().currsize > 0:
+            await cached().dispose()
+    reset_engine_cache()

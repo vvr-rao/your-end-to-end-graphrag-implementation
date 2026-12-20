@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from backend.tests.baseline.support import DATA, check_snapshot
+from backend.tests.baseline.support import DATA, check_snapshot, graph_summary
 
 TRIALS = "https://example.org/yegi-test/trials"
 QUESTION = "Which organization sponsors the Lumen-1 trial?"
@@ -45,27 +45,6 @@ async def test_small_ontology_build(scripted, tmp_path: Path, operation: str) ->
     check_snapshot("ontology_" + operation.replace("-", "_"), _summary(out))
 
 
-async def _counts(session_scope) -> dict:
-    from sqlalchemy import text
-
-    out: dict[str, object] = {}
-    async with session_scope() as s:
-        for t in ("ontology_classes", "ontology_object_properties", "ontology_data_properties", "ontology_instances",
-                  "documents", "chunks", "entities", "time_instances", "intelligence_artifacts"):
-            out[t] = (await s.execute(text(f"SELECT count(*) FROM graphrag.{t}"))).scalar()
-        out["relationships"] = {f"{r[0]}/{r[1]}": r[2] for r in (await s.execute(text(
-            "SELECT relationship_source, relationship_type, count(*) FROM graphrag.graph_relationships GROUP BY 1, 2"))).all()}
-        out["entity_edges"] = sorted(f"{a} | {p} | {b}" for a, p, b in (await s.execute(text(
-            "SELECT a.name, r.predicate_label, b.name FROM graphrag.graph_relationships r "
-            "JOIN graphrag.entities a ON a.id = r.source_node_id JOIN graphrag.entities b ON b.id = r.target_node_id "
-            "WHERE r.source_node_type = 'entity' AND r.target_node_type = 'entity'"))).all())
-        out["entities_by_class"] = sorted(f"{n} ({c})" for n, c in (await s.execute(text(
-            "SELECT e.name, c.label FROM graphrag.entities e JOIN graphrag.ontology_classes c ON c.id = e.class_id"))).all())
-        out["dates"] = sorted(r[0] for r in (await s.execute(text(
-            "SELECT time_identifier FROM graphrag.time_instances"))).all())
-    return out
-
-
 async def test_small_graph_build_and_question(scripted, db, tmp_path: Path) -> None:
     from backend.app.services.db_conversation import add_turn, replay_conversation, start_conversation
     from backend.app.services.db_document_ingest import ingest_documents_folder
@@ -79,7 +58,8 @@ async def test_small_graph_build_and_question(scripted, db, tmp_path: Path) -> N
     await extract_entities_streamed(batch_size=2, max_cost_usd=1.0, relationship_gap_pass=False)
     await enrich_temporal()
     assert not scripted.unexpected, scripted.unexpected[0]
-    check_snapshot("graph", await _counts(db))
+    async with db() as s:
+        check_snapshot("graph", await graph_summary(s))
 
     res = await retrieve_and_answer(QUESTION, mode="simple_qa", use_structured_data=False)
     assert not scripted.unexpected, scripted.unexpected[0]

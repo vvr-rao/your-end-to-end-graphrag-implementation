@@ -38,9 +38,13 @@ export function SettingsPage() {
     try {
       const out = await api.health();
       setStatus({
-        ok: out.status === "ok",
+        ok: out.status === "ok" && out.database !== "behind" && out.database !== "unreachable",
         message:
-          out.status === "ok"
+          out.status === "ok" && out.database === "behind"
+            ? "Backend reachable, but its database needs an update. The server log says how."
+            : out.status === "ok" && out.database === "unreachable"
+            ? "Backend reachable, but it could not reach its database."
+            : out.status === "ok"
             ? "Backend reachable + token accepted."
             : `Backend responded with status=${out.status}`,
       });

@@ -49,6 +49,11 @@ jobs:
       - name: Install dependencies
         run: uv sync --dev --extra hf --extra structured --python ${{ matrix.python-version }}
 
+      # Tests cannot reach the network (backend/tests/guard), so the public
+      # tokenizer files are fetched first.
+      - name: Download tokenizer files
+        run: uv run --python ${{ matrix.python-version }} python -m backend.tests.prepare
+
       - name: Migrate the test database
         env:
           DATABASE_URL: postgresql://yegi:yegi@localhost:5432/yegi_ci_test
@@ -85,6 +90,12 @@ jobs:
 
       - name: Install dependencies
         run: uv sync --dev --extra hf --extra structured --python 3.12
+
+      - name: Download tokenizer files
+        run: uv run --python 3.12 python -m backend.tests.prepare
+
+      - name: Test that tests cannot reach the network (cross-platform)
+        run: uv run --python 3.12 pytest backend/tests/unit/test_network_guard.py -v
 
       - name: Test skill helpers + durable harness (cross-platform)
         run: uv run --python 3.12 pytest backend/tests/unit/test_skill_helpers.py -v

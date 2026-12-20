@@ -906,6 +906,41 @@ Two related knobs worth knowing:
   calls, but trades away summary fidelity, which is the point of the evaluated
   summarizer. Tune concurrency first.
 
+### The whole pipeline in one run (`ingest`)
+
+`ingest` runs the steps below in order, checks what each one produced, and continues after a kill, a restart or a provider error without paying twice for a saved reply. CHAT keeps answering from the old graph until the new one is complete.
+
+Save conversations in a database of their own first, because a run replaces the graph database as a whole. Set `CONVERSATIONS_DATABASE_URL` in `.env`, then:
+
+```bash
+uv run python -m backend.app.cli conversation setup
+
+# Show the plan. Nothing is stored or paid for.
+uv run python -m backend.app.cli ingest start --documents path/to/docs --core-only --choose-for-me --dry-run
+
+# The rules decide what you do not say; the run pauses at the amount you authorize.
+uv run python -m backend.app.cli ingest start --documents path/to/docs --ontology my.owl --choose-for-me --max-cost-usd 20
+
+# Without --choose-for-me you are asked for every choice.
+uv run python -m backend.app.cli ingest start --documents path/to/docs --structured-data path/to/tables --ontology my.owl
+```
+
+| Command | Use |
+|---|---|
+| `ingest status [RUN]` | The runs, or the steps, results and spending of one |
+| `ingest approve [RUN]` | Approve what the run waits for: the ontology, the chosen subset, the test run, a long pause. Changes saved in Protégé are found; `--apply-edits` applies them |
+| `ingest resume [RUN]` | Continue after a pause, an error or a kill. `--max-cost-usd` sets a new limit |
+| `ingest preview-again --outlier-sigma 1.5` | Choose the subset again before approving it |
+| `ingest pause`, `ingest cancel` | Stop after the replies being written, or end the run and remove its copy |
+| `ingest rollback RUN` | Give CHAT the graph from before the newest run |
+
+- **Rules of `--choose-for-me`:** up to 50 documents and 2 million tokens, the ontology is expanded from all documents; above either, from a chosen subset. Classes are never removed unless you choose `--ontology-mode prune-expand`. The limits are in `choose_for_me` in `config.yaml`.
+- **Reviews:** a run waits for you after merging and after expanding the ontology. `--accept-ontologies` skips that with `--choose-for-me`.
+- **Test run:** a corpus of more than five documents is first tried with five, in a separate database. Their replies are used again in the full run.
+- **Spending limit:** it is checked while a step runs, so replies already being written can pass it by a little. Reading PDF tables is not counted yet.
+- **Databases:** a run needs a server on which it can create databases, with room for a second copy of the graph, and a third during a test run. Where that is not possible (Supabase), the graph is written in place and CHAT answers "updating" until it is complete.
+- **DeepInfra mode:** rent the GPU first with `scripts/gpu_provision.py up`.
+
 ### 3. Build the ontology
 
 Drop your source ontologies in `source_ontologies/` (any combination of `.owl`, `.rdf`, `.ttl`, `.zip`). Two CLI paths:
@@ -1203,7 +1238,7 @@ uv run python scripts/deploy_smoke.py --backend https://<backend>.onrender.com \
   --doc-question "<a question the documents answer>" --table-question "<a question the tables answer>"
 ```
 
-The deployed backend never migrates the database: run `db-migrate` against it first if it was built with older code (`db-status` shows the revision).
+The deployed backend never migrates the database: run `db-migrate` against it first if it was built with older code (`db-status` shows the revision). If a migration is missing, the backend logs `DATABASE CHECK` at startup, `/health` reports `"database": "behind"`, and questions are still answered; an answer that could not be saved comes with `"saved": false` and the reason.
 
 ### 12. Monitor, suspend, terminate
 

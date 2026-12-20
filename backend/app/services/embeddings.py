@@ -20,7 +20,7 @@ from dataclasses import dataclass, field
 from openai import AsyncOpenAI
 
 from backend.app.core.config import Settings, get_settings
-from backend.app.services import retry_policy
+from backend.app.services import retry_policy, supervised
 from backend.app.services.token_budget import plan_batches
 
 # OpenAI's embedding endpoint accepts up to 2048 inputs per request,
@@ -260,8 +260,10 @@ class Embedder:
 
         async def _one(start: int, end: int) -> None:
             async with sem:
-                resp = await self._call_with_retry(cleaned[start:end])
-            for i, item in enumerate(resp.vectors):
+                vectors, _ = await supervised.embed_texts(
+                    {"provider": self.provider, "model": self.model, "dim": self.dim},
+                    cleaned[start:end], self._call_with_retry)
+            for i, item in enumerate(vectors):
                 results[start + i] = item
 
         # return_exceptions so one bad batch does not abandon its siblings

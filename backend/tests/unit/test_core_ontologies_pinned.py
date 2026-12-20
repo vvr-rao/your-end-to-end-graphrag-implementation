@@ -28,7 +28,7 @@ ONTOLOGY_SUFFIXES = {".owl", ".rdf", ".ttl", ".xml"}
 
 
 def _pinned() -> set[str]:
-    src = (ROOT / "scripts" / "merge_ontology.py").read_text()
+    src = (ROOT / "backend" / "app" / "services" / "core_ontologies.py").read_text(encoding="utf-8")
     return set(re.findall(r'"source_ontologies/core_ontologies/([^"]+)"', src))
 
 
@@ -40,7 +40,7 @@ def test_every_core_ontology_on_disk_is_pinned():
     unmerged = on_disk - _pinned()
     assert not unmerged, (
         f"these ontologies sit in core_ontologies/ but are never merged: "
-        f"{sorted(unmerged)}. Add them to CORE in scripts/merge_ontology.py, or "
+        f"{sorted(unmerged)}. Add them to CORE in backend/app/services/core_ontologies.py, or "
         f"move them out of core_ontologies/ if they are deliberately optional."
     )
 

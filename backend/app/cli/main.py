@@ -18,8 +18,11 @@ import json
 import logging
 import os
 import sys
+from dataclasses import asdict
 from pathlib import Path
 from typing import Any
+
+from backend.app.services import supervised
 
 
 class _BenignAsyncTeardownFilter(logging.Filter):
@@ -326,9 +329,21 @@ def _add_selection_flags(p: argparse.ArgumentParser) -> None:
     p.add_argument(
         "--yes", action="store_true",
         help=(
-            "Skip the --select-subset preview stop and build the ontology from "
-            "the selected subset immediately."
+            "Build the ontology from the subset. Uses the documents of the newest "
+            "preview of this corpus with the same selection settings, exactly as "
+            "listed; without a preview, selects and builds in one go."
         ),
+    )
+    p.add_argument(
+        "--use-selection", type=Path, default=None, metavar="SELECTION_JSON",
+        help=(
+            "Build from exactly the documents in this approved selection.json. "
+            "Nothing is selected again; the run stops if one of them changed."
+        ),
+    )
+    p.add_argument(
+        "--selection-sha256", default=None, metavar="HASH",
+        help="With --use-selection: stop if the file is not the approved one.",
     )
     p.add_argument(
         "--selection-k-max", type=int, default=None,
@@ -559,6 +574,10 @@ def build_parser() -> argparse.ArgumentParser:
         description="your-end-to-end-graphrag-implementation CLI",
     )
     sub = parser.add_subparsers(dest="command", required=True)
+
+    from backend.app.ingestion.cli import add_parser as add_ingest
+
+    add_ingest(sub)
 
     p_merge = sub.add_parser(
         "merge",
@@ -2056,6 +2075,13 @@ def build_parser() -> argparse.ArgumentParser:
     )
     conv_sub = p_conv.add_subparsers(dest="conv_cmd", required=True)
 
+    conv_sub.add_parser(
+        "setup",
+        help=(
+            "Give conversations their own database (CONVERSATIONS_DATABASE_URL in .env): "
+            "creates it, then copies the conversations in the graph database. Safe to repeat."
+        ),
+    ).set_defaults(func=_cmd_conversation_setup)
     p_conv_start = conv_sub.add_parser("start", help="Open a new conversation.")
     p_conv_start.add_argument(
         "--title", default=None,
@@ -2257,6 +2283,7 @@ def _cmd_merge(args: argparse.Namespace) -> int:
     from backend.app.services.pipeline import run_merge
 
     version_dir = run_merge(input_ontologies=args.ontology, output_root=args.output_dir)
+    supervised.report(folder=str(version_dir))
     print(f"\nMERGED ontology written to: {version_dir}")
     return 0
 
@@ -2314,6 +2341,8 @@ def _pe_kwargs(args: argparse.Namespace) -> dict:
         single_pass_summaries=getattr(args, "single_pass_summaries", False),
         select_subset=getattr(args, "select_subset", False),
         selection_yes=getattr(args, "yes", False),
+        use_selection=getattr(args, "use_selection", None),
+        selection_sha256=getattr(args, "selection_sha256", None),
         selection_k_max=getattr(args, "selection_k_max", None),
         selection_outlier_sigma=getattr(args, "outlier_sigma", None),
         selection_concurrency=getattr(args, "selection_concurrency", None),
@@ -2338,6 +2367,7 @@ def _cmd_prune_expand(args: argparse.Namespace) -> int:
     version_dir = asyncio.run(
         run_prune_and_expand(input_folder=args.input, **_pe_kwargs(args))
     )
+    supervised.report(folder=str(version_dir))
     print(f"\nPRUNED+EXPANDED ontology written to: {version_dir}")
     _print_ontology_stats(version_dir)
     return 0
@@ -2349,6 +2379,7 @@ def _cmd_expand_only(args: argparse.Namespace) -> int:
     version_dir = asyncio.run(
         run_expand_only(input_folder=args.input, **_pe_kwargs(args))
     )
+    supervised.report(folder=str(version_dir))
     print(f"\nEXPANDED (no prune) ontology written to: {version_dir}")
     _print_ontology_stats(version_dir)
     return 0
@@ -2868,6 +2899,7 @@ def _cmd_register_documents(args: argparse.Namespace) -> int:
             mine_aliases=getattr(args, "mine_aliases", True),
         )
     )
+    supervised.report(documents=asdict(summary))
     return ALIAS_REFRESH_FAILED if summary.alias_refresh_failed else 0
 
 
@@ -2923,7 +2955,7 @@ def _cmd_enrich_time(args: argparse.Namespace) -> int:
         kinds = ["summary"]
         if _resolve_chunk_kind_following_corpus(args) == "fulltext":
             kinds.append("fulltext")
-    asyncio.run(
+    summary = asyncio.run(
         enrich_temporal(
             limit=args.limit,
             highest_level=args.highest_level,
@@ -2931,6 +2963,7 @@ def _cmd_enrich_time(args: argparse.Namespace) -> int:
             chunk_kinds=kinds,
         )
     )
+    supervised.report(dates=asdict(summary))
     return 0
 
 
@@ -2984,7 +3017,7 @@ def _cmd_extract_entities(args: argparse.Namespace) -> int:
     _batch_kw = {"batch_size": _batch} if _batch > 0 else {}
 
     async def _extract_then_classify() -> None:
-        await _runner(
+        extracted = await _runner(
             **_batch_kw,
             scope_document_iri=args.scope_iri,
             limit=args.limit,
@@ -3020,6 +3053,7 @@ def _cmd_extract_entities(args: argparse.Namespace) -> int:
             orphan_batch_size=int(_resolve_extraction_opt(
                 args, "orphan_batch_size", "orphan_batch_size", 8)),
         )
+        supervised.report(entities=asdict(extracted))
         if _concepts:
             from backend.app.services.concept_areas import retype_entities_by_term
             from backend.app.services.concept_kinds import classify_concept_kinds
@@ -3052,7 +3086,7 @@ def _cmd_extract_entities(args: argparse.Namespace) -> int:
         from backend.app.services.structured.graph_hook import run_structured_load
         from backend.app.services.structured.prune_expand_hook import resolve_concurrency
 
-        await run_structured_load(
+        profile, loaded = await run_structured_load(
             Path(_sd),
             limit=getattr(args, "structured_limit", None),
             tables=getattr(args, "structured_table", None),
@@ -3060,6 +3094,8 @@ def _cmd_extract_entities(args: argparse.Namespace) -> int:
                                             get_settings_app_config()),
             refresh=getattr(args, "refresh_table_metadata", False),
         )
+        supervised.report(tables={**profile, "loaded": loaded.loaded, "unchanged": loaded.unchanged,
+                                  "not_loaded": loaded.failed})
 
     async def _all() -> None:
         if not getattr(args, "structured_only", False):
@@ -3186,6 +3222,7 @@ def _cmd_table_ontology_update(args: argparse.Namespace) -> int:
     rep = asyncio.run(go())
     if args.json:
         print(json.dumps(rep, indent=2, default=str))
+    supervised.report(folder=rep["version_dir"], proposals=rep["proposals"], created=len(rep["created"]))
     print(f"[table-ontology-update] {rep['proposals']} proposal(s), {len(rep['created'])} new class(es) "
           f"-> {rep['version_dir']}")
     ag = rep.get("agreement")
@@ -3350,6 +3387,7 @@ def _cmd_enrich_geo(args: argparse.Namespace) -> int:
             ontology_only=args.ontology_only,
         )
     )
+    supervised.report(places=vars(summary))
     print(
         f"[enrich-geo] ontology: matched={summary.ontology_matched} "
         f"containers={summary.ontology_nodes} edges={summary.ontology_edges} "
@@ -3396,6 +3434,7 @@ def _cmd_embed_relationships(args: argparse.Namespace) -> int:
             verbose=True,
         )
     )
+    supervised.report(embedded=asdict(summary))
     print(
         f"[embed-relationships] considered={summary.considered} "
         f"embedded={summary.embedded} "
@@ -3446,7 +3485,7 @@ def _cmd_generate_artifacts(args: argparse.Namespace) -> int:
         _runner = (generate_per_chunk_artifacts_streamed if _batch > 0
                    else generate_per_chunk_artifacts)
         _batch_kw = {"batch_size": _batch} if _batch > 0 else {}
-        asyncio.run(
+        made = asyncio.run(
             _runner(
                 **_batch_kw,
                 scope_document_iri=args.scope_iri,
@@ -3458,6 +3497,7 @@ def _cmd_generate_artifacts(args: argparse.Namespace) -> int:
                 chunk_kind=_resolve_chunk_kind_following_extraction(args),
             )
         )
+        supervised.report(artifacts=asdict(made))
         # The above asyncio.run's loop is now dead; drop the cached
         # engine so the next call builds fresh against its own loop.
         reset_engine_cache()
@@ -3573,6 +3613,8 @@ def _cmd_mine_aliases(args: argparse.Namespace) -> int:
         print(f"[mine-aliases] ERROR: {exc}", file=sys.stderr)
         return 1
 
+    supervised.report(aliases={k: getattr(summary, k) for k in (
+        "chunks_scanned", "classes_scanned", "pairs_mined", "pairs_found", "pairs_written")})
     print("=" * 72)
     print("MINE-ALIASES" + ("  (DRY RUN -- nothing written)" if args.dry_run else ""))
     print("=" * 72)
@@ -3663,6 +3705,8 @@ def _cmd_query(args: argparse.Namespace) -> int:
             "resolved_query": result.resolved_query,
             "evidence": result.evidence,
             "retrieval_run_id": str(result.retrieval_run_id) if result.retrieval_run_id else None,
+            "saved": result.saved,
+            "save_problem": result.save_problem,
             "parsed": result.parsed,
             "cost_usd": result.cost_usd,
             "wall_seconds": result.wall_seconds,
@@ -3683,7 +3727,7 @@ def _cmd_query(args: argparse.Namespace) -> int:
     print(
         f"RUN_ID:   {result.retrieval_run_id}"
         if result.retrieval_run_id
-        else "RUN_ID:   (not persisted -- --no-persist)"
+        else f"RUN_ID:   ({result.save_problem or 'not persisted -- --no-persist'})"
     )
     print("=" * 72)
 
@@ -3751,6 +3795,20 @@ def _cmd_evaluate_queries(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_conversation_setup(args: argparse.Namespace) -> int:
+    from backend.app.services.conversation_store import setup_conversations
+
+    try:
+        copied = asyncio.run(setup_conversations())
+    except ValueError as exc:
+        print(f"{exc}. Add it to .env, for example: "
+              "postgresql://USER:PASSWORD@localhost:5432/yegi_conversations")
+        return 1
+    print("Conversations have their own database. Copied: "
+          + (", ".join(f"{n} {t}" for t, n in copied.items()) or "nothing"))
+    return 0
+
+
 def _cmd_conversation_start(args: argparse.Namespace) -> int:
     import json as _json
 
@@ -3803,6 +3861,8 @@ def _cmd_conversation_turn(args: argparse.Namespace) -> int:
         print(f"RESOLVED: {result['resolved_question']}")
     print(f"COST:     ${result['cost_usd']:.4f}   wall: {result['wall_seconds']:.1f}s")
     print(f"RUN_ID:   {result['retrieval_run_id']}")
+    if result["save_problem"]:
+        print(f"NOT SAVED: {result['save_problem']}")
     print("=" * 72)
     if result.get("answer"):
         print("ANSWER:")
@@ -3922,7 +3982,7 @@ def _read_env_file(path: str = ".env") -> dict[str, str]:
     from pathlib import Path
     out: dict[str, str] = {}
     p = Path(path)
-    if not p.exists():
+    if not p.is_file():
         return out
     for line in p.read_text(encoding="utf-8").splitlines():
         line = line.strip()
@@ -4020,7 +4080,7 @@ def _cmd_render_init(args: argparse.Namespace) -> int:
     with rys.open(encoding="utf-8") as f:
         blueprint = yaml.safe_load(f) or {}
 
-    env_file = _read_env_file(str(repo_root / ".env"))
+    env_file = _read_env_file(os.environ.get("YEGI_ENV_FILE", str(repo_root / ".env")))
     mode = args.llm_mode or _tracked_llm_mode(repo_root) or "groq-openai"
     if mode not in _RENDER_MODES:
         print(f"ERROR: unknown LLM mode {mode!r}; pass --llm-mode {{{','.join(_RENDER_MODES)}}}")
@@ -4409,6 +4469,7 @@ def _cmd_render_takedown(args: argparse.Namespace) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
+    supervised.end_with_parent()
     _silence_benign_asyncio_teardown()
     parser = build_parser()
     args = parser.parse_args(argv)

@@ -166,6 +166,13 @@
     "nargs": "None",
     "required": false
    },
+   "--selection-sha256": {
+    "action": "StoreAction",
+    "choices": null,
+    "default": "None",
+    "nargs": "None",
+    "required": false
+   },
    "--single-pass-summaries": {
     "action": "StoreTrueAction",
     "choices": null,
@@ -243,6 +250,13 @@
     "nargs": "0",
     "required": false
    },
+   "--use-selection": {
+    "action": "StoreAction",
+    "choices": null,
+    "default": "None",
+    "nargs": "None",
+    "required": false
+   },
    "--yes": {
     "action": "StoreTrueAction",
     "choices": null,
@@ -292,6 +306,7 @@
   },
   "conversation": {
    "commands": {
+    "setup": {},
     "show": {
      "--conv": {
       "action": "StoreAction",
@@ -1131,6 +1146,13 @@
     "nargs": "None",
     "required": false
    },
+   "--selection-sha256": {
+    "action": "StoreAction",
+    "choices": null,
+    "default": "None",
+    "nargs": "None",
+    "required": false
+   },
    "--single-pass-summaries": {
     "action": "StoreTrueAction",
     "choices": null,
@@ -1206,6 +1228,13 @@
     "choices": null,
     "default": "None",
     "nargs": "0",
+    "required": false
+   },
+   "--use-selection": {
+    "action": "StoreAction",
+    "choices": null,
+    "default": "None",
+    "nargs": "None",
     "required": false
    },
    "--yes": {
@@ -1629,6 +1658,250 @@
     "required": false
    }
   },
+  "ingest": {
+   "commands": {
+    "approve": {
+     "--apply-edits": {
+      "action": "StoreTrueAction",
+      "choices": null,
+      "default": "False",
+      "nargs": "0",
+      "required": false
+     },
+     "run": {
+      "action": "StoreAction",
+      "choices": null,
+      "default": "None",
+      "nargs": "?",
+      "required": false
+     }
+    },
+    "cancel": {
+     "run": {
+      "action": "StoreAction",
+      "choices": null,
+      "default": "None",
+      "nargs": "?",
+      "required": false
+     }
+    },
+    "pause": {
+     "run": {
+      "action": "StoreAction",
+      "choices": null,
+      "default": "None",
+      "nargs": "?",
+      "required": false
+     }
+    },
+    "preview-again": {
+     "--outlier-sigma": {
+      "action": "StoreAction",
+      "choices": null,
+      "default": "None",
+      "nargs": "None",
+      "required": true
+     },
+     "run": {
+      "action": "StoreAction",
+      "choices": null,
+      "default": "None",
+      "nargs": "?",
+      "required": false
+     }
+    },
+    "resume": {
+     "--max-cost-usd": {
+      "action": "StoreAction",
+      "choices": null,
+      "default": "None",
+      "nargs": "None",
+      "required": false
+     },
+     "--removed-class": {
+      "action": "AppendAction",
+      "choices": null,
+      "default": "None",
+      "nargs": "None",
+      "required": false
+     },
+     "run": {
+      "action": "StoreAction",
+      "choices": null,
+      "default": "None",
+      "nargs": "?",
+      "required": false
+     }
+    },
+    "rollback": {
+     "run": {
+      "action": "StoreAction",
+      "choices": null,
+      "default": "None",
+      "nargs": "None",
+      "required": true
+     }
+    },
+    "start": {
+     "--accept-ontologies": {
+      "action": "StoreTrueAction",
+      "choices": null,
+      "default": "False",
+      "nargs": "0",
+      "required": false
+     },
+     "--choose-for-me": {
+      "action": "StoreTrueAction",
+      "choices": null,
+      "default": "False",
+      "nargs": "0",
+      "required": false
+     },
+     "--confirm-prune-from-subset": {
+      "action": "StoreTrueAction",
+      "choices": null,
+      "default": "False",
+      "nargs": "0",
+      "required": false
+     },
+     "--core-only": {
+      "action": "StoreTrueAction",
+      "choices": null,
+      "default": "False",
+      "nargs": "0",
+      "required": false
+     },
+     "--corpus": {
+      "action": "StoreAction",
+      "choices": [
+       "full",
+       "subset"
+      ],
+      "default": "None",
+      "nargs": "None",
+      "required": false
+     },
+     "--current-ontology": {
+      "action": "StoreTrueAction",
+      "choices": null,
+      "default": "False",
+      "nargs": "0",
+      "required": false
+     },
+     "--documents": {
+      "action": "StoreAction",
+      "choices": null,
+      "default": "None",
+      "nargs": "None",
+      "required": false
+     },
+     "--dry-run": {
+      "action": "StoreTrueAction",
+      "choices": null,
+      "default": "False",
+      "nargs": "0",
+      "required": false
+     },
+     "--financial": {
+      "action": "StoreTrueAction",
+      "choices": null,
+      "default": "False",
+      "nargs": "0",
+      "required": false
+     },
+     "--max-cost-usd": {
+      "action": "StoreAction",
+      "choices": null,
+      "default": "None",
+      "nargs": "None",
+      "required": false
+     },
+     "--ontology": {
+      "action": "AppendAction",
+      "choices": null,
+      "default": "None",
+      "nargs": "None",
+      "required": false
+     },
+     "--ontology-folder": {
+      "action": "StoreAction",
+      "choices": null,
+      "default": "None",
+      "nargs": "None",
+      "required": false
+     },
+     "--ontology-mode": {
+      "action": "StoreAction",
+      "choices": [
+       "keep",
+       "expand-only",
+       "prune-expand"
+      ],
+      "default": "None",
+      "nargs": "None",
+      "required": false
+     },
+     "--outlier-sigma": {
+      "action": "StoreAction",
+      "choices": null,
+      "default": "None",
+      "nargs": "None",
+      "required": false
+     },
+     "--output-dir": {
+      "action": "StoreAction",
+      "choices": null,
+      "default": "output_ontologies",
+      "nargs": "None",
+      "required": false
+     },
+     "--skip-unreadable": {
+      "action": "StoreTrueAction",
+      "choices": null,
+      "default": "False",
+      "nargs": "0",
+      "required": false
+     },
+     "--structured-data": {
+      "action": "StoreAction",
+      "choices": null,
+      "default": "None",
+      "nargs": "None",
+      "required": false
+     },
+     "--tables/--no-tables": {
+      "action": "BooleanOptionalAction",
+      "choices": null,
+      "default": "None",
+      "nargs": "0",
+      "required": false
+     },
+     "--testset": {
+      "action": "StoreAction",
+      "choices": null,
+      "default": "None",
+      "nargs": "None",
+      "required": false
+     },
+     "--yes": {
+      "action": "StoreTrueAction",
+      "choices": null,
+      "default": "False",
+      "nargs": "0",
+      "required": false
+     }
+    },
+    "status": {
+     "run": {
+      "action": "StoreAction",
+      "choices": null,
+      "default": "None",
+      "nargs": "?",
+      "required": false
+     }
+    }
+   }
+  },
   "list-documents": {
    "--limit": {
     "action": "StoreAction",
@@ -1908,6 +2181,13 @@
     "nargs": "None",
     "required": false
    },
+   "--selection-sha256": {
+    "action": "StoreAction",
+    "choices": null,
+    "default": "None",
+    "nargs": "None",
+    "required": false
+   },
    "--single-pass-summaries": {
     "action": "StoreTrueAction",
     "choices": null,
@@ -1983,6 +2263,13 @@
     "choices": null,
     "default": "None",
     "nargs": "0",
+    "required": false
+   },
+   "--use-selection": {
+    "action": "StoreAction",
+    "choices": null,
+    "default": "None",
+    "nargs": "None",
     "required": false
    },
    "--yes": {

@@ -12,7 +12,7 @@ import uuid
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import CheckConstraint, Float, ForeignKey, Integer, Text
+from sqlalchemy import CheckConstraint, DateTime, Float, ForeignKey, Integer, Text
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -76,5 +76,8 @@ class RetrievalEvidence(Base):
     evidence_iri: Mapped[str | None] = mapped_column(Text)
     rank: Mapped[int] = mapped_column(Integer, nullable=False)
     score: Mapped[float | None] = mapped_column(Float)
-    snippet: Mapped[str | None] = mapped_column(Text)
+    snippet: Mapped[str | None] = mapped_column(Text)  # the whole text of the source
+    sources: Mapped[list[Any] | None] = mapped_column(JSONB)  # [{iri, title, page}]
+    details: Mapped[dict[str, Any] | None] = mapped_column(JSONB)  # query and rows of a table answer
+    source_deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = timestamp_column()

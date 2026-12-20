@@ -84,3 +84,25 @@ def use_shipped_config(monkeypatch: Any, tmp_path: Path) -> None:
     monkeypatch.setenv("APP_CONFIG_PATH", str(ROOT / "config" / "config.example.yaml"))
     monkeypatch.setenv("MODELS_CONFIG_PATH", str(ROOT / "config" / "models.example.yaml"))
     monkeypatch.setenv("GRAPHRAG_CACHE_ROOT", str(tmp_path / "cache"))
+
+
+async def graph_summary(s: Any) -> dict[str, Any]:
+    """What is in a graph, by name rather than by id, to compare two builds.
+    `s`: a session or a connection."""
+    from sqlalchemy import text
+
+    out: dict[str, Any] = {}
+    for t in ("ontology_classes", "ontology_object_properties", "ontology_data_properties", "ontology_instances",
+              "documents", "chunks", "entities", "time_instances", "intelligence_artifacts"):
+        out[t] = (await s.execute(text(f"SELECT count(*) FROM graphrag.{t}"))).scalar()
+    out["relationships"] = {f"{r[0]}/{r[1]}": r[2] for r in (await s.execute(text(
+        "SELECT relationship_source, relationship_type, count(*) FROM graphrag.graph_relationships GROUP BY 1, 2"))).all()}
+    out["entity_edges"] = sorted(f"{a} | {p} | {b}" for a, p, b in (await s.execute(text(
+        "SELECT a.name, r.predicate_label, b.name FROM graphrag.graph_relationships r "
+        "JOIN graphrag.entities a ON a.id = r.source_node_id JOIN graphrag.entities b ON b.id = r.target_node_id "
+        "WHERE r.source_node_type = 'entity' AND r.target_node_type = 'entity'"))).all())
+    out["entities_by_class"] = sorted(f"{n} ({c})" for n, c in (await s.execute(text(
+        "SELECT e.name, c.label FROM graphrag.entities e JOIN graphrag.ontology_classes c ON c.id = e.class_id"))).all())
+    out["dates"] = sorted(r[0] for r in (await s.execute(text(
+        "SELECT time_identifier FROM graphrag.time_instances"))).all())
+    return out

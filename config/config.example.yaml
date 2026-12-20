@@ -1209,6 +1209,38 @@ langsmith:
   # evaluation; default <dataset_prefix>-corpus-evals.
   corpus_project: graphrag-corpus-evals
 
+# ---- cli ingest: one run of the whole pipeline ------------------------------
+ingestion:
+  # keep | expand-only | prune-expand. Empty: GUIDED asks, CHOOSE FOR ME decides.
+  ontology_mode:
+  # Space your database plan allows, in GB. Only used to warn about a large
+  # ontology; a hosted provider does not tell YEGI its limit.
+  database_quota_gb:
+  # CHAT pauses while the graph is copied. A longer expected pause needs your
+  # approval. Measured: about 20 to 45 seconds per GB.
+  max_pause_seconds: 60
+  # Answers being written may finish first, for at most this long.
+  answer_wait_seconds: 180
+  min_free_disk_mb: 500
+  # A larger corpus is tried with this many documents first.
+  test_documents: 5
+  # Passages per stored batch in extract-entities and generate-artifacts.
+  batch_size: 100
+  # Another program may continue a run when the first gave no sign for this long.
+  lease_seconds: 60
+  runs_dir: .runs/ingest
+
+# What CHOOSE FOR ME decides when neither the run nor `ingestion` above says.
+# Up to both limits the ontology is expanded from all documents, above either
+# from a chosen subset. Prune-expand is never chosen for you.
+choose_for_me:
+  small_corpus_max_documents: 50
+  small_corpus_max_tokens: 2000000
+  # Warn when expand-only would keep more source classes than this, or when
+  # they would fill more than this share of database_quota_gb.
+  large_ontology_min_classes: 2000
+  large_ontology_quota_fraction: 0.25
+
 # ---- enrich-geo. Contained places per LLM call, and how many containers
 # ride along in every call. Small on purpose: at ~109 places per call the
 # pass left 58% of cities with no containment edge, the same

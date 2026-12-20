@@ -6,6 +6,7 @@ import { api } from "../api/client";
 import { AnswerView } from "../components/AnswerView";
 import { EvidenceList } from "../components/EvidenceList";
 import { LoadingSpinner } from "../components/LoadingSpinner";
+import { NotSaved } from "../components/NotSaved";
 import { TablesToggle, useTablesPreference } from "../components/TablesToggle";
 import type { Mode, TurnResponse } from "../api/types";
 
@@ -89,6 +90,7 @@ export function AskPage() {
               ${result.cost_usd.toFixed(4)} · {result.wall_seconds.toFixed(1)}s
             </span>
           </div>
+          <NotSaved problem={result.save_problem} />
           <AnswerView answer={result.answer} mode={result.mode} />
           <EvidenceList evidence={result.evidence} />
           <div className="mt-5 flex items-center gap-3 text-sm">

@@ -56,7 +56,7 @@ from backend.app.db.graph_version import current_version
 from backend.app.db.models.documents import Chunk, Document
 from backend.app.db.models.entities import Entity, TimeInstance
 from backend.app.db.models.ontology import OntologyClass
-from backend.app.db.session import session_scope
+from backend.app.db.session import conversation_scope, session_scope
 from backend.app.services.alias_mining import is_acronym, normalize_term
 from backend.app.services.concept_areas import area_chunks, classes_in_question, term_classes
 from backend.app.services.fulltext_bridge import (
@@ -81,6 +81,8 @@ from backend.app.services.retrieval_ranking import (
     rrf_fuse,
 )
 from backend.app.services.retrieval_sql import _vec_str
+from backend.app.services.saved_sources import sources_of
+from backend.app.services.schema_check import brief, not_saved, saved_again
 
 log = logging.getLogger(__name__)
 
@@ -196,6 +198,10 @@ class RetrievalResult:
     resolved_query: str
     evidence: list[dict[str, Any]] = field(default_factory=list)
     retrieval_run_id: uuid.UUID | None = None
+    # False with a `save_problem` when saving was wanted and failed. The answer
+    # is complete either way.
+    saved: bool = False
+    save_problem: str | None = None
     parsed: dict[str, Any] = field(default_factory=dict)
     # Citations the synthesis emitted that resolve to nothing in `evidence`.
     # Stripped from `answer`; surfaced here (and in retrieval_plan) so a
@@ -637,14 +643,17 @@ async def retrieve_and_answer(
                     **(r1.parsed.get("eval_trace") or {}),
                 }
                 if r2.retrieval_run_id is not None:
-                    async with session_scope() as session:
-                        await session.execute(sql_text("""
-                            UPDATE graphrag.retrieval_runs
-                               SET retrieval_plan = jsonb_set(
-                                   retrieval_plan, '{eval_trace}', CAST(:t AS jsonb))
-                             WHERE id = :id AND retrieval_plan ? 'eval_trace'
-                        """), {"t": json.dumps(r2.parsed["eval_trace"]),
-                               "id": r2.retrieval_run_id})
+                    try:
+                        async with conversation_scope() as session:
+                            await session.execute(sql_text("""
+                                UPDATE graphrag.retrieval_runs
+                                   SET retrieval_plan = jsonb_set(
+                                       retrieval_plan, '{eval_trace}', CAST(:t AS jsonb))
+                                 WHERE id = :id AND retrieval_plan ? 'eval_trace'
+                            """), {"t": json.dumps(r2.parsed["eval_trace"]),
+                                   "id": r2.retrieval_run_id})
+                    except Exception as exc:  # only the trace of round 1 is missing
+                        log.warning("round 1 was not added to the saved run: %s", brief(exc))
             r2.wall_seconds = time.time() - t0
             return r2
 
@@ -2032,13 +2041,19 @@ async def retrieve_and_answer(
         wall_seconds=time.time() - t0,
     )
     if persist:
-        await _persist_run(
-            result, mode=mode, resolved_query=resolved_query,
-            matched_classes=matched_classes, matched_entities=matched_entities,
-            matched_times=matched_times, graph_hops=hops,
-            conversation_turn_id=conversation_turn_id,
-            rerank_note=_rerank_note,
-        )
+        try:
+            await _persist_run(
+                result, mode=mode, resolved_query=resolved_query,
+                matched_classes=matched_classes, matched_entities=matched_entities,
+                matched_times=matched_times, graph_hops=hops,
+                conversation_turn_id=conversation_turn_id,
+                rerank_note=_rerank_note,
+            )
+            result.saved = True
+        except Exception as exc:  # the answer is paid for and complete
+            result.save_problem = await not_saved(exc, "This answer and its sources were not saved")
+        else:
+            await saved_again()
     else:
         async with session_scope() as session:
             result.graph_version = await current_version(session)
@@ -3209,8 +3224,9 @@ async def _persist_run(
     """INSERT retrieval_runs + retrieval_evidence rows."""
     run_id = uuid.uuid4()
     async with session_scope() as session:
-        gv = await current_version(session)
-        result.graph_version = gv
+        result.graph_version = gv = await current_version(session)
+        sources = await sources_of(session, [ev["node_id"] for ev in result.evidence[:50] if ev.get("node_id")])
+    async with conversation_scope() as session:
         await session.execute(
             sql_text("""
             INSERT INTO graphrag.retrieval_runs (
@@ -3286,17 +3302,24 @@ async def _persist_run(
                 "evidence_iri": ev["iri"],
                 "rank": ev["rank"],
                 "score": float(ev["score"]),
-                "snippet": (ev.get("text") or "")[:500],
+                # The whole text: a saved answer must still show its sources
+                # after the graph is rebuilt or the document is gone.
+                "snippet": ev.get("text") or "",
+                "sources": json.dumps(sources.get(str(node_id)) or (
+                    [{"iri": ev["document_iri"], "title": ev.get("document_title")}] if ev.get("document_iri")
+                    else [])),
+                "details": json.dumps({k: ev.get(k) for k in ("sql", "params", "columns", "rows")}, default=str)
+                if ev["kind"] == "sql_result" else None,
             })
         if ev_rows:
             await session.execute(
                 sql_text("""
                 INSERT INTO graphrag.retrieval_evidence (
                   id, retrieval_run_id, evidence_kind, evidence_uuid,
-                  evidence_iri, rank, score, snippet, created_at
+                  evidence_iri, rank, score, snippet, sources, details, created_at
                 ) VALUES (
                   :id, :retrieval_run_id, :evidence_kind, :evidence_uuid,
-                  :evidence_iri, :rank, :score, :snippet, now()
+                  :evidence_iri, :rank, :score, :snippet, CAST(:sources AS jsonb), CAST(:details AS jsonb), now()
                 )
                 """),
                 ev_rows,

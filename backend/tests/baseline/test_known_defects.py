@@ -142,7 +142,6 @@ async def test_reviewed_folder_is_not_changed(monkeypatch, scripted, tmp_path: P
         assert (folder / f).read_bytes() == (reviewed / f).read_bytes(), f"{f} changed"
 
 
-@defect("M2", "paid compaction runs before the subset preview")
 async def test_subset_preview_comes_first(monkeypatch, scripted, tmp_path: Path) -> None:
     from backend.app.services import corpus_selection
 
@@ -216,7 +215,6 @@ def test_download_does_not_print_the_key(monkeypatch, capsys, tmp_path: Path) ->
     assert "SECRET-KEY" not in capsys.readouterr().out
 
 
-@defect("M2", "a build selects its documents again instead of using the approved selection.json")
 async def test_build_uses_the_approved_selection(monkeypatch, scripted, tmp_path: Path) -> None:
     """The selection step picks another document the second time, as it can after
     a file is added. The build must still use what the user approved."""
@@ -251,7 +249,6 @@ async def test_build_uses_the_approved_selection(monkeypatch, scripted, tmp_path
     assert chosen[1] == chosen[0]
 
 
-@defect("M2", "the document-type merge is paid for on every preview")
 async def test_second_preview_makes_no_paid_call(monkeypatch, tmp_path: Path) -> None:
     from types import SimpleNamespace
 
@@ -261,6 +258,9 @@ async def test_second_preview_makes_no_paid_call(monkeypatch, tmp_path: Path) ->
     calls = []
 
     class Router:
+        def task_spec(self, task):
+            return {"model": "m"}
+
         async def chat(self, task, **_):
             calls.append(task)
             return SimpleNamespace(text='{"annual report": "report", "report": "report"}')
@@ -610,7 +610,6 @@ async def test_unused_deleted_class_leaves_the_database(db, scripted, tmp_path: 
     assert n == 0
 
 
-@defect("M2", "a saved answer keeps only 500 characters of each source")
 async def test_saved_answer_keeps_the_whole_cited_text(db) -> None:
     from sqlalchemy import text
 
@@ -627,20 +626,32 @@ async def test_saved_answer_keeps_the_whole_cited_text(db) -> None:
     assert saved == body
 
 
-@defect("M2", "CHAT answers from an update that is still running")
-async def test_chat_does_not_read_an_unfinished_update(db, inbox, scripted) -> None:
-    """A finished graph, then an update that stops after its documents are saved
-    and before entities are extracted. Until it finishes, CHAT must find exactly
-    what it found before."""
+async def test_chat_does_not_read_an_unfinished_update(db, inbox, scripted, monkeypatch) -> None:
+    """A finished graph, then an update the way `cli ingest` makes it: in a copy.
+    Until the switch, CHAT finds exactly what it found before."""
+    from sqlalchemy import text
+
+    from backend.app.core.config import get_settings
+    from backend.app.db.engine import dispose_engine
+    from backend.app.ingestion import databases
     from backend.app.services.db_entity_extract import extract_entities_streamed
     from backend.app.services.db_ontology_import import import_ontology_folder
     from backend.app.services.retrieval import retrieve_and_answer
 
+    async def use(dsn: str) -> None:
+        await dispose_engine()
+        monkeypatch.setenv("DATABASE_URL", dsn)
+        get_settings.cache_clear()
+
     async def ask() -> list[str]:
         res = await retrieve_and_answer("Which organization sponsors the Lumen-1 trial?", mode="simple_qa",
                                         use_structured_data=False)
-        assert not scripted.unexpected or pytest.fail(scripted.unexpected[0])
+        assert not scripted.unexpected, scripted.unexpected[0]
         return sorted(e["iri"] for e in res.evidence)
+
+    async def documents() -> int:
+        async with db() as s:
+            return (await s.execute(text("SELECT count(*) FROM graphrag.documents"))).scalar_one()
 
     await import_ontology_folder(_merge(inbox.parent))
     (inbox / "note.txt").unlink()
@@ -648,7 +659,19 @@ async def test_chat_does_not_read_an_unfinished_update(db, inbox, scripted) -> N
     await _add(inbox)
     await extract_entities_streamed(batch_size=2, max_cost_usd=1.0, relationship_gap_pass=False)
     before = await ask()
-    assert before or pytest.fail("nothing found before the update")
-    shutil.copy(DATA / "texts" / "safety_note.txt", inbox)
-    await _add(inbox)  # extract-entities has not run yet
-    assert await ask() == before
+    assert before
+    live = get_settings().database_url
+    work = databases.with_name(live, databases.name_of(live) + "_work")
+    await dispose_engine()
+    await databases.copy(live, databases.name_of(work))
+    try:
+        await use(work)
+        shutil.copy(DATA / "texts" / "safety_note.txt", inbox)
+        await _add(inbox)  # extract-entities has not run yet
+        assert await documents() == 2
+        await use(live)
+        assert await ask() == before and await documents() == 1
+    finally:
+        await use(live)
+        async with databases.admin(live) as con:
+            await databases.drop(con, databases.name_of(work))

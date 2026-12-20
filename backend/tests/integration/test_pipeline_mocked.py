@@ -63,6 +63,15 @@ def _stub_chat_factory():
     return stub_chat
 
 
+@pytest.fixture(autouse=True)
+def _scripted_embeddings(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The pair-by-pair duplicate check embeds class names when its database is
+    reachable; these tests must not depend on that, nor call a provider."""
+    from backend.tests.baseline.support import use_word_vectors
+
+    use_word_vectors(monkeypatch)
+
+
 @pytest.mark.asyncio
 async def test_build_pipeline_mocked(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     docs_dir = tmp_path / "docs"
