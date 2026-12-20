@@ -277,13 +277,15 @@ def _no_table_classes(c: Context) -> str | None:
 
 
 def _eval_corpus(c: Context) -> list[str]:
-    """Compares the ontologies, so classes you added or removed in a review count too."""
+    """Compares the ontologies, so classes you added or removed in a review count too.
+    Not uploaded here: the run uploads its statistics at the end, with what it cost."""
     before, now = c.state.get("ontology_before"), c.state["ontology"]
+    command = ["eval-corpus", "--label", c.folder.name, "--no-langsmith"]
     try:
         created = len(_classes(now).keys() - _classes(before).keys()) if before else 0
     except OSError:  # an ontology folder was deleted: the number is unknown, the rest is not
-        return ["eval-corpus", "--label", c.folder.name]
-    return ["eval-corpus", "--label", c.folder.name, "--classes-created", str(created)]
+        return command
+    return [*command, "--classes-created", str(created)]
 
 
 async def _corpus_measured(c: Context, report: dict[str, Any]) -> Check:
@@ -292,9 +294,7 @@ async def _corpus_measured(c: Context, report: dict[str, Any]) -> Check:
         return Check(False, "no statistics were written")
     path = c.folder / "statistics.json"
     atomic_write_json(path, r)
-    uploaded = report.get("langsmith")
-    return Check(True, f"statistics saved in {path}" + (f"; LangSmith: {uploaded}" if uploaded else ""),
-                 state={"statistics": r})
+    return Check(True, f"statistics saved in {path}", state={"statistics": r})
 
 
 def statistics_lines(r: dict[str, Any]) -> list[str]:

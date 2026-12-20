@@ -210,7 +210,8 @@ def undisturbed(tmp_path_factory: pytest.TempPathFactory) -> Iterator[SimpleName
             assert w.alone() == 0, w.run()["problem"]
             assert not w.fake.unexpected, w.fake.unexpected[0]
             yield SimpleNamespace(graph=w.graph(), requests=Counter(w.fake.requests), databases=w.databases(),
-                                  run=w.run(), uploads=w.uploads(), stages=w.control("SELECT * FROM stages ORDER BY position"))
+                                  run=w.run(), uploads=w.uploads(),
+                                  events=w.control("SELECT * FROM events ORDER BY id"), stages=w.control("SELECT * FROM stages ORDER BY position"))
         finally:
             w.close()
 
@@ -243,7 +244,10 @@ def test_the_statistics_of_a_run(undisturbed: SimpleNamespace, capsys: pytest.Ca
     assert saved["entities"] + saved["concepts"] == undisturbed.graph["entities"]
     stats = json.loads((Path(run["state"]["ontology"]) / "stats.json").read_text(encoding="utf-8"))
     assert saved["classes_created"] == len(stats["created_classes"]) > 0
-    assert undisturbed.uploads == ["eval-corpus-1.log"]  # not the test run, and not each step
+    # Once, at the end with the cost: not by the test run, and not by each step.
+    assert undisturbed.uploads == []
+    said = [e["message"] for e in undisturbed.events if e["kind"] == "langsmith"]
+    assert len(said) == 1 and "LangSmith upload skipped: LangSmithNotConfiguredError" in said[0]
     _show_statistics(run["state"])
     shown = capsys.readouterr().out
     for part in ("Classes:", "Entities:", "Concepts:", "Relationships:", "Cost: $", "Summary chunks:", "without concepts:"):

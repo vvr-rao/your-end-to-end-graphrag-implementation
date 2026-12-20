@@ -67,9 +67,13 @@ def enabled() -> bool:
     return bool(get_settings().langsmith_api_key)
 
 
+NOT_SENT = "not sent: LANGSMITH_API_KEY is not set"
+
+
 def maybe_upload(report: dict[str, Any], ts: TestSet, *, mode: str, log=print) -> None:
-    """Upload when LangSmith is configured; otherwise do nothing. Never raises."""
+    """Upload when LangSmith is configured; otherwise say so. Never raises."""
     if not enabled():
+        log(f"[langsmith] {NOT_SENT}")
         return
     try:
         out = upload_experiment(report, ts, mode=mode)
@@ -287,6 +291,10 @@ def corpus_scores(report: dict[str, Any]) -> dict[str, float]:
     for side, b in (report.get("relationships_per_node") or {}).items():
         for bucket, n in b.items():
             out[f"relationships_per_node.{side}.{bucket}"] = n
+    # The cost of an `ingest` run. A cost that is not known has no score, never 0.
+    for key, value in (report.get("cost") or {}).items():
+        if isinstance(value, int | float):  # gpu_time_not_counted: 1 or 0
+            out[f"cost.{key}"] = float(value)
     return out
 
 
@@ -348,6 +356,7 @@ def upload_corpus_eval(report: dict[str, Any], *, label: str = "",
 def maybe_upload_judge(report: dict[str, Any], *, label: str = "", log=print) -> None:
     """eval-typing / eval-ontology: upload when configured. Never raises."""
     if not enabled():
+        log(f"[langsmith] {NOT_SENT}")
         return
     from backend.app.evals.judge_evals import judge_scores
 
@@ -360,10 +369,11 @@ def maybe_upload_judge(report: dict[str, Any], *, label: str = "", log=print) ->
 
 
 def maybe_upload_corpus(report: dict[str, Any], *, label: str = "", log=print) -> str | None:
-    """Upload when LangSmith is configured; otherwise do nothing. Never raises.
-    Returns what happened, or None without a key."""
+    """Upload when LangSmith is configured. Never raises. Returns what happened,
+    also when nothing was sent because there is no key."""
     if not enabled():
-        return None
+        log(f"[langsmith] {NOT_SENT}")
+        return NOT_SENT
     try:
         out = upload_corpus_eval(report, label=label)
         said = f"project {out['project']}: run {out['run']} with {out['scores']} metric(s)"

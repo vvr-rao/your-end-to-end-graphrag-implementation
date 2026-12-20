@@ -367,8 +367,9 @@ Matching rules:
 ### LangSmith
 
 With `LANGSMITH_API_KEY` in `.env`, uploads happen automatically. Without it
-nothing is sent and nothing fails. Uploads are skipped with a message until
-`langsmith.user` is set in `config/config.yaml`.
+nothing is sent and nothing fails, and each evaluation says it was not sent.
+Uploads are skipped with a message until `langsmith.user` is set in
+`config/config.yaml`.
 
 - **Question evaluations.** The test set becomes the dataset
   `<langsmith.dataset_prefix>-<test set name>` (default prefix `graphrag`;
@@ -386,7 +387,9 @@ nothing is sent and nothing fails. Uploads are skipped with a message until
   paths. Filter on `metadata.database` or `metadata.label` to follow one
   corpus, and chart any score over time in the monitoring tab. `ingest`
   uploads one corpus evaluation per run, for the finished graph, labelled with
-  the run's name.
+  the run's name, at the end of the run: it includes the cost (`cost.spent_usd`,
+  `cost.estimated_usd`, `cost.uncertain_usd`, `cost.unknown_cost_requests`; a cost
+  that is not known has no score). `ingest status` shows what became of the upload.
 - **Moving test sets:**
 
 ```bash
@@ -936,7 +939,7 @@ uv run python -m backend.app.cli ingest start --documents path/to/docs --structu
 | `ingest resolve [RUN]` | Requests whose reply never came: say whether the provider billed them |
 | `ingest preview-again --outlier-sigma 1.5` | Choose the subset again before approving it |
 | `ingest pause`, `ingest cancel` | Stop after the replies being written, or end the run and remove its copy |
-| `ingest status RUN`, after a run | Also the statistics of the graph: classes (and how many are new), entities, concepts, relationships, entities and concepts per chunk, and chunks without any. They are saved as `statistics.json` in the run's folder and, with `LANGSMITH_API_KEY` set, uploaded once per run |
+| `ingest status RUN`, after a run | Also the statistics of the graph: classes (and how many are new), entities, concepts, relationships, entities and concepts per chunk, and chunks without any. They are saved as `statistics.json` in the run's folder, with the cost, and, with `LANGSMITH_API_KEY` set, uploaded once at the end of the run |
 | `ingest rollback RUN` | Give CHAT the graph from before the newest run |
 
 - **Rules of `--choose-for-me`:** up to 50 documents and 2 million tokens, the ontology is expanded from all documents; above either, from a chosen subset. Classes are never removed unless you choose `--ontology-mode prune-expand`. The limits are in `choose_for_me` in `config.yaml`.
