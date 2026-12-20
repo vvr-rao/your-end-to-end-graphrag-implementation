@@ -397,12 +397,27 @@ def test_trace_outputs_carry_scores_but_no_chunk_text():
     assert "mrr@10" in keys
 
 
-def test_without_a_key_nothing_is_uploaded(monkeypatch):
-    calls = []
+def test_without_a_key_nothing_is_uploaded_and_that_is_said(monkeypatch):
+    calls, logged = [], []
     monkeypatch.setattr(langsmith_sync, "enabled", lambda: False)
     monkeypatch.setattr(langsmith_sync, "upload_experiment", lambda *a, **k: calls.append(1))
-    langsmith_sync.maybe_upload({}, from_dict(_ts_dict()), mode="simple_qa")
+    monkeypatch.setattr(langsmith_sync, "upload_eval_run", lambda *a, **k: calls.append(1))
+    langsmith_sync.maybe_upload({}, from_dict(_ts_dict()), mode="simple_qa", log=logged.append)
+    said = langsmith_sync.maybe_upload_corpus(_corpus_report(), log=logged.append)
+    langsmith_sync.maybe_upload_judge({"evaluation": "typing"}, log=logged.append)
     assert calls == []
+    assert said == langsmith_sync.NOT_SENT and logged == [f"[langsmith] {langsmith_sync.NOT_SENT}"] * 3
+
+
+def test_the_cost_of_a_run_is_uploaded_and_an_unknown_cost_has_no_score():
+    cost = {"spent_usd": 2.18, "unknown_cost_requests": 0, "unknown_cost_models": [], "uncertain_usd": 0.0,
+            "uncertain_requests": 0, "gpu_time_not_counted": False, "estimated_usd": 2.14}
+    scores = langsmith_sync.corpus_scores(_corpus_report() | {"cost": cost})
+    assert (scores["cost.spent_usd"], scores["cost.estimated_usd"], scores["cost.uncertain_usd"]) == (2.18, 2.14, 0.0)
+    assert "cost.unknown_cost_models" not in scores
+    scores = langsmith_sync.corpus_scores(_corpus_report() | {"cost": cost | {"spent_usd": None, "estimated_usd": None}})
+    assert "cost.spent_usd" not in scores and "cost.estimated_usd" not in scores
+    assert not any(k.startswith("cost.") for k in langsmith_sync.corpus_scores(_corpus_report()))
 
 
 def test_an_upload_error_never_raises(monkeypatch):

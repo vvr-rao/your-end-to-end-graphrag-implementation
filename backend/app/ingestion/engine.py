@@ -163,7 +163,21 @@ class Engine:
         (self.folder / supervised.JOURNAL).unlink(missing_ok=True)  # recovery state, not a cache
         await self.control.update(self.id, status=status, problem=None)
         await self.control.event(self.id, status, "The new graph is live. " + await self._spent())
+        await self._upload_statistics()
         return status
+
+    async def _upload_statistics(self) -> None:
+        """Once per run, when nothing more is paid for, so the cost is in it. Never fails the run."""
+        from backend.app.evals import langsmith_sync
+
+        if not (stats := self.state.get("statistics")):
+            return
+        try:
+            said = await asyncio.wait_for(asyncio.to_thread(
+                langsmith_sync.maybe_upload_corpus, stats, label=self.folder.name, log=lambda _: None), 120)
+        except Exception as exc:  # a timeout; the upload itself never raises
+            said = f"upload skipped: {type(exc).__name__}"
+        await self.control.event(self.id, "langsmith", f"Statistics and cost: LangSmith {said}")
 
     async def _spent(self) -> str:
         """Also adds the cost to the statistics, now that nothing more is paid for."""
