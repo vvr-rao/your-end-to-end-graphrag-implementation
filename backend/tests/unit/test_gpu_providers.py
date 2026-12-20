@@ -216,6 +216,9 @@ KEY = "di-test-key-0123456789"
 @pytest.fixture
 def watchdog_script(monkeypatch: pytest.MonkeyPatch) -> Any:
     calls: dict[str, Any] = {"secrets": [], "runs": []}
+    for name in ("MODAL_TOKEN_ID", "MODAL_TOKEN_SECRET"):  # the script sets them; put them back after
+        monkeypatch.setenv(name, "before")
+        monkeypatch.delenv(name)
     fake = types.ModuleType("modal")
 
     class Objects:
