@@ -63,9 +63,14 @@ def terms_lines(t: dict[str, Any]) -> list[str]:
              f"  longest: {hours(t['approved_seconds'])}, then it is stopped even if work is left",
              f"  most it can cost: ${t['max_usd']:.2f}, reserved from the run's spending limit",
              f"  while you review, it waits at most {t['idle_seconds']} s, then it is released"]
-    lines.append("  shutdown: it stops itself at the deadline" if o["stops_itself"] else
-                 f"  shutdown: the watchdog stops it at the deadline, at most {t['overrun_seconds'] // 60} min late, "
-                 "also if this computer is off")
+    if o["stops_itself"]:
+        lines.append("  shutdown: it stops itself at the deadline")
+    elif t.get("unprotected"):
+        lines.append("  shutdown: WITHOUT the watchdog: only this computer stops it. If it loses power or its network, "
+                     "the GPU keeps billing past the limit until you delete it")
+    else:
+        lines.append(f"  shutdown: the watchdog stops it at the deadline, at most {t['overrun_seconds'] // 60} min late, "
+                     "also if this computer is off")
     return lines
 
 
@@ -126,7 +131,7 @@ class Rentals:
 
     # --- the rental ---
 
-    async def start(self, rental_id: int, *, api_key: str | None = None) -> Endpoint:
+    async def start(self, rental_id: int, *, api_key: str | None = None, watchdog: Any = None) -> Endpoint:
         """From an approval to a GPU that answers. On any failure nothing is left running,
         or the rental stays `stopping` and GpuError says how to stop it by hand."""
         row = await self.get(rental_id)
@@ -143,6 +148,13 @@ class Rentals:
             raise GpuError(f"The GPU can cost up to ${t['max_usd']:.2f}, which does not fit in the run's spending limit. "
                            "Raise it with `ingest resume --max-cost-usd`, or approve a shorter rental with --gpu-hours.")
         provider = self.providers[row["provider"]]
+        if watchdog is not None:  # it must know the deadline before there is anything to stop
+            try:
+                await watchdog.register(tag, now + t["approved_seconds"])
+            except Exception as exc:
+                await self._end(rental_id, "failed", 0.0, tag, note="the watchdog could not record it")
+                raise GpuError(f"The watchdog could not record the rental ({type(exc).__name__}: {exc}); nothing "
+                               "was rented.") from exc
         await self.control.all("UPDATE rentals SET created_at = to_timestamp(:t), updated_at = now() WHERE id = :i",
                                t=self.clock(), i=rental_id)
         try:

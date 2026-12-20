@@ -98,7 +98,16 @@ All commands use `uv run python …`, which works on Linux, macOS, and Windows.
   uv run python scripts/tpm_check.py "<DOCS>"
   ```
 
-  > **DeepInfra mode:** a dedicated deployment has no TPM/RPM, so `tpm_check.py`
+  > **DeepInfra mode with `cli ingest`:** the run rents the GPU itself. When it stops
+  > with a GPU approval, read the terms it shows to the user (provider, GPU, rate,
+  > longest time, most it can cost, shutdown) and run `ingest approve` ONLY after the
+  > user approves that rental -- never for them, also not under CHOOSE FOR ME. It is
+  > released by the run; `ingest status` shows it. A DeepInfra GPU needs the watchdog
+  > (`uv run --with "modal>=1.0" python scripts/modal_watchdog.py deploy`, after the
+  > user stores their DeepInfra key as the Modal secret `yegi-deepinfra` themselves).
+  > The steps below are for running the stages one by one.
+  >
+  > **DeepInfra mode, stage by stage:** a dedicated deployment has no TPM/RPM, so `tpm_check.py`
   > does not size it. If a deployment is still running from prune-expand, reuse
   > it (its concurrency is already written). Otherwise run `uv run python
   > scripts/deepinfra_sizing.py "<DOCS>"`, show the preferred configurations —

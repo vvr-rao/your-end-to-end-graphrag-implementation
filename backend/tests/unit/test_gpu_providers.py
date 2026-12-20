@@ -1,0 +1,208 @@
+"""The real GPU providers' adapters against invented provider replies, the
+watchdog's decision, and the Modal server's own deadline. No network."""
+from __future__ import annotations
+
+import asyncio
+import importlib.util
+import json
+import sys
+import types
+from pathlib import Path
+from typing import Any
+
+import httpx
+import pytest
+
+from backend.app.gpu.deepinfra import DeepInfraGpu
+from backend.app.gpu.providers import GpuError, NoCapacityError, RefusedError
+from backend.app.gpu.watchdog import to_stop
+
+ROOT = Path(__file__).resolve().parents[3]
+MINE = "yegi-0123abcd-"
+
+
+class FakeDeepInfra:
+    def __init__(self) -> None:
+        self.deployments: list[dict[str, Any]] = []
+        self.created: list[dict[str, Any]] = []
+        self.answer: tuple[int, str] | None = None
+
+    def __call__(self, req: httpx.Request) -> httpx.Response:
+        assert req.headers["Authorization"] == "Bearer k"
+        if self.answer:
+            return httpx.Response(self.answer[0], text=self.answer[1])
+        path = req.url.path
+        if path == "/deploy/llm/gpu_availability":
+            assert req.url.params["base_model"] == "Qwen/Qwen3.8-27B"
+            return httpx.Response(200, json={"gpus": [
+                {"gpu_config": "2xB200-180GB", "available": False, "usd_per_hour": 9.0},
+                {"gpu_config": "2xH200-141GB", "available": True, "usd_per_hour": 6.98},
+                {"gpu_config": "2xH100-80GB", "available": True, "usd_per_hour": 4.0}]})
+        if path == "/deploy/llm" and req.method == "POST":
+            body = json.loads(req.content)
+            self.created.append(body)
+            self.deployments.append({"deploy_id": "d1", "model_name": "user/" + body["model_name"], "status": "deploying"})
+            return httpx.Response(200, json={"deploy_id": "d1"})
+        if path == "/deploy/list":
+            return httpx.Response(200, json=self.deployments)
+        if req.method == "DELETE":
+            did = path.rsplit("/", 1)[1]
+            if not any(d["deploy_id"] == did for d in self.deployments):
+                return httpx.Response(404, text="not found")
+            for d in self.deployments:
+                if d["deploy_id"] == did:
+                    d["status"] = "deleted"
+            return httpx.Response(200, json={})
+        return httpx.Response(500, text="unexpected " + path)
+
+
+def _provider(fake: FakeDeepInfra) -> DeepInfraGpu:
+    return DeepInfraGpu("k", transport=httpx.MockTransport(fake))
+
+
+def test_deepinfra_offers_only_what_is_free_in_preference_order() -> None:
+    offers = asyncio.run(_provider(FakeDeepInfra()).offers())
+    assert [(o.gpu, o.count, o.usd_per_hour) for o in offers] == [("H200-141GB", 2, 6.98), ("H100-80GB", 2, 4.0)]
+    assert offers[0].label == "2x H200" and not offers[0].stops_itself and offers[0].increment_seconds == 60
+
+
+def test_deepinfra_names_the_deployment_by_its_tag_and_finds_it_by_it() -> None:
+    fake = FakeDeepInfra()
+    gpu = _provider(fake)
+
+    async def go() -> None:
+        offer = (await gpu.offers())[0]
+        tag = MINE + "run1-1"
+        assert await gpu.create(tag, offer, deadline=0, api_key=None) == "d1"
+        assert fake.created[0]["model_name"] == tag and fake.created[0]["base_model"] == "Qwen/Qwen3.8-27B"
+        assert fake.created[0]["settings"] == {"min_instances": 1, "max_instances": 1}
+        assert [f.id for f in await gpu.find(tag)] == ["d1"] and await gpu.find(MINE + "run1-2") == []
+        assert await gpu.endpoint("d1") is None  # still loading
+        fake.deployments[0]["status"] = "running"
+        assert (await gpu.endpoint("d1")).model == "deploy_id:d1"
+        await gpu.delete("d1")
+        assert (await gpu.status("d1")).state == "gone" and await gpu.ours(MINE) == []
+        await gpu.delete("d9")  # gone already: not an error
+    asyncio.run(go())
+
+
+@pytest.mark.parametrize(("status", "text", "error"), [
+    (409, "GPU currently unavailable", NoCapacityError), (503, "New custom LLM deployments are temporarily disabled", RefusedError),
+    (422, "deploying custom weights is temporarily disabled", RefusedError), (409, "missing display name", RefusedError),
+    (500, "oops", GpuError)])
+def test_deepinfra_refusals_are_told_apart(status: int, text: str, error: type) -> None:
+    fake = FakeDeepInfra()
+    fake.answer = (status, text)
+    with pytest.raises(error):
+        asyncio.run(_provider(fake).offers())
+
+
+def test_the_watchdog_stops_only_this_installations_deployments() -> None:
+    now = 10_000.0
+    rows = [
+        {"deploy_id": "a", "model_name": "u/" + MINE + "r-1", "status": "running"},   # past its deadline
+        {"deploy_id": "b", "model_name": "u/" + MINE + "r-2", "status": "running"},   # fine
+        {"deploy_id": "c", "model_name": "u/" + MINE + "r-3", "status": "deploying"},  # heartbeat stale: host lost
+        {"deploy_id": "d", "model_name": "u/" + MINE + "r-4", "status": "running"},   # never recorded
+        {"deploy_id": "e", "model_name": "u/yegi-99999999-r-1", "status": "running"},  # another installation
+        {"deploy_id": "f", "model_name": "u/my-own-model", "status": "running"},     # not ours at all
+        {"deploy_id": "g", "model_name": "u/" + MINE + "r-5", "status": "deleted"},   # gone already
+    ]
+    rentals = {MINE + "r-1": {"deadline": now - 1, "beat": now},
+               MINE + "r-2": {"deadline": now + 3600, "beat": now - 60},
+               MINE + "r-3": {"deadline": now + 3600, "beat": now - 1801}}
+    assert to_stop(rows, rentals, prefix=MINE, now=now) == [
+        ("a", "past its deadline"), ("c", "its run stopped answering"), ("d", "not recorded by any run")]
+
+
+# --- the Modal server ----------------------------------------------------------
+
+class _Clock:
+    def __init__(self, start: float) -> None:
+        self.now = start
+
+    def time(self) -> float:
+        self.now += 30  # every look at the clock moves it on
+        return self.now
+
+    def sleep(self, _: float) -> None:
+        pass
+
+    def strftime(self, fmt: str) -> str:
+        return "00:00:00"
+
+
+@pytest.fixture
+def server(monkeypatch: pytest.MonkeyPatch) -> Any:
+    """scripts/modal_vllm_app.py with a stand-in for the modal package."""
+    store: dict[str, Any] = {}
+    fake = types.ModuleType("modal")
+
+    class App:
+        def __init__(self, *_: Any, **__: Any) -> None:
+            pass
+
+        def function(self, **_: Any) -> Any:
+            return lambda f: f
+
+    class Tunnel:
+        url = "https://t"
+
+        def __enter__(self) -> Any:
+            return self
+
+        def __exit__(self, *_: Any) -> None:
+            pass
+
+    class Image:
+        def __getattr__(self, _: str) -> Any:
+            return lambda *a, **k: self
+
+    image = Image()
+    fake.App = App
+    fake.Image = types.SimpleNamespace(from_registry=lambda *a, **k: image, debian_slim=lambda *a, **k: image)
+    fake.Volume = types.SimpleNamespace(from_name=lambda *a, **k: types.SimpleNamespace(commit=lambda: None))
+    fake.Dict = types.SimpleNamespace(from_name=lambda *a, **k: store)
+    fake.current_function_call_id = lambda: "fc-1"
+    fake.forward = lambda port: Tunnel()
+    monkeypatch.setitem(sys.modules, "modal", fake)
+    spec = importlib.util.spec_from_file_location("yegi_modal_vllm_app", ROOT / "scripts" / "modal_vllm_app.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    module.store = store
+    return module
+
+
+ARGS = {"api_key": "k", "repo": "r", "served_model": "m", "tensor_parallel": 2, "max_model_len": 1, "max_num_seqs": 1}
+
+
+def test_the_server_exits_when_started_again_after_its_deadline(server: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    started = []
+    monkeypatch.setattr(server.subprocess, "Popen", lambda *a, **k: started.append(a))
+    monkeypatch.setattr(server, "time", _Clock(1000.0))
+    assert server.serve(run_id="t", deadline=1050.0, **ARGS) == 0  # within a minute of it counts as after
+    assert started == [] and server.store["t"]["state"] == "exited"
+
+
+def test_the_server_stops_itself_at_its_deadline(server: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    import threading
+
+    class Proc:
+        def __init__(self, *_: Any, **__: Any) -> None:
+            self.done = threading.Event()
+
+        def poll(self) -> int | None:
+            return 0 if self.done.is_set() else None
+
+        def terminate(self) -> None:
+            self.done.set()
+
+        def wait(self) -> int:
+            assert self.done.wait(10), "the server was not stopped"
+            return -15
+
+    monkeypatch.setattr(server.subprocess, "Popen", Proc)
+    monkeypatch.setattr(server, "time", _Clock(1000.0))
+    monkeypatch.setattr("urllib.request.urlopen", lambda *a, **k: (_ for _ in ()).throw(OSError("not up")))
+    assert server.serve(run_id="t", deadline=2000.0, **ARGS) == -15
+    assert server.store["t"]["state"] == "exited" and server.store["t"]["call"] == "fc-1"

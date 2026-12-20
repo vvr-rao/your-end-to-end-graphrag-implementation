@@ -322,7 +322,7 @@ async def test_spending_from_before_is_kept(ledger) -> None:
                      "('empty', 'cancelled', 'guided', 'g', '{\"max_cost_usd\": null}', '{}', 'f')")
     await ledger.all("INSERT INTO spending VALUES ('old', 'a', 'p', 'm', 3, 10, 20, 1.5), ('old', 'a', 'p', 'n', 1, 1, 2, 0.5), ('empty', 'a', 'p', 'new', 2, 5, 5, 0), "
                      "('empty', 'a', 'p', 'modal/qwen27b', 1, 5, 5, 0)")
-    assert await apply_steps(ledger.engine, CONTROL_SCHEMA, CONTROL) == 1
+    assert await apply_steps(ledger.engine, CONTROL_SCHEMA, CONTROL) == len(CONTROL) - 1
     b = await ledger.budget("old")
     assert (b["cap"], b["spent"], b["held"], b["stages"]) == (5, 2, 0, {"a": 2})
     assert (await ledger.budget("empty"))["cap"] is None
@@ -405,7 +405,7 @@ def test_estimate_says_what_it_leaves_out(models: Path) -> None:
                             "pdf_tables": True, "classes_from_tables": False, "testset": None}, items, spec)
     said = "\n".join(estimates.lines(e, 0.01))
     assert e["unknown"] == ["new-model"] and "price is not known: new-model" in said and "+ unknown cost" in said
-    assert "Not included: GPU time" in said and "below the expected cost" in said
+    assert "Not included: the rented GPU" in said and "below the expected cost" in said
     assert "expand-ontology" not in e["stages"] and e["stages"]["register-documents"]["low"] < 0.001
 
 

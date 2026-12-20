@@ -1675,6 +1675,20 @@
       "nargs": "0",
       "required": false
      },
+     "--gpu-hours": {
+      "action": "StoreAction",
+      "choices": null,
+      "default": "None",
+      "nargs": "None",
+      "required": false
+     },
+     "--unprotected": {
+      "action": "StoreTrueAction",
+      "choices": null,
+      "default": "False",
+      "nargs": "0",
+      "required": false
+     },
      "run": {
       "action": "StoreAction",
       "choices": null,

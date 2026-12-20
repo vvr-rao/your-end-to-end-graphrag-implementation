@@ -219,3 +219,90 @@ async def test_a_crash_at_each_step_ends_with_nothing_running(control, gpu, cloc
     assert (row["usd"] > 0) == created
     assert await money(control) == (row["usd"], 0)
     assert await again.recover(RUN) == []
+
+
+# --- the watchdog rule ------------------------------------------------------------
+
+class Dog:
+    def __init__(self, healthy: bool) -> None:
+        self.is_healthy, self.records, self.forgotten = healthy, {}, []
+
+    async def healthy(self) -> bool:
+        return self.is_healthy
+
+    async def register(self, tag: str, deadline: float) -> None:
+        self.records[tag] = deadline
+
+    async def beat(self, tag: str) -> None:
+        pass
+
+    async def forget(self, tag: str) -> None:
+        self.forgotten.append(tag)
+
+
+def steps_for(control, gpu, clock, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, dog: Dog | None, **gpu_config):
+    from types import SimpleNamespace
+
+    from backend.app.ingestion.gpu_steps import GpuSteps
+    from backend.app.services.dedicated_model import PLACEHOLDER
+
+    (tmp_path / "models.yaml").write_text(f"tasks:\n  entity_extract: {{provider: deepinfra, model: '{PLACEHOLDER}'}}\n",
+                                          encoding="utf-8")
+    monkeypatch.setattr("backend.app.gpu.registry.watchdog", lambda installation, interval: dog)
+    engine = SimpleNamespace(id=RUN, control=control, folder=tmp_path,
+                             plan={"gpu": {"tasks": ["entity_extract"], "stages": {"extract": 600}}})
+    s = GpuSteps(engine, {"ingestion": {"gpu": {"providers": [gpu.name], **gpu_config}}}, {gpu.name: gpu},
+                 clock=clock, sleep=clock.sleep)
+    s.pending = ["extract"]
+    return s
+
+
+async def test_deepinfra_is_rented_only_while_the_watchdog_runs(control, gpu, clock, tmp_path, monkeypatch) -> None:
+    from backend.app.ingestion.engine import Stop
+
+    dog = Dog(healthy=False)
+    s = steps_for(control, gpu, clock, tmp_path, monkeypatch, dog)
+    await s.rentals.approve(RUN, await s.offer_terms(), by="the user")
+    with pytest.raises(Stop) as stop:
+        await s.before("extract", [])
+    assert "watchdog" in stop.value.problem["message"] and "--unprotected" in stop.value.problem["message"]
+    assert gpu.deployments == {} and (await control.one("SELECT state FROM rentals"))["state"] == "expired"
+
+    dog.is_healthy = True  # recorded with the watchdog before it is created, forgotten after its release
+    await s.rentals.approve(RUN, await s.offer_terms(), by="the user")
+    await s.before("extract", [])
+    assert list(dog.records) == [s.tag] and gpu.running()
+    await s.end("done")
+    assert dog.forgotten == [s.tag] and gpu.running() == []
+
+
+async def test_an_acknowledged_rental_runs_without_the_watchdog_unless_a_hard_cap_is_set(
+        control, gpu, clock, tmp_path, monkeypatch) -> None:
+    from backend.app.gpu.providers import GpuError
+    from backend.app.gpu.rentals import terms_lines
+
+    s = steps_for(control, gpu, clock, tmp_path, monkeypatch, None)
+    t = await s.offer_terms(unprotected=True)
+    assert t["unprotected"] and t["idle_seconds"] == 0  # released as soon as a review starts
+    assert "WITHOUT the watchdog" in "\n".join(terms_lines(t))
+    await s.rentals.approve(RUN, t, by="the user")
+    await s.before("extract", [])
+    assert gpu.running()
+    assert "without the watchdog" in (await control.one(
+        "SELECT message FROM events WHERE kind = 'warning' ORDER BY id DESC LIMIT 1"))["message"]
+    await s.end("done")
+
+    capped = steps_for(control, gpu, clock, tmp_path, monkeypatch, None, hard_cap=True)
+    with pytest.raises(GpuError, match="hard_cap"):
+        await capped.offer_terms(unprotected=True)
+
+
+async def test_a_gpu_that_stops_itself_needs_no_watchdog(control, clock, tmp_path, monkeypatch) -> None:
+    modal = FakeGpu(name="modal", stops_itself=True, startup=0, clock=clock, base_url="http://127.0.0.1:9/v1")
+    s = steps_for(control, modal, clock, tmp_path, monkeypatch, None)
+    await s.rentals.approve(RUN, await s.offer_terms(), by="the user")
+    await s.before("extract", [])
+    assert modal.running() and s.env["MODAL_LLM_BASE_URL"] == "http://127.0.0.1:9/v1"
+    assert s.env["MODAL_LLM_API_KEY"] == modal.keys[0] and s.env["MODAL_LLM_API_KEY"] not in (
+        tmp_path / "models.rented.yaml").read_text(encoding="utf-8")
+    await s.end("done")

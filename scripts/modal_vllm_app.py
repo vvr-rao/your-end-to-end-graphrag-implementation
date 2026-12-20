@@ -6,8 +6,12 @@ when DeepInfra refuses to create a dedicated deployment.
 Why a tunnel and not @modal.web_server: Modal's web endpoints cut every
 HTTP request at 150 s (then 303-redirect), and class_proposal / match_dedup /
 table_profile replies run for minutes. `modal.forward` exposes the vLLM port
-directly over TLS with no per-request limit. The serving function runs until
-modal_gpu.py stops the app (or its 24 h timeout).
+directly over TLS with no per-request limit.
+
+`deadline` (seconds since 1970, from `cli ingest`): the server exits at it, and
+exits at once when Modal starts it again after it, so a restart never begins a
+new 24 hours. One container at most, no retries. Without a deadline (from
+modal_gpu.py) it runs until that script stops the app, or 24 hours.
 
 Settings arrive as arguments of `serve.spawn(...)` (GPU type is fixed at
 deploy time from MODAL_VLLM_GPU). The vLLM API key is an argument too and is
@@ -59,10 +63,17 @@ def download(repo: str) -> str:
     image=image,
     gpu=GPU,
     timeout=24 * 3600,
+    retries=0,
+    max_containers=1,
     volumes={"/root/.cache/huggingface": hf_cache, "/root/.cache/vllm": vllm_cache},
 )
 def serve(*, run_id: str, api_key: str, repo: str, served_model: str,
-          tensor_parallel: int, max_model_len: int, max_num_seqs: int) -> int:
+          tensor_parallel: int, max_model_len: int, max_num_seqs: int, deadline: float | None = None) -> int:
+    call_id = modal.current_function_call_id()
+    if deadline is not None and time.time() >= deadline - 60:
+        endpoint[run_id] = {"call": call_id, "state": "exited", "at": time.time(), "why": "started after its deadline"}
+        print("[yegi] started after the rental's deadline; exiting", flush=True)
+        return 0
     env = {**os.environ, "VLLM_API_KEY": api_key}
     cmd = [
         "vllm", "serve", repo,
@@ -86,6 +97,7 @@ def serve(*, run_id: str, api_key: str, repo: str, served_model: str,
             try:
                 with urllib.request.urlopen(f"http://127.0.0.1:{PORT}/health", timeout=5) as r:
                     if r.status == 200:
+                        endpoint[run_id] = {**endpoint.get(run_id, {}), "state": "ready", "at": time.time()}
                         vllm_cache.commit()
                         print("[yegi] server ready; compile cache committed", flush=True)
                         return
@@ -93,12 +105,22 @@ def serve(*, run_id: str, api_key: str, repo: str, served_model: str,
                 pass
             time.sleep(5)
 
+    def stop_at_deadline(proc: subprocess.Popen) -> None:
+        while proc.poll() is None:
+            if time.time() >= deadline:
+                print("[yegi] the rental's deadline has come; stopping", flush=True)
+                proc.terminate()
+                return
+            time.sleep(5)
+
     with modal.forward(PORT) as tunnel:
-        endpoint[run_id] = {"url": tunnel.url, "state": "loading", "at": time.time()}
+        endpoint[run_id] = {"url": tunnel.url, "call": call_id, "state": "loading", "at": time.time()}
         print(f"[yegi] container up {time.strftime('%H:%M:%S')}; starting vLLM", flush=True)
         proc = subprocess.Popen(cmd, env=env)
         threading.Thread(target=persist_compile_cache, daemon=True).start()
+        if deadline is not None:
+            threading.Thread(target=stop_at_deadline, args=(proc,), daemon=True).start()
         try:
             return proc.wait()
         finally:
-            endpoint[run_id] = {"url": tunnel.url, "state": "exited", "at": time.time()}
+            endpoint[run_id] = {"url": tunnel.url, "call": call_id, "state": "exited", "at": time.time()}

@@ -31,6 +31,8 @@ class FakeOpenAI:
         self.requests: list[tuple[str, str]] = []
         self.open: list[tuple[str, str]] = []
         self.unexpected: list[str] = []
+        # A rented model's name -> the tasks it answers: the task is found from the request.
+        self.rented: dict[str, list[str]] = {}
         self.before: Callable[[str], tuple[int, dict[str, Any]] | None] = lambda task: None
         self._lock = threading.Lock()
         outer = self
@@ -80,6 +82,9 @@ class FakeOpenAI:
         task = EMBEDDING if texts is not None else body["model"]
         user = "" if texts is not None else next(
             m["content"] for m in body["messages"] if m["role"] == "user")
+        if task in self.rented:
+            task = next((t for t in self.rented[task] if any(
+                e["task"] == t and all(c in user for c in e.get("contains", [])) for e in self.entries)), task)
         asked = [(task, t) for t in texts] if texts is not None else [(task, user)]
         with self._lock:
             self.requests += asked

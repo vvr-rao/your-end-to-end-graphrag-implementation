@@ -5,6 +5,7 @@ fail at each step: no capacity, an unclear answer after creating, a slow start,
 a stop that is refused or never confirmed."""
 from __future__ import annotations
 
+import time
 from dataclasses import dataclass, field
 
 from backend.app.gpu.providers import Endpoint, Found, GpuError, NoCapacityError, Offer
@@ -57,7 +58,7 @@ class FakeGpu:
         if self.lost_create:
             raise TimeoutError("no answer")
         pid = f"d{len(self.deployments) + 1}"
-        now = self.clock() if self.clock else 0.0
+        now = self.clock() if self.clock else time.time()
         self.deployments[pid] = {"tag": tag, "state": "starting", "ready_at": now + self.startup, "deadline": deadline}
         if self.unclear_after_create:
             raise TimeoutError("the answer was lost")
@@ -65,7 +66,8 @@ class FakeGpu:
 
     def _found(self, pid: str) -> Found:
         d = self.deployments[pid]
-        if d["state"] == "starting" and not self.never_ready and self.clock and self.clock() >= d["ready_at"]:
+        now = self.clock() if self.clock else time.time()
+        if d["state"] == "starting" and not self.never_ready and now >= d["ready_at"]:
             d["state"] = "running"
         return Found(pid, d["tag"], d["state"])
 

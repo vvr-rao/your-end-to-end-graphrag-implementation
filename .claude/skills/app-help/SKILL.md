@@ -86,11 +86,15 @@ time, SKOS, domain_concepts) is ALWAYS merged in as well.
 steps 3-9 with checks, approvals, a spending limit and resuming, and CHAT stays on
 the old graph until the new one is complete. `ingest status | approve | resume | resolve |
 pause | cancel | rollback` manage a run. Needs `CONVERSATIONS_DATABASE_URL` and
-`conversation setup`. Details: README, "The whole pipeline in one run". The GPU of
-DeepInfra mode must still be rented first. The plan shows an estimated cost (free: `--dry-run`).
+`conversation setup`. Details: README, "The whole pipeline in one run". The plan shows
+an estimated cost (free: `--dry-run`). In DeepInfra mode the run rents the GPU itself,
+only after the user approves that one rental (`ingest approve`, `--gpu-hours`); its
+most possible cost is reserved from the limit, and it is released after the last step
+that needs it, on any stop and at its deadline. DeepInfra GPUs need the watchdog
+(`scripts/modal_watchdog.py deploy`) or `--unprotected`. Never approve a GPU for the user.
 Only `cli ingest` enforces a spending limit for the whole run. The older commands
 have only the cap of their own step (`--max-cost-usd`, where it exists), which is
-checked after money is spent. GPU time is not counted anywhere until milestone M4.
+checked after money is spent, and do not count GPU time.
 11. **Deploy** — `render-init` / `render-deploy --wait` / `render-status`.
 
 ## Handling a large corpus: representative-subset selection

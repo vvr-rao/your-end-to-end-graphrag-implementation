@@ -209,7 +209,8 @@ class Control:
             "coalesce(sum(calls) FILTER (WHERE state = 'settled' AND usd IS NULL), 0)::int AS unknown_calls, "
             "coalesce(sum(calls) FILTER (WHERE state = 'settled' AND usd IS NOT NULL), 0)::int AS known_calls, "
             "coalesce(array_agg(DISTINCT model) FILTER (WHERE state = 'settled' AND usd IS NULL), '{}') AS unknown_models, "
-            "coalesce(array_agg(DISTINCT model) FILTER (WHERE state = 'settled'), '{}') AS models "
+            "coalesce(array_agg(DISTINCT model) FILTER (WHERE state = 'settled'), '{}') AS models, "
+            "coalesce(bool_or(task = 'gpu rental'), false) AS gpu_rented "
             "FROM charges WHERE run_id = b.run_id) c WHERE b.run_id = :r", r=run_id)
         assert row is not None
         return row
@@ -258,7 +259,8 @@ def cost_figures(b: dict[str, Any], estimate: dict[str, Any] | None) -> dict[str
     return {"spent_usd": round(b["spent"], 6) if b["known_calls"] or not b["unknown_calls"] else None,
             "unknown_cost_requests": b["unknown_calls"], "unknown_cost_models": sorted(b["unknown_models"]),
             "uncertain_usd": round(b["uncertain"], 6), "uncertain_requests": b["uncertain_calls"],
-            "gpu_time_not_counted": any(is_rented(m) for m in b["models"]),
+            # A GPU rented by the run is counted; one rented by hand for it is not.
+            "gpu_time_not_counted": any(is_rented(m) for m in b["models"]) and not b.get("gpu_rented"),
             "estimated_usd": estimate["expected"] if estimate else None}
 
 

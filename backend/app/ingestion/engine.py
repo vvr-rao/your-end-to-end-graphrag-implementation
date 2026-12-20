@@ -24,6 +24,7 @@ import yaml
 
 from backend.app.core.config import REPO_ROOT, get_settings
 from backend.app.core.files import atomic_write_json, atomic_write_text
+from backend.app.gpu import registry
 from backend.app.ingestion import databases, inputs
 from backend.app.ingestion.control import (
     Control,
@@ -33,6 +34,7 @@ from backend.app.ingestion.control import (
     cost_figures,
     cost_text,
 )
+from backend.app.ingestion.gpu_steps import GpuSteps
 from backend.app.ingestion.rules import CHOOSE_FOR_ME
 from backend.app.ingestion.stages import COMMANDS, TEST, Check, Context, Stage, new_documents
 from backend.app.services import supervised
@@ -75,6 +77,7 @@ class Engine:
         self.request: str | None = None
         self.lost = False
         self.spawned = spawned or (lambda name, process: None)  # tests interrupt here
+        self.gpu: GpuSteps | None = None  # set for each session
 
     @property
     def copies(self) -> bool:
@@ -105,15 +108,21 @@ class Engine:
             config = yaml.safe_load((self.folder / "config.yaml").read_text(encoding="utf-8")) or {}
             limits = (config.get("ingestion") or {}).get("stage_limits_usd") or {}
             await self.control.set_limits(self.id, self.plan["max_cost_usd"], {k: float(v) for k, v in limits.items()})
-            for row in await self.control.stages(self.id):
-                if row["status"] in ("completed", "completed with warnings", "skipped"):
-                    continue
+            self.gpu = GpuSteps(self, config, registry.providers())
+            await self.gpu.begin()
+            rows = await self.control.stages(self.id)
+            pending = [r["name"] for r in rows if r["status"] not in ("completed", "completed with warnings", "skipped")]
+            for i, name in enumerate(pending):
                 self._obey_request()
-                if row["status"] == "failed" and (n := supervised.forget_unusable_replies(self.folder)):
+                if next(r for r in rows if r["name"] == name)["status"] == "failed" and (
+                        n := supervised.forget_unusable_replies(self.folder)):
                     await self.control.event(self.id, "retry", f"{n} unusable replies will be asked for again")
-                await self._stage(row["name"])
+                self.gpu.pending = pending[i:]
+                await self.gpu.before(name, pending[i + 1:])
+                await self._stage(name)
             return await self._finish()
         except Stop as stop:
+            await self._release_gpu(f"the run is {stop.status}")
             await self.control.update(self.id, status=stop.status, problem=stop.problem)
             await self.control.event(self.id, stop.status, str(stop), details=stop.problem)
             return stop.status
@@ -121,6 +130,7 @@ class Engine:
             self.lost = True
             raise
         finally:
+            await self._release_gpu("the session ended")
             beat.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await beat
@@ -133,6 +143,9 @@ class Engine:
             try:
                 self.request = await self.control.beat(self.id, self.lease) or self.request
                 good = time.monotonic()
+                if self.gpu is not None:
+                    with contextlib.suppress(Exception):  # the watchdog's deadline still holds
+                        await self.gpu.beat()
             except LeaseLost:
                 self.lost = True
                 return
@@ -157,7 +170,21 @@ class Engine:
                     raise Stop("failed", "error", f"The working copy {self.names['work']} is gone. "
                                                   "End this run with `ingest cancel` and start again.")
 
+    async def _release_gpu(self, why: str) -> None:
+        """Never raises: a GPU that cannot be confirmed stopped is told about loudly instead."""
+        if self.gpu is None or self.gpu.rental is None:
+            return
+        try:
+            await self.gpu.end(why)
+        except Exception as exc:
+            message = f"THE GPU MAY STILL BE BILLING. {exc}"
+            print(f"[ingest] {message}", file=sys.stderr, flush=True)
+            with contextlib.suppress(Exception):
+                await self.control.event(self.id, "gpu", message)
+                await self.control.update(self.id, problem={"kind": "gpu", "message": message})
+
     async def _finish(self) -> str:
+        await self._release_gpu("the run is finished")  # before the cost is added up
         stages = await self.control.stages(self.id)
         status = "completed with warnings" if any(s["status"] == "completed with warnings" for s in stages) else "completed"
         (self.folder / supervised.JOURNAL).unlink(missing_ok=True)  # recovery state, not a cache
@@ -302,6 +329,9 @@ class Engine:
             return json.loads(path.read_text(encoding="utf-8"))
         if self.lost:
             raise LeaseLost(self.id)
+        if self.gpu is not None and self.gpu.out_of_time:
+            return {"kind": "gpu", "message": "The approved GPU time is used up, so the GPU was released. Finished work "
+                                              "is saved; `ingest resume` asks you to approve a new rental."}
         if self.request:
             return {"kind": "request", "message": "Paused as requested. Finished work is saved; continue with "
                                                   "`ingest resume`."}
@@ -333,6 +363,8 @@ class Engine:
             env["YEGI_WORKING_COPY"] = "1"
         if not c.test:
             env["YEGI_GRAPH_DATABASE"] = databases.name_of(self.live)  # the name in reports, not the copy's
+        if self.gpu is not None and self.gpu.needs(name):
+            env |= self.gpu.env
         with log.open("w", encoding="utf-8") as out:
             process = subprocess.Popen(
                 [sys.executable, "-m", "backend.app.cli", *command], cwd=REPO_ROOT, env=env, stdin=subprocess.PIPE,
@@ -352,7 +384,9 @@ class Engine:
                     looked = time.monotonic()
                 if self.lost:
                     process.kill()
-                elif not asked and self.request:
+                elif not asked and (self.request or (self.gpu is not None and self.gpu.due())):
+                    if not self.request:
+                        self.gpu.out_of_time = True
                     asked = True
                     with contextlib.suppress(OSError):
                         process.stdin.write(b"s")
@@ -399,11 +433,44 @@ class Engine:
             await self.control.end_stage(self.id, name, "skipped", result={"message": "the tables need no new classes"})
             return
         if not await self.control.approved(self.id, name, subject):
+            if await self._wait_with_the_gpu(name, subject, what):
+                return await self._done(name, Check(True, "approved"))
             if not await self._may_continue_alone(name):
                 await self.control.end_stage(self.id, name, "awaiting user")
                 raise Stop("awaiting user", "review", what + f" Then continue with `ingest approve {self.id}`.", stage=name)
             await self.control.approve(self.id, name, subject, by="the authorization given at the start")
         await self._done(name, Check(True, "approved"))
+
+    async def _wait_with_the_gpu(self, name: str, subject: str, what: str) -> bool:
+        """A review while the GPU is rented and still needed: wait for the approval at most
+        `idle_seconds`, then release it. Approval and expiry claim the same row; one wins."""
+        gpu = self.gpu
+        if gpu is None or gpu.rental is None or not gpu.needed_after(gpu.pending[1:]) or (
+                self.plan["mode"] == CHOOSE_FOR_ME and await self._may_continue_alone(name)):
+            return False
+        idle = gpu.g["idle_seconds"]
+        if idle > 0:
+            until = gpu.clock() + idle
+            await self.control.end_stage(self.id, name, "awaiting user")
+            await self.control.update(self.id, status="awaiting user", problem={
+                "kind": "review", "stage": name, "gpu_wait_until": until,
+                "message": what + f" The rented GPU waits {idle} s for `ingest approve {self.id}`, then it is released."})
+            await self.control.event(self.id, "gpu", f"waiting {idle} s for the review with the GPU kept", stage=name)
+            while gpu.clock() < until:
+                if await self.control.approved(self.id, name, subject):
+                    break
+                self._obey_request()
+                await asyncio.sleep(min(1.0, max(0.05, until - gpu.clock())))
+            expired = await self.control.one("UPDATE runs SET problem = problem - 'gpu_wait_until' WHERE id = :r "
+                                             "AND problem ? 'gpu_wait_until' RETURNING id", r=self.id)
+            if not expired:  # the approval claimed it first; it is being written
+                for _ in range(100):
+                    if await self.control.approved(self.id, name, subject):
+                        await self.control.update(self.id, status="running", problem=None)
+                        return True
+                    await asyncio.sleep(0.1)
+        await gpu.end("nobody approved the review in time" if idle > 0 else "a review started")
+        return False
 
     def subject_of(self, name: str) -> tuple[str, str]:
         """What exactly is approved, as a hash, and what to look at."""
@@ -534,7 +601,7 @@ class Engine:
         await self.control.event(self.id, "chat", "CHAT is stopped until the graph is complete")
 
 
-_PAUSE = {"credit", "key", "model", "outage", "request", "budget", "price", "memory", "disk", "database", "source"}
+_PAUSE = {"gpu", "credit", "key", "model", "outage", "request", "budget", "price", "memory", "disk", "database", "source"}
 
 
 def _tail(path: Path, size: int = 20_000) -> str:
@@ -552,6 +619,13 @@ async def cancel(control: Control, run: dict[str, Any]) -> None:
     if run["leased"]:
         await control.update(run["id"], request="cancel")
         raise IngestError("The run is stopping. Cancel it again when it has.")
+    from backend.app.gpu.rentals import Rentals
+
+    try:
+        for done in await Rentals(control, registry.providers()).recover(run["id"]):
+            await control.event(run["id"], "gpu", f"The GPU was released: the run was cancelled (${done['usd'] or 0:.2f}).")
+    except Exception as exc:
+        raise IngestError(f"The run's GPU could not be confirmed stopped, so the run is not cancelled yet: {exc}") from exc
     if engine.copies:
         async with databases.admin(engine.live) as con:
             for name in ("work", "smoke"):
