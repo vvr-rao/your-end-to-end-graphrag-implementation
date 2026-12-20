@@ -596,3 +596,19 @@ def test_trace_records_which_tables_reached_the_picker_and_why_it_declined():
     assert sel["candidates"][0]["table"] == "energy"
     assert sel["reason"] == "electricity only" and sel["no_match"][0]["part"] == "net energy imports"
     assert "calls" not in sel and t["structured_needed"] is False
+
+
+def test_classes_are_reported_and_uploaded_when_known():
+    assert "ontology classes" not in format_corpus_eval(_corpus_report())  # a report saved before
+    r = _corpus_report() | {"ontology_classes": 20, "classes_created": 6}
+    assert "ontology classes 20 (6 created by this build)" in format_corpus_eval(r)
+    scores = langsmith_sync.corpus_scores(r)
+    assert (scores["ontology_classes"], scores["classes_created"]) == (20, 6)
+
+
+def test_a_report_on_a_working_copy_names_the_graph(monkeypatch):
+    from backend.app.evals.common import database_name
+
+    own = database_name()
+    monkeypatch.setenv("YEGI_GRAPH_DATABASE", "my_graph")
+    assert database_name() == "_".join([*own.split("_")[:2], "my_graph"])

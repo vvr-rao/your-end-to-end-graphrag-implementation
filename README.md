@@ -219,7 +219,7 @@ summary.
 #### `eval-corpus`: graph coverage (free)
 
 ```bash
-uv run python -m backend.app.cli eval-corpus [--label NAME] [--no-langsmith]
+uv run python -m backend.app.cli eval-corpus [--label NAME] [--classes-created N] [--no-langsmith]
 ```
 
 Entities are split three ways: **concepts** (typed under
@@ -228,6 +228,7 @@ and other **named entities**.
 
 | Metric | Definition |
 |---|---|
+| Ontology classes | Classes in the database; with `--classes-created` (set by `ingest`) also how many the build added |
 | Entities / concepts per chunk | Mean and median, per chunk kind (summary, fulltext), counted from `viao:assertsAbout` mention edges |
 | Chunks without entities or concepts | Per chunk kind; also without entities, and without concepts |
 | Chunks by count | How many chunks mention 0, 1, 2, 3, 4, 5 and more than 5 entities and concepts (together, entities alone, concepts alone) |
@@ -380,10 +381,12 @@ nothing is sent and nothing fails. Uploads are skipped with a message until
   becomes a run in the tracing project `langsmith.corpus_project` (default
   `graphrag-corpus-evals`), named `corpus-eval: <label or database>`,
   `typing-eval: <label or database>` or `ontology-eval: <label or folder>`.
-  Every number is a feedback score on the run (89 for the corpus evaluation),
+  Every number is a feedback score on the run (about 90 for the corpus evaluation),
   and the metadata holds the user, database, label, git commit and config
   paths. Filter on `metadata.database` or `metadata.label` to follow one
-  corpus, and chart any score over time in the monitoring tab.
+  corpus, and chart any score over time in the monitoring tab. `ingest`
+  uploads one corpus evaluation per run, for the finished graph, labelled with
+  the run's name.
 - **Moving test sets:**
 
 ```bash
@@ -932,6 +935,7 @@ uv run python -m backend.app.cli ingest start --documents path/to/docs --structu
 | `ingest resume [RUN]` | Continue after a pause, an error or a kill. `--max-cost-usd` sets a new limit |
 | `ingest preview-again --outlier-sigma 1.5` | Choose the subset again before approving it |
 | `ingest pause`, `ingest cancel` | Stop after the replies being written, or end the run and remove its copy |
+| `ingest status RUN`, after a run | Also the statistics of the graph: classes (and how many are new), entities, concepts, relationships, entities and concepts per chunk, and chunks without any. They are saved as `statistics.json` in the run's folder and, with `LANGSMITH_API_KEY` set, uploaded once per run |
 | `ingest rollback RUN` | Give CHAT the graph from before the newest run |
 
 - **Rules of `--choose-for-me`:** up to 50 documents and 2 million tokens, the ontology is expanded from all documents; above either, from a chosen subset. Classes are never removed unless you choose `--ontology-mode prune-expand`. The limits are in `choose_for_me` in `config.yaml`.

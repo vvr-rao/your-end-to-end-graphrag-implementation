@@ -46,6 +46,11 @@ def _run_dir() -> Path | None:
     return Path(value) if value else None
 
 
+def running() -> bool:
+    """Whether `cli ingest` started this program."""
+    return _run_dir() is not None
+
+
 def document_list() -> set[str] | None:
     """The files this run may read, as paths under the documents folder."""
     value = os.environ.get("YEGI_DOCUMENT_LIST")

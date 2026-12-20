@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path
@@ -70,7 +71,9 @@ def database_name() -> str:
     from sqlalchemy.engine import make_url
 
     url = make_url(get_settings().database_url)
-    return f"{url.host or 'local'}_{url.port or ''}_{url.database or ''}"
+    # `cli ingest` builds in a working copy; the report is about the graph it becomes.
+    name = os.environ.get("YEGI_GRAPH_DATABASE") or url.database or ""
+    return f"{url.host or 'local'}_{url.port or ''}_{name}"
 
 
 def configured_batch_size(default: int = 25) -> int:
