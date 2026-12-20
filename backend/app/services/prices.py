@@ -80,7 +80,9 @@ PRICES: dict[str, Price] = {
 
 # Rented GPUs are billed by the hour, not by the token: Modal's "modal/<name>",
 # and DeepInfra's "<account>/<name>-<gpu>-<time>" (scripts/deepinfra_deploy.py).
-_RENTED = re.compile(r"^modal/|/qwen27b(-|$)|/[^/]+-[abh]\d00-\d{8}$", re.IGNORECASE)
+# Also the preset's placeholder for the GPU a run of `cli ingest` rents, and the
+# "deploy_id:<id>" it is replaced with (backend/app/gpu).
+_RENTED = re.compile(r"^modal/|/qwen27b(-|$)|/[^/]+-[abh]\d00-\d{8}$|^deploy_id:|^__DEEPINFRA_FLASH_MODEL__$", re.IGNORECASE)
 BY_THE_HOUR = Price(0.0)
 
 
