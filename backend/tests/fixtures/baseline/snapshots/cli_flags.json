@@ -620,6 +620,13 @@
    }
   },
   "eval-corpus": {
+   "--classes-created": {
+    "action": "StoreAction",
+    "choices": null,
+    "default": "None",
+    "nargs": "None",
+    "required": false
+   },
    "--json": {
     "action": "StoreTrueAction",
     "choices": null,
