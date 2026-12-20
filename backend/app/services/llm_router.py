@@ -25,7 +25,8 @@ from groq import AsyncGroq
 from openai import AsyncOpenAI
 
 from backend.app.core.config import Settings, get_settings
-from backend.app.services import retry_policy, supervised
+from backend.app.services import budget, retry_policy, supervised
+from backend.app.services.prices import price_of
 from backend.app.services.token_budget import count_tokens
 
 log = logging.getLogger("llm_router")
@@ -106,56 +107,6 @@ _MIN_DECODE_S = 10.0
 # before the remainder is attributed to decoding.
 _FIXED_OVERHEAD_S = 2.0
 
-# Rough per-1K-token pricing as of 2026-05 — used only for the cost gate, not
-# billing. Update as needed; the router never refuses to call a model just
-# because its price isn't here (defaults to 0 cost in that case).
-_PRICING_PER_1K = {
-    "gpt-4.1": (0.0025, 0.010),
-    "gpt-4.1-mini": (0.0004, 0.0016),
-    "gpt-5.4": (0.0025, 0.015),        # $2.50 in / $15 out per 1M (cached in $0.25)
-    "gpt-5.4-mini": (0.00075, 0.0045),
-    # GPT-6 family, list prices 2026-11 ($2/$10 and $0.10/$0.50 per 1M; cached
-    # input $0.10 / $0.01 per 1M -- the router's flat 0.5x cache rate overstates it).
-    "gpt-6.2-sol": (0.002, 0.010),
-    "gpt-6-luna": (0.0001, 0.0005),
-    # gpt-6.1-terra list price 2026-11 ($1 / $5 per 1M; cached input $0.05) --
-    # from public pricing aggregators, not yet checked on OpenAI's own page.
-    "gpt-6.1-terra": (0.001, 0.005),
-    "gpt-4o": (0.0025, 0.010),
-    "gpt-4o-mini": (0.00015, 0.00060),
-    "llama-3.3-70b-versatile": (0.00059, 0.00079),
-    "llama-3.1-8b-instant": (0.00005, 0.00008),
-    # Anthropic (per-1K tokens; $5/$25, $3/$15, $1/$5 per-1M respectively)
-    "claude-opus-5-5": (0.004, 0.02),
-    "claude-sonnet-5-5": (0.002, 0.01),
-    # Haiku 5.5: $0.10/$0.50 up to 100K-token prompts ($0.50/$2.50 beyond --
-    # not modelled here; long prompts are under-costed by up to 5x).
-    "claude-haiku-5-5": (0.0001, 0.0005),
-    "claude-opus-4-8": (0.005, 0.025),
-    "claude-sonnet-4-6": (0.003, 0.015),
-    "claude-haiku-4-5": (0.001, 0.005),
-    # DeepInfra serverless ($0.15 in / $1.875 out per 1M; cached in $0.038).
-    # The listing shows $0.20 / $2.50 with a 25% discount -- these are the
-    # discounted, billed rates (re-checked 2026-10-17).
-    # A DEDICATED deployment's model id ("<account>/<deploy-name>") is billed
-    # per GPU-hour, not per token, so it is deliberately absent -> $0 here and
-    # the GPU-hour cost is accounted outside the router.
-    "Qwen/Qwen3.8-27B": (0.00015, 0.001875),
-    # DeepInfra serverless, 2026-10-13 (api.deepinfra.com/models/<id> pricing).
-    "zai-org/GLM-5.3": (0.0009, 0.004),
-    "zai-org/GLM-5.3-Flash": (0.00015, 0.0005),
-    "mistralai/Mistral-Small-3.2-24B-Instruct-2506": (0.000075, 0.0002),
-    "moonshotai/Kimi-K3": (0.00285, 0.01425),
-    "moonshotai/Kimi-K2.6": (0.00075, 0.0035),
-    "deepseek-ai/DeepSeek-V4.1-Flash": (0.0002, 0.0006),
-    "deepseek-ai/DeepSeek-V4-Pro-0813": (0.0013, 0.0026),
-    "deepseek-ai/DeepSeek-V4-Pro": (0.0013, 0.0026),
-    # DeepInfra serverless vision (table_extract_vision), 2026-10-17.
-    "Qwen/Qwen3-VL-30B-A3B-Instruct": (0.00015, 0.0006),
-    "Qwen/Qwen3-VL-235B-A22B-Instruct": (0.0002, 0.00088),
-}
-
-
 def _estimate_cost(
     model: str,
     prompt_tokens: int | None,
@@ -166,20 +117,23 @@ def _estimate_cost(
     cache_read_mult: float = 0.1,
     cache_write_mult: float = 1.25,
 ) -> float | None:
-    """Rough cost. `prompt_tokens` is the FULL-PRICE (uncached) input; cache_read /
-    cache_write are billed at their provider multipliers (Anthropic: 0.1x read /
-    1.25x write; OpenAI: 0.5x read / 1.0x write). Callers pass the split + mults."""
+    """Cost at list price (services/prices.py); None when it is not known.
+    `prompt_tokens` is the FULL-PRICE (uncached) input. A model without its own
+    cached-input price uses the provider's usual share (Anthropic: 0.1x read /
+    1.25x write; OpenAI: 0.5x read / 1.0x write)."""
     if prompt_tokens is None and completion_tokens is None and not cache_read_tokens and not cache_write_tokens:
         return None
-    if model not in _PRICING_PER_1K:
-        return 0.0
-    in_price, out_price = _PRICING_PER_1K[model]
-    return (
-        ((prompt_tokens or 0) / 1000.0) * in_price
-        + (cache_read_tokens / 1000.0) * in_price * cache_read_mult
-        + (cache_write_tokens / 1000.0) * in_price * cache_write_mult
-        + ((completion_tokens or 0) / 1000.0) * out_price
-    )
+    price = price_of(model)
+    if price is None:
+        if model not in _UNPRICED:
+            _UNPRICED.add(model)
+            log.warning("the price of %s is not known, so its cost is not counted; add it under `prices:` in models.yaml", model)
+        return None
+    return price.usd(prompt_tokens or 0, completion_tokens or 0, cached=cache_read_tokens, cached_share=cache_read_mult,
+                     written=cache_write_tokens, written_share=cache_write_mult)
+
+
+_UNPRICED: set[str] = set()
 
 
 # Context window per model, in tokens. Used only for the pre-flight size check
@@ -797,6 +751,12 @@ def _wait_as_told(usual: Any) -> Any:
     return wait
 
 
+def _used(r: ChatResult) -> budget.Used:
+    # Anthropic counts cached input apart from `prompt_tokens`; the others inside it.
+    apart = (r.cache_read_tokens or 0) + (r.cache_write_tokens or 0) if r.provider == "anthropic" else 0
+    return budget.Used(r.cost_usd, (r.prompt_tokens or 0) + apart, r.completion_tokens or 0)
+
+
 class LLMRouter:
     """Single entry point for all chat calls. Caller supplies a task name
     (one of the keys in config/models.yaml::tasks); the router picks the
@@ -1095,6 +1055,8 @@ class LLMRouter:
             **({"reasoning_effort": str(spec["reasoning_effort"]).lower()}
                if spec.get("reasoning_effort") is not None else {}),
         )
+        quote = budget.Quote(provider_name, model, task, tokens_in=prompt_est, tokens_out=max_tokens,
+                             writes_cache=bool(cache_prefix))
         started = time.monotonic()
 
         async def send() -> ChatResult:
@@ -1102,7 +1064,7 @@ class LLMRouter:
             async for attempt in self._make_retryer(task, provider_name, model):
                 with attempt:
                     started = time.monotonic()
-                    reply = await provider.chat(**kwargs)
+                    reply = await budget.charged(quote, lambda: provider.chat(**kwargs), _used)
                     reply.attempts = attempt.retry_state.attempt_number
                     return reply
             raise RuntimeError(f"LLM call for task '{task}' exhausted retries")
@@ -1111,9 +1073,7 @@ class LLMRouter:
         request = {"task": task, "provider": provider_name, **{k: v for k, v in kwargs.items() if k != "timeout"}}
         result: ChatResult = await supervised.paid_call(
             request, send, pack=asdict,
-            unpack=lambda saved: ChatResult(**{**saved, "cost_usd": 0.0}),
-            usage=lambda r: {"provider": r.provider, "model": r.model, "in": r.prompt_tokens,
-                             "out": r.completion_tokens, "cost_usd": r.cost_usd})
+            unpack=lambda saved: ChatResult(**{**saved, "cost_usd": 0.0}))
         elapsed = time.monotonic() - started
         result.requested_max_tokens = requested
         result.effective_max_tokens = max_tokens

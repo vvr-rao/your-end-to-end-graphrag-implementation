@@ -10,10 +10,11 @@ from pathlib import Path
 from typing import Any
 
 from backend.app.core.config import REPO_ROOT, app_config_path, config_file, get_settings, models_config_path
-from backend.app.ingestion import databases, inputs, rules
+from backend.app.ingestion import databases, estimates, inputs, rules
 from backend.app.ingestion.control import Control, IngestError, LeaseLost, new_run_id
 from backend.app.ingestion.engine import Engine, cancel, roll_back, settings_for_runs
 from backend.app.ingestion.stages import classes_in, stage_names, statistics_lines
+from backend.app.services.prices import without_price
 
 NEEDS_USER, FAILED = 3, 1
 
@@ -44,7 +45,7 @@ def add_parser(sub: Any) -> None:
     s.add_argument("--tables", action=argparse.BooleanOptionalAction, default=None, help="Also read the tables in PDFs (paid).")
     s.add_argument("--financial", action="store_true", help="These are financial documents: with --tables, take classes from their tables too.")
     s.add_argument("--testset", type=Path, help="Questions to evaluate the finished graph with (paid).")
-    s.add_argument("--max-cost-usd", type=float, help="Pause when this much is spent. PDF table reading is not counted yet.")
+    _add_limit(s, "The run pauses before it can cost more than this; default: ingestion.max_cost_usd in config.yaml.")
     s.add_argument("--accept-ontologies", action="store_true",
                    help="With --choose-for-me: continue without your review of the ontology.")
     s.add_argument("--skip-unreadable", action="store_true", help="Start although many files cannot be read.")
@@ -57,14 +58,19 @@ def add_parser(sub: Any) -> None:
                        ("preview-again", "Choose the subset again with another --outlier-sigma."),
                        ("pause", "Stop a run after the replies being written."),
                        ("cancel", "End a run and remove its working copy. The live graph stays."),
+                       ("resolve", "Say whether the provider billed requests whose reply never came."),
                        ("rollback", "Give CHAT the graph from before the newest run.")):
         a = actions.add_parser(name, help=text)
         a.add_argument("run", nargs="?" if name != "rollback" else None,
                        help="Run id; without it, the unfinished run." if name != "rollback" else "Run id.")
         if name == "resume":
-            a.add_argument("--max-cost-usd", type=float)
+            _add_limit(a, "A new spending limit for the whole run, including what is already spent.")
             a.add_argument("--removed-class", action="append", metavar="ADDRESS=CHOICE",
                            help="What to do with a class that is in use but no longer in the ontology; see db-init --help.")
+        if name == "resolve":
+            billed = a.add_mutually_exclusive_group()
+            billed.add_argument("--charged", action="store_true", help="They were billed: count them as spent.")
+            billed.add_argument("--not-charged", action="store_true", help="They were not: release what is held for them.")
         if name == "approve":
             a.add_argument("--apply-edits", action="store_true", help="Apply the changes made in Protégé after listing them.")
         if name == "preview-again":
@@ -72,9 +78,21 @@ def add_parser(sub: Any) -> None:
     p.set_defaults(func=run_command)
 
 
+def _add_limit(p: argparse.ArgumentParser, text: str) -> None:
+    limit = p.add_mutually_exclusive_group()
+    limit.add_argument("--max-cost-usd", type=_dollars, metavar="USD", help=text)
+    limit.add_argument("--no-cost-limit", action="store_true", help="No spending limit.")
+
+
+def _dollars(value: str) -> float:
+    if not 0 < (usd := float(value)) < float("inf"):
+        raise argparse.ArgumentTypeError("give an amount above 0")
+    return usd
+
+
 def run_command(args: argparse.Namespace) -> int:
     action = {"start": _start, "status": _status, "resume": _resume, "approve": _approve, "pause": _pause,
-              "preview-again": _preview_again, "cancel": _cancel, "rollback": _rollback}[args.action]
+              "preview-again": _preview_again, "cancel": _cancel, "resolve": _resolve, "rollback": _rollback}[args.action]
     try:
         return asyncio.run(action(args))
     except IngestError as exc:
@@ -91,11 +109,14 @@ async def _start(args: argparse.Namespace) -> int:
     if not args.documents and not args.structured_data:
         raise IngestError("Give --documents, --structured-data or both.")
     mode = rules.CHOOSE_FOR_ME if args.choose_for_me else rules.GUIDED
-    if mode == rules.CHOOSE_FOR_ME and args.max_cost_usd is None and not args.dry_run:
-        raise IngestError("--choose-for-me needs --max-cost-usd: it is what you authorize the run to spend.")
     settings = get_settings()
     config = settings.app_config
+    cap = args.max_cost_usd or (None if args.no_cost_limit else settings_for_runs().get("max_cost_usd"))
+    if mode == rules.CHOOSE_FOR_ME and cap is None and not args.dry_run:
+        raise IngestError("--choose-for-me needs --max-cost-usd: it is what you authorize the run to spend.")
     _check_models(settings)
+    if cap is not None:
+        _check_prices(settings)
     await _check_conversations(settings)
 
     items = inputs.scan(args.documents) if args.documents else []
@@ -130,12 +151,20 @@ async def _start(args: argparse.Namespace) -> int:
         "quota_bytes": facts.quota_bytes, "limits": config.get("choose_for_me") or {},
         "copy_database": reason is None, "test_run": figures["documents"] > few or tables > 1,
         "test_documents": few, "batch_size": int(settings_for_runs().get("batch_size", 100)),
-        "testset": str(args.testset.resolve()) if args.testset else None, "max_cost_usd": args.max_cost_usd,
+        "testset": str(args.testset.resolve()) if args.testset else None, "max_cost_usd": cap,
         "accept_ontologies": args.accept_ontologies, "output": str((args.output_dir / f"run-{run_id}").resolve())}
     names = stage_names(plan)
+    try:
+        plan["estimate"] = estimates.estimate(plan, items, settings.models_config, await _past_costs(args.dry_run))
+    except (OSError, ValueError) as exc:  # the test set is read for it
+        raise IngestError(str(exc)) from exc
     _show_plan(plan, decisions, names, reason)
     if args.dry_run:
         return 0
+    if cap is None and not args.no_cost_limit:
+        plan["max_cost_usd"] = _ask_limit()
+        if plan["max_cost_usd"] is not None:
+            _check_prices(settings)
     if not args.yes and sys.stdin.isatty() and not _yes("\nStart this run?"):
         return 0
 
@@ -166,6 +195,40 @@ def _check_models(settings: Any) -> None:
                       if (p := spec.get("provider")) in keys and not getattr(settings, keys[p])})
     if missing:
         raise IngestError(f"The selected preset needs {', '.join(missing)} in .env.")
+
+
+def _check_prices(settings: Any) -> None:
+    if missing := without_price(settings.models_config.get("tasks") or {}):
+        raise IngestError("The price of " + "; ".join(f"{m} (used for {', '.join(t)})" for m, t in sorted(missing.items()))
+                          + " is not known, so a spending limit cannot be kept. Add it under `prices:` in models.yaml, or "
+                            "start without a limit (--no-cost-limit).")
+
+
+def _ask_limit() -> float | None:
+    if not sys.stdin.isatty():
+        raise IngestError("This run needs a spending limit. Add --max-cost-usd, or --no-cost-limit if you want none.")
+    while True:
+        answer = input("\nThe most this run may cost, in USD (or: none) ").strip().lower().lstrip("$")
+        if answer == "none":
+            return None
+        try:
+            return _dollars(answer)
+        except (ValueError, argparse.ArgumentTypeError):
+            continue
+
+
+async def _past_costs(look_only: bool) -> dict[str, float]:
+    control = None
+    try:
+        control = await Control.open(create=not look_only)
+        return estimates.corrections(await control.past_costs())
+    except Exception:
+        if look_only:  # nothing is stored for a look at the plan, so the tables may not be there yet
+            return {}
+        raise
+    finally:
+        if control:
+            await control.close()
 
 
 async def _check_conversations(settings: Any) -> None:
@@ -295,8 +358,8 @@ def _show_plan(plan: dict[str, Any], decisions: rules.Decisions, names: list[str
               "no separate test and no rollback.")
     for w in decisions.warnings:
         print(f"Note: {w}")
-    print("The cost is not estimated yet. " + (f"The run pauses at ${plan['max_cost_usd']:.2f}."
-                                              if plan["max_cost_usd"] is not None else "There is no spending limit."))
+    for line in estimates.lines(plan["estimate"], plan["max_cost_usd"]):
+        print(line)
 
 
 # --- the other actions ------------------------------------------------------
@@ -356,6 +419,8 @@ async def _resume(args: argparse.Namespace) -> int:
         plan = run["plan"]
         if args.max_cost_usd is not None:
             plan["max_cost_usd"] = args.max_cost_usd
+        if args.no_cost_limit:
+            plan["max_cost_usd"] = None
         if args.removed_class:
             plan["removed_classes"] = args.removed_class
         await control.update(run["id"], plan=plan)
@@ -379,6 +444,32 @@ async def _cancel(args: argparse.Namespace) -> int:
     async def use(control: Control, run: dict[str, Any]) -> int:
         _unfinished(run)
         await cancel(control, run)
+        return 0
+
+    return await _with_run(args, use)
+
+
+async def _resolve(args: argparse.Namespace) -> int:
+    async def use(control: Control, run: dict[str, Any]) -> int:
+        if run["leased"]:
+            raise IngestError("The run is being worked on. Pause it first.")
+        await control.close_open_charges(run["id"])
+        open_ones = await control.all("SELECT * FROM charges WHERE run_id = :r AND state = 'uncertain' ORDER BY id", r=run["id"])
+        if not open_ones:
+            print("Every request of this run has a known cost.")
+            return 0
+        if not args.charged and not args.not_charged:
+            print(f"{len(open_ones)} requests were sent and no reply came. The provider may have billed them. Look at your "
+                  "usage there for these times, then run this again with --charged or --not-charged.")
+            for c in open_ones[:20]:
+                print(f"  {c['reserved_at']:%Y-%m-%d %H:%M:%S %Z}  {c['provider']} {c['model']}  {c['stage']} ({c['task']}), "
+                      f"at most ${c['reserved_usd']:.4f}")
+            if len(open_ones) > 20:
+                print(f"  ... and {len(open_ones) - 20} more")
+            return 0
+        n, usd = await control.resolve(run["id"], charged=args.charged)
+        said = f"{n} requests, ${usd:.2f}, {'counted as spent' if args.charged else 'released'}"
+        await control.event(run["id"], "budget", said)
         return 0
 
     return await _with_run(args, use)
@@ -465,11 +556,23 @@ async def _status(args: argparse.Namespace) -> int:
             said = (s["problem"] or s["result"] or {}).get("message", "")
             print(f"  {s['status']:<24} {s['name']:<28} {said}")
         _show_statistics(run["state"])
-        spent = await control.all("SELECT * FROM spending WHERE run_id = :r AND usd > 0 ORDER BY usd DESC", r=run["id"])
-        if spent:
-            print(f"Spent: ${sum(s['usd'] for s in spent):.2f}")
-            for s in spent[:10]:
-                print(f"  ${s['usd']:.4f}  {s['stage']}  {s['model']} ({s['calls']} calls)")
+        await _show_money(control, run)
         return 0
     finally:
         await control.close()
+
+
+async def _show_money(control: Control, run: dict[str, Any]) -> None:
+    b, e = await control.budget(run["id"]), run["plan"].get("estimate")
+    print(f"Spent: ${b['spent']:.2f}" + (f" of at most ${b['cap']:.2f}" if b["cap"] is not None else ", no limit")
+          + (f"; estimated ${e['expected']:.2f} (${e['low']:.2f} to ${e['high']:.2f})" if e else ""))
+    if b["held"] - b["uncertain"] > 1e-9:
+        print(f"Reserved for requests being answered: ${b['held'] - b['uncertain']:.2f}")
+    if b["uncertain"]:
+        print(f"Uncertain: ${b['uncertain']:.2f} for requests whose reply never came; see `ingest resolve {run['id']}`.")
+    rows = await control.all(
+        "SELECT stage, model, sum(calls) AS calls, sum(usd) AS usd, bool_or(usd IS NULL) AS unknown FROM charges "
+        "WHERE run_id = :r AND state = 'settled' GROUP BY stage, model ORDER BY sum(usd) DESC NULLS LAST", r=run["id"])
+    for s in rows[:10]:
+        usd = "price not known" if s["unknown"] else f"${s['usd']:.4f}"
+        print(f"  {usd}  {s['stage']}  {s['model']} ({s['calls']} calls)")

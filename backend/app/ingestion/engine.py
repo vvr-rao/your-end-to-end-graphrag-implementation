@@ -25,7 +25,7 @@ import yaml
 from backend.app.core.config import REPO_ROOT, get_settings
 from backend.app.core.files import atomic_write_json, atomic_write_text
 from backend.app.ingestion import databases, inputs
-from backend.app.ingestion.control import Control, IngestError, LeaseLost, Spending
+from backend.app.ingestion.control import Control, IngestError, LeaseLost, control_dsn
 from backend.app.ingestion.rules import CHOOSE_FOR_ME
 from backend.app.ingestion.stages import COMMANDS, TEST, Check, Context, Stage, new_documents
 from backend.app.services import supervised
@@ -65,7 +65,6 @@ class Engine:
         self.names = databases.names(run["graph_database"], self.id)
         self.settings = settings_for_runs()
         self.lease = int(self.settings.get("lease_seconds", 60))
-        self.spending = Spending(self.folder)
         self.request: str | None = None
         self.lost = False
         self.spawned = spawned or (lambda name, process: None)  # tests interrupt here
@@ -95,6 +94,10 @@ class Engine:
         try:
             await self.control.update(self.id, status="running", problem=None)
             await self._verify_resumable()
+            await self.control.close_open_charges(self.id)
+            config = yaml.safe_load((self.folder / "config.yaml").read_text(encoding="utf-8")) or {}
+            limits = (config.get("ingestion") or {}).get("stage_limits_usd") or {}
+            await self.control.set_limits(self.id, self.plan["max_cost_usd"], {k: float(v) for k, v in limits.items()})
             for row in await self.control.stages(self.id):
                 if row["status"] in ("completed", "completed with warnings", "skipped"):
                     continue
@@ -115,8 +118,6 @@ class Engine:
             with contextlib.suppress(asyncio.CancelledError):
                 await beat
             if not self.lost:
-                self.spending.refresh()
-                await self.control.save_spending(self.id, self.spending)
                 await self.control.release(self.id)
 
     async def _heartbeat(self) -> None:
@@ -152,13 +153,27 @@ class Engine:
     async def _finish(self) -> str:
         stages = await self.control.stages(self.id)
         status = "completed with warnings" if any(s["status"] == "completed with warnings" for s in stages) else "completed"
-        self.spending.refresh()
-        await self.control.save_spending(self.id, self.spending)
         (self.folder / supervised.JOURNAL).unlink(missing_ok=True)  # recovery state, not a cache
         await self.control.update(self.id, status=status, problem=None)
-        await self.control.event(self.id, status, f"The new graph is live. Spent ${self.spending.usd:.2f}"
-                                                  f"{' (PDF table reading not included)' if self.plan['pdf_tables'] else ''}.")
+        await self.control.event(self.id, status, "The new graph is live. " + await self._spent())
         return status
+
+    async def _spent(self) -> str:
+        b, e = await self.control.budget(self.id), self.plan.get("estimate")
+        said = f"Spent ${b['spent']:.2f}" + (f"; estimated ${e['expected']:.2f}." if e else ".")
+        if b["uncertain"]:
+            said += f" ${b['uncertain']:.2f} is uncertain: requests without a reply. See `ingest resolve {self.id}`."
+        return said
+
+    async def _warn_about_money(self) -> None:
+        """Once for each level of ingestion.warn_at that is reached."""
+        if (cap := self.plan["max_cost_usd"]) is None:
+            return
+        spent = (await self.control.budget(self.id))["spent"]
+        reached = [x for x in self.settings.get("warn_at") or [] if spent >= float(x) * cap]
+        if reached and max(reached) > self.state.get("warned_at", 0):
+            await self.remember(warned_at=max(reached))
+            await self.control.event(self.id, "budget", f"${spent:.2f} of the limit of ${cap:.2f} is spent")
 
     # --- one stage ---
 
@@ -261,10 +276,6 @@ class Engine:
             return json.loads(path.read_text(encoding="utf-8"))
         if self.lost:
             raise LeaseLost(self.id)
-        if self.over_budget:
-            return {"kind": "budget", "message": f"${self.spending.usd:.2f} is spent, which reaches the limit of "
-                                                 f"${self.plan['max_cost_usd']:.2f}. Raise it with "
-                                                 "`ingest resume --max-cost-usd`, or cancel."}
         if self.request:
             return {"kind": "request", "message": "Paused as requested. Finished work is saved; continue with "
                                                   "`ingest resume`."}
@@ -279,11 +290,6 @@ class Engine:
         last = next((line for line in reversed(tail.splitlines()) if line.strip()), "no output")
         return {"kind": "error", "message": f"The command ended with an error: {last.strip()[:500]}"}
 
-    @property
-    def over_budget(self) -> bool:
-        cap = self.plan.get("max_cost_usd")
-        return cap is not None and self.spending.usd >= cap
-
     async def _execute(self, name: str, command: list[str], c: Context, log: Path) -> int:
         for leftover in (supervised.PROBLEM, supervised.REPORT):
             (self.folder / leftover).unlink(missing_ok=True)
@@ -291,7 +297,8 @@ class Engine:
         documents = self.state["test_documents"] if c.test and "test_documents" in self.state else self.plan["files"]
         atomic_write_json(self.folder / "documents.json", documents)
         env = os.environ | {
-            "DATABASE_URL": c.dsn, "YEGI_RUN_DIR": str(self.folder), "YEGI_STAGE": name, "YEGI_SUPERVISED": "1",
+            "DATABASE_URL": c.dsn, "CONTROL_DATABASE_URL": control_dsn(), "YEGI_BUDGET_RUN": self.id,
+            "YEGI_RUN_DIR": str(self.folder), "YEGI_STAGE": name, "YEGI_SUPERVISED": "1",
             "YEGI_DOCUMENT_LIST": str(self.folder / "documents.json"),
             "APP_CONFIG_PATH": str(self.folder / "config.yaml"), "MODELS_CONFIG_PATH": str(self.folder / "models.yaml"),
             "PYTHONUNBUFFERED": "1", "PYTHONUTF8": "1",
@@ -309,14 +316,17 @@ class Engine:
                    else {"start_new_session": True}))
         self.spawned(name, process)
         assert process.stdin is not None
-        asked = False
+        asked, looked = False, time.monotonic()
         try:
             while process.poll() is None:
                 await asyncio.sleep(0.5)
-                self.spending.refresh()
+                if time.monotonic() - looked > 10:
+                    with contextlib.suppress(Exception):  # the heartbeat decides when that database is gone
+                        await self._warn_about_money()
+                    looked = time.monotonic()
                 if self.lost:
                     process.kill()
-                elif not asked and (self.request or self.over_budget):
+                elif not asked and self.request:
                     asked = True
                     with contextlib.suppress(OSError):
                         process.stdin.write(b"s")
@@ -325,14 +335,12 @@ class Engine:
             with contextlib.suppress(OSError):
                 process.stdin.close()
             process.wait()
-        self.spending.refresh()
-        await self.control.save_spending(self.id, self.spending)
+        if not self.lost:
+            await self.control.close_open_charges(self.id)
+            await self._warn_about_money()
         return process.returncode
 
     async def _ready_for(self, stage: Stage) -> None:
-        if self.over_budget:
-            raise Stop("paused", "budget", f"${self.spending.usd:.2f} is spent, which reaches the limit of "
-                                           f"${self.plan['max_cost_usd']:.2f}.")
         free, need = shutil.disk_usage(self.folder).free, int(self.settings.get("min_free_disk_mb", 500)) * 10**6
         if free < need:
             raise Stop("paused", "disk", f"Only {free / 1e6:.0f} MB of disk space is left; {need / 1e6:.0f} MB are kept "
@@ -500,7 +508,7 @@ class Engine:
         await self.control.event(self.id, "chat", "CHAT is stopped until the graph is complete")
 
 
-_PAUSE = {"credit", "key", "model", "outage", "request", "budget", "memory", "disk", "database", "source"}
+_PAUSE = {"credit", "key", "model", "outage", "request", "budget", "price", "memory", "disk", "database", "source"}
 
 
 def _tail(path: Path, size: int = 20_000) -> str:

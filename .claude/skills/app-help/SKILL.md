@@ -84,10 +84,10 @@ time, SKOS, domain_concepts) is ALWAYS merged in as well.
     artifact → chunk → document.
 **All of it in one run:** `uv run python -m backend.app.cli ingest start ...` runs
 steps 3-9 with checks, approvals, a spending limit and resuming, and CHAT stays on
-the old graph until the new one is complete. `ingest status | approve | resume |
+the old graph until the new one is complete. `ingest status | approve | resume | resolve |
 pause | cancel | rollback` manage a run. Needs `CONVERSATIONS_DATABASE_URL` and
 `conversation setup`. Details: README, "The whole pipeline in one run". The GPU of
-DeepInfra mode must still be rented first, and costs are not estimated yet.
+DeepInfra mode must still be rented first. The plan shows an estimated cost (free: `--dry-run`).
 11. **Deploy** — `render-init` / `render-deploy --wait` / `render-status`.
 
 ## Handling a large corpus: representative-subset selection

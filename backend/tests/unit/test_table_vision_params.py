@@ -25,7 +25,6 @@ class _Client:
 async def test_openai_vision_token_param(monkeypatch, model, reasoning):
     client = _Client()
     monkeypatch.setattr(te, "_get_vision_client", lambda: client)
-    monkeypatch.setattr(te, "_estimate_cost", lambda resp: 0.0)
     await te._vision_call_openai("s", "u", "AAAA", model=model, timeout=5, temperature=0.0, max_tokens=123)
     if reasoning:
         assert client.kwargs["max_completion_tokens"] == 123

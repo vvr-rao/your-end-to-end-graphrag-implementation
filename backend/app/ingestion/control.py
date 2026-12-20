@@ -1,8 +1,7 @@
 """The control database: what each run plans, has done and waits for.
 
 It is separate from the graph database, which a run replaces as a whole, and is
-never copied to a server. Costs come from the run's journal; secrets are never
-stored here.
+never copied to a server. Secrets are never stored here.
 """
 from __future__ import annotations
 
@@ -21,7 +20,6 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from backend.app.core.config import get_settings
 from backend.app.db.engine import make_small_engine
 from backend.app.db.local_schema import CONTROL, CONTROL_SCHEMA, apply_steps, create_database
-from backend.app.services.supervised import JOURNAL
 
 FINISHED = ("completed", "completed with warnings", "cancelled")
 
@@ -53,8 +51,10 @@ class Control:
         self.me = f"{socket.gethostname()}:{os.getpid()}:{uuid.uuid4().hex[:8]}"
 
     @classmethod
-    async def open(cls) -> Control:
+    async def open(cls, *, create: bool = True) -> Control:
         dsn = control_dsn()
+        if not create:
+            return cls(make_small_engine(dsn))
         try:
             await create_database(dsn)
         except Exception as exc:
@@ -96,6 +96,7 @@ class Control:
                 "VALUES (:id, 'pending', :m, :g, CAST(:p AS jsonb), CAST(:c AS jsonb), :f, CAST(:s AS jsonb))"),
                 {"s": json.dumps(state), "id": run_id, "m": plan["mode"], "g": graph, "p": json.dumps(plan), "c": json.dumps(config),
                  "f": str(folder)})
+            await con.execute(text("INSERT INTO budgets (run_id, cap) VALUES (:r, :c)"), {"r": run_id, "c": plan["max_cost_usd"]})
             if stages:
                 await con.execute(text("INSERT INTO stages (run_id, name, position) VALUES (:r, :n, :p)"),
                                   [{"r": run_id, "n": n, "p": i} for i, n in enumerate(stages)])
@@ -197,42 +198,47 @@ class Control:
             await con.execute(text(f"UPDATE {CONTROL_SCHEMA}.items SET status = :status, reason = :reason "
                                    "WHERE run_id = :run_id AND path = :path"), [{"run_id": run_id, **r} for r in rows])
 
-    async def save_spending(self, run_id: str, spending: Spending) -> None:
-        rows = [{"r": run_id, "s": s, "p": p, "m": m, "c": c, "i": i, "o": o, "u": u}
-                for (s, p, m), (c, i, o, u) in spending.totals.items()]
+    # --- money: see services/budget.py, which the stages use ---
+
+    async def budget(self, run_id: str) -> dict[str, Any]:
+        row = await self.one(
+            "SELECT b.*, (SELECT coalesce(sum(reserved_usd), 0) FROM charges c WHERE c.run_id = b.run_id "
+            "AND c.state = 'uncertain') AS uncertain FROM budgets b WHERE run_id = :r", r=run_id)
+        assert row is not None
+        return row
+
+    async def set_limits(self, run_id: str, cap: float | None, stage_caps: dict[str, float]) -> None:
+        await self.all("UPDATE budgets SET cap = :c, stage_caps = CAST(:s AS jsonb) WHERE run_id = :r",
+                       r=run_id, c=cap, s=json.dumps(stage_caps))
+
+    async def close_open_charges(self, run_id: str) -> None:
+        """Nothing of this run is working: what was sent and not answered is uncertain."""
+        await self.all("UPDATE charges SET state = 'uncertain', closed_at = now() WHERE run_id = :r AND state = 'reserved'",
+                       r=run_id)
+
+    async def resolve(self, run_id: str, *, charged: bool) -> tuple[int, float]:
+        """The user says whether the provider billed the uncertain requests."""
         async with self.engine.begin() as con:
             await con.execute(text(f"SET LOCAL search_path TO {CONTROL_SCHEMA}"))
-            await con.execute(text("DELETE FROM spending WHERE run_id = :r"), {"r": run_id})
-            if rows:
-                await con.execute(text("INSERT INTO spending VALUES (:r, :s, :p, :m, :c, :i, :o, :u)"), rows)
+            await con.execute(text("SELECT 1 FROM budgets WHERE run_id = :r FOR UPDATE"), {"r": run_id})
+            rows = (await con.execute(text(
+                "UPDATE charges SET state = CASE WHEN :b THEN 'settled' ELSE 'released' END, closed_at = now(), "
+                "usd = CASE WHEN :b THEN reserved_usd ELSE 0 END WHERE run_id = :r AND state = 'uncertain' "
+                "RETURNING reserved_usd"), {"r": run_id, "b": charged})).scalars().all()
+            await con.execute(text(
+                "UPDATE budgets b SET spent = t.spent, held = t.held, stages = t.stages FROM ("
+                "SELECT coalesce(sum(spent), 0) AS spent, coalesce(sum(held), 0) AS held, "
+                "coalesce(jsonb_object_agg(stage, spent + held) FILTER (WHERE stage IS NOT NULL), '{}') AS stages FROM ("
+                "SELECT stage, coalesce(sum(usd) FILTER (WHERE state = 'settled'), 0) AS spent, "
+                "coalesce(sum(reserved_usd) FILTER (WHERE state IN ('reserved', 'uncertain')), 0) AS held "
+                "FROM charges WHERE run_id = :r GROUP BY stage) s) t WHERE b.run_id = :r"), {"r": run_id})
+        return len(rows), sum(rows)
 
-
-class Spending:
-    """Adds up the journal as it grows. It has every model and embedding reply
-    of the pipeline except those of PDF table vision, which keeps its own cache."""
-
-    def __init__(self, folder: Path) -> None:
-        self.path = folder / JOURNAL
-        self.read_to = 0
-        self.totals: dict[tuple[str, str, str], list[float]] = {}
-
-    @property
-    def usd(self) -> float:
-        return sum(t[3] for t in self.totals.values())
-
-    def refresh(self) -> float:
-        if self.path.exists():
-            with self.path.open("rb") as fh:
-                fh.seek(self.read_to)
-                for line in fh:
-                    if not line.endswith(b"\n"):  # still being written
-                        break
-                    self.read_to += len(line)
-                    row = json.loads(line)
-                    if not (u := row.get("usage")):
-                        continue
-                    t = self.totals.setdefault(
-                        (row.get("stage") or "", u.get("provider") or "", u.get("model") or ""), [0, 0, 0, 0.0])
-                    for n, v in enumerate((1, u.get("in") or 0, u.get("out") or 0, u.get("cost_usd") or 0.0)):
-                        t[n] += v
-        return self.usd
+    async def past_costs(self) -> list[dict[str, Any]]:
+        """What each step of finished runs cost, and what had been expected, newest first."""
+        return await self.all(
+            "SELECT r.id, c.stage, sum(c.usd) AS usd, "
+            "(r.plan->'estimate'->'stages'->c.stage->>'expected')::float8 AS expected "
+            "FROM runs r JOIN charges c ON c.run_id = r.id AND c.state = 'settled' "
+            "WHERE r.status IN ('completed', 'completed with warnings') AND r.plan ? 'estimate' "
+            "GROUP BY r.id, c.stage ORDER BY r.created_at DESC")

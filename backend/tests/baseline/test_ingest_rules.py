@@ -17,7 +17,7 @@ import yaml
 
 from backend.app.ingestion import inputs
 from backend.app.ingestion.cli import add_parser
-from backend.app.ingestion.control import IngestError, Spending
+from backend.app.ingestion.control import IngestError
 from backend.app.ingestion.rules import Choices, Facts, decide, large_ontology
 from backend.app.ingestion.stages import stage_names
 from backend.app.services import supervised
@@ -145,7 +145,7 @@ def run_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setenv("YEGI_RUN_DIR", str(tmp_path))
     monkeypatch.setattr(supervised, "_journals", {})
     monkeypatch.setattr(supervised, "_State", type("_State", (), {
-        "waiting": 0, "limit": None, "last_success": 0.0, "stopping": False}))
+        "waiting": 0, "parked": 0, "limit": None, "last_success": 0.0, "stopping": False}))
     monkeypatch.setenv("YEGI_OUTAGE_WAIT_SECONDS", "0")
     return tmp_path
 
@@ -164,8 +164,7 @@ class Provider:
             return f"reply {self.sent}"
 
         return await supervised.paid_call({"task": "t", "user": text, "max_tokens": max_tokens}, send,
-                                          pack=lambda r: {"text": r}, unpack=lambda s: s["text"],
-                                          usage=lambda r: {"provider": "p", "model": "m", "in": 1, "out": 2, "cost_usd": 0.5})
+                                          pack=lambda r: {"text": r}, unpack=lambda s: s["text"])
 
 
 def restart() -> None:
@@ -202,16 +201,14 @@ async def test_without_a_run_nothing_is_kept(tmp_path: Path, monkeypatch: pytest
 
 async def test_unusable_replies_are_dropped_before_a_failed_stage_runs_again(run_dir: Path) -> None:
     rows = {"good": '{"a": 1}', "plain": "An answer.", "broken": '{"a": 1', "empty": " ", "fenced": '```json\n{"a": 1}\n```'}
-    supervised.journal().save([{"hash": k, "stage": "s", "usage": {"cost_usd": 1.0}, "reply": {"text": v}}
+    supervised.journal().save([{"hash": k, "stage": "s", "reply": {"text": v}}
                                for k, v in rows.items()]
-                              + [{"hash": "cut", "stage": "s", "usage": {"cost_usd": 1.0}, "reply": {
+                              + [{"hash": "cut", "stage": "s", "reply": {
                                   "text": "An answer that", "finish_reason": "length"}},
-                                 {"hash": "vector", "stage": "s", "usage": {}, "reply": {"vector": ""}}])
+                                 {"hash": "vector", "stage": "s", "reply": {"vector": ""}}])
     assert supervised.forget_unusable_replies(run_dir) == 3
     restart()
     assert set(supervised.journal().places) - {""} == {"good", "plain", "fenced", "vector"}
-    spending = Spending(run_dir)
-    assert spending.refresh() == 6.0 and spending.refresh() == 6.0  # they were paid for
 
 
 async def test_vectors_are_asked_for_once_whatever_the_batches(run_dir: Path) -> None:
@@ -227,7 +224,6 @@ async def test_vectors_are_asked_for_once_whatever_the_batches(run_dir: Path) ->
     assert await supervised.embed_texts(ask, ["ccc", "bb"], send) == ([[3.0, 0.5], [2.0, 0.5]], 7)
     assert await supervised.embed_texts(ask, ["a"], send) == ([[1.0, 0.5]], 0)
     assert sent == [["a", "bb"], ["ccc"]]
-    assert Spending(run_dir).refresh() == pytest.approx(0.2)
 
 
 # --- errors that stop a program ---------------------------------------------
@@ -292,7 +288,7 @@ async def test_rate_limits_lower_the_number_of_requests(run_dir: Path, stopped: 
                 return "ok"
 
             return await supervised.paid_call({"user": text}, send, pack=lambda r: {"text": r},
-                                              unpack=lambda s: s["text"], usage=lambda r: {"cost_usd": 0})
+                                              unpack=lambda s: s["text"])
 
     p = Busy()
     assert await asyncio.gather(*[p.ask(str(i)) for i in range(8)]) == ["ok"] * 8
@@ -346,5 +342,5 @@ def test_actions_and_flags() -> None:
     parser = argparse.ArgumentParser()
     add_parser(parser.add_subparsers())
     for line in ("status", "resume --max-cost-usd 5", "approve --apply-edits", "pause", "cancel", "rollback r1",
-                 "preview-again --outlier-sigma 1.5", "start --core-only --documents d --choose-for-me --max-cost-usd 1"):
+                 "preview-again --outlier-sigma 1.5", "resolve r1 --not-charged", "resume --no-cost-limit", "start --core-only --documents d --choose-for-me --max-cost-usd 1"):
         assert parser.parse_args(["ingest", *line.split()]).func

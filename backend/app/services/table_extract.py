@@ -32,19 +32,22 @@ Caller integration shape:
 from __future__ import annotations
 
 import asyncio
-import contextvars
 import base64
+import contextlib
+import contextvars
 import io
 import json
+import os
 import re
 import sys
 import time
+import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 from backend.app.core.config import get_settings
-from backend.app.services import table_cache, table_jsonld
+from backend.app.services import budget, retry_policy, supervised, table_cache, table_jsonld
 from backend.app.services.llm_router import (
     LLMRouter,
     _anthropic_accepts_temperature,
@@ -52,6 +55,7 @@ from backend.app.services.llm_router import (
 )
 from backend.app.services.llm_router import _estimate_cost as _estimate_cost_by_model
 from backend.app.services.prompts import PROMPTS
+from backend.app.services.token_budget import count_tokens
 
 
 # Pages with NO detectable tables incur tiny pdfplumber time; we still
@@ -142,7 +146,7 @@ def _get_vision_client() -> Any:
             return None
         from openai import AsyncOpenAI
 
-        _VISION_CLIENT = AsyncOpenAI(api_key=settings.openai_api_key)
+        _VISION_CLIENT = AsyncOpenAI(api_key=settings.openai_api_key, max_retries=0)
     return _VISION_CLIENT
 
 
@@ -159,7 +163,7 @@ def _get_deepinfra_vision_client() -> Any:
         from backend.app.services.llm_router import DEEPINFRA_BASE_URL
 
         _DEEPINFRA_VISION_CLIENT = AsyncOpenAI(
-            api_key=settings.deepinfra_api_key, base_url=DEEPINFRA_BASE_URL,
+            api_key=settings.deepinfra_api_key, base_url=DEEPINFRA_BASE_URL, max_retries=0,
         )
     return _DEEPINFRA_VISION_CLIENT
 
@@ -175,7 +179,7 @@ def _get_anthropic_vision_client() -> Any:
             return None
         from anthropic import AsyncAnthropic
 
-        _ANTHROPIC_VISION_CLIENT = AsyncAnthropic(api_key=settings.anthropic_api_key)
+        _ANTHROPIC_VISION_CLIENT = AsyncAnthropic(api_key=settings.anthropic_api_key, max_retries=0)
     return _ANTHROPIC_VISION_CLIENT
 
 
@@ -730,6 +734,26 @@ def _caption_hint(
 # ---------- Vision LLM path: cropped PNG → JSON-LD ----------------------------
 
 
+async def _vision_request(quote: budget.Quote, send: Any, used: Any, retries: int | None) -> Any:
+    """One request with its retries. They are ours, not the client library's, so
+    each one is counted in a run's budget."""
+    for attempt in range(1 + (_VISION_RETRIES if retries is None else retries)):
+        if attempt:
+            await asyncio.sleep(min(30.0, 2.0 ** (attempt - 1)))
+        try:
+            with supervised.open_request():
+                return await budget.charged(quote, send, used)
+        except Exception as exc:  # noqa: BLE001
+            failed = exc
+            if not (retry_policy.is_retryable(exc) and retry_policy.came_from_the_network(exc)):
+                break
+            await asyncio.sleep(retry_policy.retry_after(exc))
+    raise VisionCallError(f"{type(failed).__name__}: {failed}") from failed
+
+
+_VISION_RETRIES = 2  # when the task does not say
+
+
 async def _vision_call_openai(
     system: str,
     user: str,
@@ -748,8 +772,6 @@ async def _vision_call_openai(
     client = _get_deepinfra_vision_client() if provider == "deepinfra" else _get_vision_client()
     if client is None:
         raise VisionCallError(f"no API key for vision provider {provider!r}")
-    if max_retries is not None:
-        client = client.with_options(max_retries=max_retries)
     # GPT-5.x/6.x and o-series reject `max_tokens` and sampling params (400
     # "Unsupported parameter: 'max_tokens'"): same rule as the router.
     from backend.app.services.llm_router import _openai_uses_completion_tokens
@@ -759,8 +781,15 @@ async def _vision_call_openai(
         if provider != "deepinfra" and _openai_uses_completion_tokens(model)
         else {"temperature": temperature, "max_tokens": max_tokens}
     )
-    try:
-        resp = await client.chat.completions.create(
+    def used(resp: Any) -> budget.Used:
+        u = getattr(resp, "usage", None)
+        n_in, n_out = getattr(u, "prompt_tokens", None), getattr(u, "completion_tokens", None)
+        return budget.Used(_estimate_cost_by_model(model, n_in, n_out), n_in or 0, n_out or 0)
+
+    resp = await _vision_request(
+        budget.Quote(provider, model, "table_extract_vision", tokens_in=count_tokens(system) + count_tokens(user),
+                     tokens_out=max_tokens, images=1),
+        lambda: client.chat.completions.create(
             model=model,
             messages=[
                 {"role": "system", "content": system},
@@ -778,19 +807,12 @@ async def _vision_call_openai(
             **limits,
             timeout=timeout,
             response_format={"type": "json_object"},
-        )
-    except Exception as exc:
-        raise VisionCallError(f"{type(exc).__name__}: {exc}") from exc
+        ), used, max_retries)
+    cost = used(resp).usd or 0.0
     text = (resp.choices[0].message.content or "").strip()
     if provider == "deepinfra":
-        usage = getattr(resp, "usage", None)
-        cost = _estimate_cost_by_model(
-            model,
-            getattr(usage, "prompt_tokens", None) if usage else None,
-            getattr(usage, "completion_tokens", None) if usage else None,
-        ) or 0.0
         return _strip_json_fences(text), cost
-    return text, _estimate_cost(resp)
+    return text, cost
 
 
 async def _vision_call_anthropic(
@@ -811,8 +833,6 @@ async def _vision_call_anthropic(
     client = _get_anthropic_vision_client()
     if client is None:
         raise VisionCallError("no API key for vision provider 'anthropic'")
-    if max_retries is not None:
-        client = client.with_options(max_retries=max_retries)
     sys_prompt = (
         f"{system}\n\nOutput only a single valid JSON object. "
         "Do not include any prose, explanation, or markdown code fences."
@@ -842,19 +862,21 @@ async def _vision_call_anthropic(
     # Opus 4.6+/Fable/Mythos 400 on sampling params; Sonnet/Haiku accept them.
     if _anthropic_accepts_temperature(model):
         kwargs["temperature"] = temperature
-    try:
-        resp = await client.messages.create(**kwargs)
-    except Exception as exc:
-        raise VisionCallError(f"{type(exc).__name__}: {exc}") from exc
+
+    def used(resp: Any) -> budget.Used:
+        u = getattr(resp, "usage", None)
+        n_in, n_out = getattr(u, "input_tokens", None), getattr(u, "output_tokens", None)
+        return budget.Used(_estimate_cost_by_model(model, n_in, n_out), n_in or 0, n_out or 0)
+
+    resp = await _vision_request(
+        budget.Quote("anthropic", model, "table_extract_vision", tokens_in=count_tokens(sys_prompt) + count_tokens(user),
+                     tokens_out=max_tokens, images=1),
+        lambda: client.messages.create(**kwargs), used, max_retries)
     text = "".join(
         b.text for b in resp.content if getattr(b, "type", None) == "text"
     ).strip()
     text = _strip_json_fences(text)
-    usage = getattr(resp, "usage", None)
-    in_tok = getattr(usage, "input_tokens", None) if usage else None
-    out_tok = getattr(usage, "output_tokens", None) if usage else None
-    cost = _estimate_cost_by_model(model, in_tok, out_tok) or 0.0
-    return text, cost
+    return text, used(resp).usd or 0.0
 
 
 def _vision_spec(task: str, fallback: str | None = None) -> dict[str, Any]:
@@ -874,9 +896,9 @@ def _vision_spec(task: str, fallback: str | None = None) -> dict[str, Any]:
         "timeout": int(spec.get("timeout", _DEFAULT_VISION_TIMEOUT)),
         "temperature": float(spec.get("temperature", _DEFAULT_VISION_TEMP)),
         "max_tokens": int(spec.get("max_tokens", _DEFAULT_VISION_MAX_TOKENS)),
-        # SDK-level retries of a failed or timed-out request (None = the SDK
-        # default, 2). A retry re-sends the whole page, so worst case one page
-        # holds the loop for timeout x (max_retries + 1).
+        # Retries of a failed or timed-out request (None = 2). A retry re-sends
+        # the whole page, so worst case one page holds the loop for
+        # timeout x (max_retries + 1).
         "max_retries": (int(spec["max_retries"]) if spec.get("max_retries") is not None else None),
     }
 
@@ -1435,18 +1457,6 @@ async def _extract_page_tables_via_vision(
     return out, cost, rejected, blanked
 
 
-def _estimate_cost(resp: Any) -> float:
-    """Best-effort cost estimate for the vision call from the OpenAI
-    response object. Mirrors the routing in `llm_router._estimate_cost`
-    but image input tokens follow the standard text-input price band on
-    gpt-4o-mini (no separate image-token billing tier at this scale)."""
-    usage = getattr(resp, "usage", None)
-    prompt_tokens = getattr(usage, "prompt_tokens", 0) if usage else 0
-    completion_tokens = getattr(usage, "completion_tokens", 0) if usage else 0
-    # gpt-4o-mini: $0.15 / M input, $0.60 / M output (2026 pricing).
-    return (prompt_tokens * 0.15 + completion_tokens * 0.60) / 1_000_000
-
-
 # ---------- Top-level entry point --------------------------------------------
 
 
@@ -1959,6 +1969,15 @@ def _worker_gone(proc: Any) -> bool:
     return state in (b"Z", b"X")
 
 
+async def _pass_on_stop(proc: Any) -> None:
+    """Asked to stop after the open requests: ask the worker the same."""
+    while not supervised.stopping():
+        await asyncio.sleep(0.5)
+    with contextlib.suppress(OSError):
+        proc.stdin.write(b"s")
+        await proc.stdin.drain()
+
+
 async def _pump_worker(proc: Any, pdf: Path, *, max_silent_s: float) -> int:
     """Forward the worker's output and return its exit code (-1 if unknown,
     -9 if it was killed). Never blocks forever: see the note above."""
@@ -2130,11 +2149,16 @@ async def _drive_subprocess_workers(
             cmd += ["--run-cache-dir", str(Path(run_cache_dir).resolve())]
         if not use_vision:
             cmd += ["--no-vision"]
+        in_run = supervised.running()
+        holder = uuid.uuid4().hex
         try:
             proc = await asyncio.create_subprocess_exec(
                 *cmd,
+                # In a run the worker ends with us, as we end with the supervisor.
+                stdin=asyncio.subprocess.PIPE if in_run else None,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.STDOUT,
+                env={**os.environ, "YEGI_BUDGET_HOLDER": holder} if in_run else None,
             )
         except Exception as exc:  # noqa: BLE001
             spawn_error[p] = f"{type(exc).__name__}: {exc}"
@@ -2142,7 +2166,18 @@ async def _drive_subprocess_workers(
             return None
         # Stream worker output through to parent stdout so the user
         # still sees per-PDF progress lines from the worker.
-        return await _pump_worker(proc, p, max_silent_s=_worker_max_silent_s())
+        if not in_run:
+            return await _pump_worker(proc, p, max_silent_s=_worker_max_silent_s())
+        with supervised.open_request():
+            asking = asyncio.create_task(_pass_on_stop(proc))
+            try:
+                code = await _pump_worker(proc, p, max_silent_s=_worker_max_silent_s())
+            finally:
+                asking.cancel()
+            await budget.abandon(holder)
+        if code == supervised.EXIT_STOPPED:
+            await supervised.stop_with_worker()
+        return code
 
     async def _one(p: Path) -> tuple[str, dict[str, Any]]:
         nonlocal done

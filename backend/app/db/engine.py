@@ -111,10 +111,10 @@ def _asyncpg_args(raw_dsn: str) -> tuple[str, dict]:
     return dsn, connect_args
 
 
-def make_small_engine(raw_dsn: str) -> AsyncEngine:
+def make_small_engine(raw_dsn: str, *, size: int = 4, overflow: int = 12) -> AsyncEngine:
     """A few connections, for the conversations and control databases."""
     dsn, connect_args = _asyncpg_args(raw_dsn)
-    return create_async_engine(dsn, connect_args=connect_args, pool_size=4, max_overflow=12,
+    return create_async_engine(dsn, connect_args=connect_args, pool_size=size, max_overflow=overflow,
                                pool_pre_ping=True, pool_recycle=300)
 
 

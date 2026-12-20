@@ -1222,6 +1222,14 @@ ingestion:
   # Answers being written may finish first, for at most this long.
   answer_wait_seconds: 180
   min_free_disk_mb: 500
+  # Spending limit of a run in USD when you give none. Every request reserves the
+  # most it can cost before it is sent, so a run stops before the limit, not after.
+  max_cost_usd:
+  # Say so in the log when these shares of the limit are spent.
+  warn_at: [0.5, 0.8]
+  # Limits of single steps, in USD, by the name in `ingest status`. The test run's
+  # steps count apart, as "test: extract-entities".
+  stage_limits_usd: {}
   # A larger corpus is tried with this many documents first.
   test_documents: 5
   # Passages per stored batch in extract-entities and generate-artifacts.

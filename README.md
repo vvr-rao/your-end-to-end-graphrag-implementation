@@ -932,7 +932,8 @@ uv run python -m backend.app.cli ingest start --documents path/to/docs --structu
 |---|---|
 | `ingest status [RUN]` | The runs, or the steps, results and spending of one |
 | `ingest approve [RUN]` | Approve what the run waits for: the ontology, the chosen subset, the test run, a long pause. Changes saved in Protégé are found; `--apply-edits` applies them |
-| `ingest resume [RUN]` | Continue after a pause, an error or a kill. `--max-cost-usd` sets a new limit |
+| `ingest resume [RUN]` | Continue after a pause, an error or a kill. `--max-cost-usd` sets a new limit for the whole run |
+| `ingest resolve [RUN]` | Requests whose reply never came: say whether the provider billed them |
 | `ingest preview-again --outlier-sigma 1.5` | Choose the subset again before approving it |
 | `ingest pause`, `ingest cancel` | Stop after the replies being written, or end the run and remove its copy |
 | `ingest status RUN`, after a run | Also the statistics of the graph: classes (and how many are new), entities, concepts, relationships, entities and concepts per chunk, and chunks without any. They are saved as `statistics.json` in the run's folder and, with `LANGSMITH_API_KEY` set, uploaded once per run |
@@ -941,7 +942,10 @@ uv run python -m backend.app.cli ingest start --documents path/to/docs --structu
 - **Rules of `--choose-for-me`:** up to 50 documents and 2 million tokens, the ontology is expanded from all documents; above either, from a chosen subset. Classes are never removed unless you choose `--ontology-mode prune-expand`. The limits are in `choose_for_me` in `config.yaml`.
 - **Reviews:** a run waits for you after merging and after expanding the ontology. `--accept-ontologies` skips that with `--choose-for-me`.
 - **Test run:** a corpus of more than five documents is first tried with five, in a separate database. Their replies are used again in the full run.
-- **Spending limit:** it is checked while a step runs, so replies already being written can pass it by a little. Reading PDF tables is not counted yet.
+- **Estimate:** the plan shows what the run will probably cost, with a low and a high figure for each step. It comes from the token counts of earlier builds and the prices of the models you chose, and your own finished runs correct it. Nothing is sent to a provider for it.
+- **Spending limit:** every paid request, including retries, embeddings, PDF tables and test questions, reserves the most it can cost before it is sent. A run therefore pauses before its limit, and near the limit it works more slowly, because fewer requests fit at a time. Set it with `--max-cost-usd` or `ingestion.max_cost_usd` in `config.yaml`; `--no-cost-limit` runs without one. `ingestion.stage_limits_usd` limits single steps.
+- **Requests without a reply:** the provider may have billed them, so their reservation stays held. `ingest resolve` lists them; check your usage at the provider, then add `--charged` or `--not-charged`.
+- **Prices** are in `backend/app/services/prices.py`. Add or correct one under `prices:` in `models.yaml`. With a limit, a model without a known price is refused. The hourly cost of a rented GPU is not counted yet. Questions asked in CHAT are not part of a run.
 - **Databases:** a run needs a server on which it can create databases, with room for a second copy of the graph, and a third during a test run. Where that is not possible (Supabase), the graph is written in place and CHAT answers "updating" until it is complete.
 - **DeepInfra mode:** rent the GPU first with `scripts/gpu_provision.py up`.
 

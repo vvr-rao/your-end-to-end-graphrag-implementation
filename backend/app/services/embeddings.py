@@ -16,12 +16,14 @@ from __future__ import annotations
 import asyncio
 import math
 from dataclasses import dataclass, field
+from typing import Any
 
 from openai import AsyncOpenAI
 
 from backend.app.core.config import Settings, get_settings
-from backend.app.services import retry_policy, supervised
-from backend.app.services.token_budget import plan_batches
+from backend.app.services import budget, retry_policy, supervised
+from backend.app.services.prices import price_of
+from backend.app.services.token_budget import count_tokens, plan_batches
 
 # OpenAI's embedding endpoint accepts up to 2048 inputs per request,
 # but they recommend <= 100 for practical concurrency. 100 keeps the
@@ -34,18 +36,6 @@ _DEFAULT_BATCH_SIZE = 100
 # tokens and the count above is only a secondary ceiling. 250,000 leaves
 # headroom for disagreement between tiktoken and OpenAI's server-side count.
 _EMBED_MAX_REQUEST_TOKENS = 250_000
-
-# text-embedding-3-small: $0.020 per 1M input tokens.
-_EMBED3_SMALL_USD_PER_M_TOK = 0.020
-
-# USD per 1M input tokens. An unlisted model falls back to the 3-small rate
-# (the historical behaviour) rather than reporting $0.
-_EMBED_USD_PER_M_TOK = {
-    "text-embedding-3-small": _EMBED3_SMALL_USD_PER_M_TOK,
-    "Qwen/Qwen3-Embedding-8B": 0.010,
-    "Qwen/Qwen3-Embedding-4B": 0.020,
-    "Qwen/Qwen3-Embedding-0.6B": 0.010,
-}
 
 _DEFAULT_PROVIDER = "openai"
 _DEFAULT_MODEL = "text-embedding-3-small"
@@ -198,9 +188,9 @@ class Embedder:
                     "embeddings are routed to provider 'deepinfra' but "
                     "DEEPINFRA_API_KEY is not set"
                 )
-            self._client = AsyncOpenAI(api_key=key, base_url=DEEPINFRA_BASE_URL)
+            self._client = AsyncOpenAI(api_key=key, base_url=DEEPINFRA_BASE_URL, max_retries=0)
         elif self.provider == "openai":
-            self._client = AsyncOpenAI(api_key=s.openai_api_key)
+            self._client = AsyncOpenAI(api_key=s.openai_api_key, max_retries=0)
         else:
             raise ValueError(f"unsupported embeddings provider: {self.provider!r}")
 
@@ -294,24 +284,28 @@ class Embedder:
         self, batch: list[str], max_attempts: int = 4
     ) -> EmbedResult:
         """One embeddings call with exponential-backoff retry on 429/5xx."""
+        price = price_of(self.model)
+        quote = budget.Quote(self.provider, self.model, "embeddings", tokens_in=sum(map(count_tokens, batch)))
+
+        def used(resp: Any) -> budget.Used:
+            if not resp.usage:
+                return budget.Used(None)
+            return budget.Used(price.usd(resp.usage.prompt_tokens, 0) if price else None, resp.usage.prompt_tokens)
+
         delay = 1.0
         last_exc: Exception | None = None
         for attempt in range(max_attempts):
             try:
-                resp = await self._client.embeddings.create(
-                    model=self.model,
-                    input=batch,
-                    dimensions=self.dim,
-                )
+                resp = await budget.charged(quote, lambda: self._client.embeddings.create(
+                    model=self.model, input=batch, dimensions=self.dim), used)
                 vectors = [d.embedding for d in resp.data]
                 if self.provider != "openai":
                     # The L2<->cosine identities in retrieval_sql assume unit
                     # vectors; OpenAI guarantees it, Matryoshka truncation
                     # does not.
                     vectors = [_l2_normalize(v) for v in vectors]
-                prompt_tokens = resp.usage.prompt_tokens if resp.usage else 0
-                rate = _EMBED_USD_PER_M_TOK.get(self.model, _EMBED3_SMALL_USD_PER_M_TOK)
-                cost = prompt_tokens / 1_000_000.0 * rate
+                paid = used(resp)
+                prompt_tokens, cost = paid.tokens_in, paid.usd or 0.0
                 self.total_tokens += prompt_tokens
                 self.total_cost_usd += cost
                 return EmbedResult(

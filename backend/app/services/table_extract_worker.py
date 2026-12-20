@@ -45,6 +45,7 @@ import sys
 import traceback
 from pathlib import Path
 
+from backend.app.services import supervised
 from backend.app.services.llm_router import LLMRouter
 from backend.app.services.table_extract import extract_tables_async
 
@@ -99,6 +100,7 @@ def main(argv: list[str] | None = None) -> int:
         args = _parse_args(argv)
     except SystemExit as exc:
         return int(exc.code or 1)
+    supervised.end_with_parent()
     try:
         return asyncio.run(_run(args))
     except KeyboardInterrupt:

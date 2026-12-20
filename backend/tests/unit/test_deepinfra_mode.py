@@ -109,7 +109,7 @@ def test_unterminated_think_block_yields_no_answer() -> None:
 @pytest.mark.asyncio
 async def test_dedicated_model_costs_zero_but_still_reports_tokens() -> None:
     p, _ = _provider("ok")
-    r = await p.chat(model="me/flash-next", system="s", user="u", temperature=0.0,
+    r = await p.chat(model="me/flash-b200-10171830", system="s", user="u", temperature=0.0,
                      max_tokens=10, timeout=10, response_format=None)
     assert r.cost_usd == 0.0
     assert r.prompt_tokens == 1000
@@ -871,11 +871,11 @@ def test_vision_unknown_provider_is_a_config_error(monkeypatch):
 
 
 def test_deepinfra_preset_vision_is_a_priced_serverless_model():
-    from backend.app.services.llm_router import _PRICING_PER_1K
+    from backend.app.services.llm_router import _estimate_cost
 
     spec = yaml.safe_load(Path(PRESET).read_text())["tasks"]["table_extract_vision"]
     assert spec["provider"] == "deepinfra"
-    assert spec["model"] in _PRICING_PER_1K
+    assert _estimate_cost(spec["model"], 1000, 1000) > 0
 
 
 def test_query_prefix_default_override_and_config(monkeypatch):
