@@ -891,6 +891,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_ecorp.add_argument("--label", default="",
                          help="A name for this evaluation in LangSmith (e.g. the build or "
                               "corpus); default the database name.")
+    p_ecorp.add_argument("--classes-created", type=int, default=None, metavar="N",
+                         help="How many classes this build added; kept in the report.")
     p_ecorp.add_argument("--no-langsmith", action="store_true",
                          help="Do not upload this report. (With LANGSMITH_API_KEY set, every "
                               "corpus evaluation is uploaded as a run in the "
@@ -2553,7 +2555,8 @@ async def _run_corpus_eval() -> dict[str, Any]:
 
 
 def _print_corpus_eval(report: dict[str, Any], out: Path | None = None, *,
-                       upload: bool = True, label: str = "") -> None:
+                       upload: bool = True, label: str = "") -> str | None:
+    """Returns what became of the upload, or None when there was none."""
     from backend.app.evals import langsmith_sync
     from backend.app.evals.common import save_report
     from backend.app.evals.corpus_eval import format_corpus_eval
@@ -2561,16 +2564,18 @@ def _print_corpus_eval(report: dict[str, Any], out: Path | None = None, *,
     print("CORPUS EVALUATION")
     print(format_corpus_eval(report))
     print(f"[eval-corpus] saved {save_report('corpus', report, out)}")
-    if upload:
-        langsmith_sync.maybe_upload_corpus(report, label=label)
+    return langsmith_sync.maybe_upload_corpus(report, label=label) if upload else None
 
 
 def _cmd_eval_corpus(args: argparse.Namespace) -> int:
     report = asyncio.run(_run_corpus_eval())
+    if args.classes_created is not None:
+        report["classes_created"] = args.classes_created
     if args.json:
         print(json.dumps(report, indent=2, default=str))
         return 0
-    _print_corpus_eval(report, args.out, upload=not args.no_langsmith, label=args.label)
+    uploaded = _print_corpus_eval(report, args.out, upload=not args.no_langsmith, label=args.label)
+    supervised.report(corpus=report, langsmith=uploaded)
     return 0
 
 
@@ -3069,7 +3074,8 @@ def _cmd_extract_entities(args: argparse.Namespace) -> int:
         # Standing corpus evaluation after every build (database queries only).
         # Fails soft: extraction is already saved.
         try:
-            _print_corpus_eval(await _run_corpus_eval())
+            # `ingest` uploads once, for the finished graph.
+            _print_corpus_eval(await _run_corpus_eval(), upload=not supervised.running())
         except Exception as exc:
             print(f"[eval-corpus] skipped: {type(exc).__name__}: {exc}")
 
@@ -3417,7 +3423,7 @@ def _cmd_enrich_geo(args: argparse.Namespace) -> int:
 
         reset_engine_cache()
         try:
-            _print_corpus_eval(asyncio.run(_run_corpus_eval()))
+            _print_corpus_eval(asyncio.run(_run_corpus_eval()), upload=not supervised.running())
         except Exception as exc:
             print(f"[eval-corpus] skipped: {type(exc).__name__}: {exc}")
     return 0

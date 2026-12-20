@@ -267,6 +267,9 @@ def corpus_scores(report: dict[str, Any]) -> dict[str, float]:
     out: dict[str, float] = {}
     for key in ("entities", "places", "concepts"):
         out[key] = report.get(key, 0)
+    for key in ("ontology_classes", "classes_created"):
+        if key in report:
+            out[key] = report[key]
     for ckind, c in (report.get("chunks") or {}).items():
         for key, value in c.items():
             if key == "chunks_by_count":
@@ -356,13 +359,15 @@ def maybe_upload_judge(report: dict[str, Any], *, label: str = "", log=print) ->
         log(f"[langsmith] upload skipped: {type(exc).__name__}: {exc}")
 
 
-def maybe_upload_corpus(report: dict[str, Any], *, label: str = "", log=print) -> None:
-    """Upload when LangSmith is configured; otherwise do nothing. Never raises."""
+def maybe_upload_corpus(report: dict[str, Any], *, label: str = "", log=print) -> str | None:
+    """Upload when LangSmith is configured; otherwise do nothing. Never raises.
+    Returns what happened, or None without a key."""
     if not enabled():
-        return
+        return None
     try:
         out = upload_corpus_eval(report, label=label)
-        log(f"[langsmith] project {out['project']}: run {out['run']} "
-            f"with {out['scores']} metric(s)")
+        said = f"project {out['project']}: run {out['run']} with {out['scores']} metric(s)"
     except Exception as exc:
-        log(f"[langsmith] upload skipped: {type(exc).__name__}: {exc}")
+        said = f"upload skipped: {type(exc).__name__}: {exc}"
+    log(f"[langsmith] {said}")
+    return said

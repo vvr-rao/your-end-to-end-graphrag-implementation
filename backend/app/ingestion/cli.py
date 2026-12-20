@@ -13,7 +13,7 @@ from backend.app.core.config import REPO_ROOT, app_config_path, config_file, get
 from backend.app.ingestion import databases, inputs, rules
 from backend.app.ingestion.control import Control, IngestError, LeaseLost, new_run_id
 from backend.app.ingestion.engine import Engine, cancel, roll_back, settings_for_runs
-from backend.app.ingestion.stages import classes_in, stage_names
+from backend.app.ingestion.stages import classes_in, stage_names, statistics_lines
 
 NEEDS_USER, FAILED = 3, 1
 
@@ -317,7 +317,16 @@ async def _work(control: Control, run_id: str) -> int:
         for s, handler in before.items():
             signal.signal(s, handler)
     print(f"\nRun {run_id}: {status}")
+    if status.startswith("completed"):
+        _show_statistics(engine.state)
     return 0 if status.startswith("completed") else FAILED if status == "failed" else NEEDS_USER
+
+
+def _show_statistics(state: dict[str, Any]) -> None:
+    if state.get("statistics"):
+        print("Statistics of the graph:")
+        for line in statistics_lines(state["statistics"]):
+            print(f"  {line}")
 
 
 async def _with_run(args: argparse.Namespace, use: Any) -> int:
@@ -455,6 +464,7 @@ async def _status(args: argparse.Namespace) -> int:
         for s in await control.stages(run["id"]):
             said = (s["problem"] or s["result"] or {}).get("message", "")
             print(f"  {s['status']:<24} {s['name']:<28} {said}")
+        _show_statistics(run["state"])
         spent = await control.all("SELECT * FROM spending WHERE run_id = :r AND usd > 0 ORDER BY usd DESC", r=run["id"])
         if spent:
             print(f"Spent: ${sum(s['usd'] for s in spent):.2f}")

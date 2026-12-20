@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import json
 import shutil
 import subprocess
 import sys
@@ -70,7 +71,8 @@ class World:
         for key, value in {
             "OPENAI_BASE_URL": self.fake.url, "DATABASE_URL": _dsn(GRAPH), "CONVERSATIONS_DATABASE_URL": _dsn(GRAPH + "_chat"),
             "APP_CONFIG_PATH": tmp / "config.yaml", "MODELS_CONFIG_PATH": tmp / "models.yaml",
-            "GRAPHRAG_CACHE_ROOT": tmp / "cache", "YEGI_OUTAGE_WAIT_SECONDS": "0.2", "YEGI_OUTAGE_CHECKS": "2",
+            # A key without langsmith.user: every upload is tried, and refused before anything is sent.
+            "LANGSMITH_API_KEY": "not-a-key", "GRAPHRAG_CACHE_ROOT": tmp / "cache", "YEGI_OUTAGE_WAIT_SECONDS": "0.2", "YEGI_OUTAGE_CHECKS": "2",
         }.items():
             monkeypatch.setenv(key, str(value))
         self.fresh()
@@ -158,6 +160,11 @@ class World:
 
         return asyncio.run(go())
 
+    def uploads(self) -> list[str]:
+        """The steps that tried to send statistics to LangSmith."""
+        return [p.name for p in sorted(Path(self.run()["folder"]).glob("logs/*.log"))
+                if "[langsmith]" in p.read_text(encoding="utf-8")]
+
     def databases(self) -> list[str]:
         from sqlalchemy import text
 
@@ -203,7 +210,7 @@ def undisturbed(tmp_path_factory: pytest.TempPathFactory) -> Iterator[SimpleName
             assert w.alone() == 0, w.run()["problem"]
             assert not w.fake.unexpected, w.fake.unexpected[0]
             yield SimpleNamespace(graph=w.graph(), requests=Counter(w.fake.requests), databases=w.databases(),
-                                  run=w.run(), stages=w.control("SELECT * FROM stages ORDER BY position"))
+                                  run=w.run(), uploads=w.uploads(), stages=w.control("SELECT * FROM stages ORDER BY position"))
         finally:
             w.close()
 
@@ -224,6 +231,22 @@ def test_a_whole_run(undisturbed: SimpleNamespace) -> None:
     assert max(_paid(undisturbed.requests).values()) == 1
     assert undisturbed.databases == ["", f"_before_{undisturbed.run['id']}", "_chat", "_control"]
     assert not (Path(undisturbed.run["folder"]) / "replies.jsonl").exists()
+
+
+def test_the_statistics_of_a_run(undisturbed: SimpleNamespace, capsys: pytest.CaptureFixture[str]) -> None:
+    from backend.app.ingestion.cli import _show_statistics
+
+    run = undisturbed.run
+    saved = json.loads((Path(run["folder"]) / "statistics.json").read_text(encoding="utf-8"))
+    assert saved == run["state"]["statistics"]
+    assert saved["entities"] + saved["concepts"] == undisturbed.graph["entities"]
+    stats = json.loads((Path(run["state"]["ontology"]) / "stats.json").read_text(encoding="utf-8"))
+    assert saved["classes_created"] == len(stats["created_classes"]) > 0
+    assert undisturbed.uploads == ["eval-corpus-1.log"]  # not the test run, and not each step
+    _show_statistics(run["state"])
+    shown = capsys.readouterr().out
+    for part in ("Classes:", "Entities:", "Concepts:", "Relationships:", "Summary chunks:", "without concepts:"):
+        assert part in shown
 
 
 def test_killing_every_stage_changes_nothing(world: World, undisturbed: SimpleNamespace) -> None:

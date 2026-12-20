@@ -15,6 +15,7 @@ Metrics, per chunk kind (summary / fulltext):
   * chunks by how many they mention: 0, 1, 2, 3, 4, 5 and more than 5, counted
     for entities and concepts together, entities alone and concepts alone;
 Graph-wide:
+  * ontology classes, and how many the build created when the caller knows it;
   * entity-to-entity relationships, split entity-entity / entity-concept /
     concept-concept, with the place-containment edges counted on their own;
   * average entities per class (classes with at least one entity) and the
@@ -129,6 +130,7 @@ async def corpus_eval(session: Any) -> dict[str, Any]:
         "entities": totals["named"] + totals["place"],
         "places": totals["place"],
         "concepts": totals["concept"],
+        "ontology_classes": len(labels),
         "chunks": chunk_report,
         "relationships": {
             "total": rels["entity-entity"] + rels["concept-entity"] + rels["concept-concept"],
@@ -146,7 +148,11 @@ async def corpus_eval(session: Any) -> dict[str, Any]:
 
 
 def format_corpus_eval(r: dict[str, Any]) -> str:
-    lines = [f"entities {r['entities']} (of which places {r['places']}), concepts {r['concepts']}"]
+    lines = []
+    if "ontology_classes" in r:
+        created = f" ({r['classes_created']} created by this build)" if "classes_created" in r else ""
+        lines.append(f"ontology classes {r['ontology_classes']}{created}")
+    lines.append(f"entities {r['entities']} (of which places {r['places']}), concepts {r['concepts']}")
     for ckind, c in r["chunks"].items():
         lines.append(
             f"{ckind} chunks {c['chunks']}: entities/chunk mean {c['entities_per_chunk_mean']} "

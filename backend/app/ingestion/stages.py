@@ -15,6 +15,7 @@ from typing import Any
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncSession
 
+from backend.app.core.files import atomic_write_json
 from backend.app.ingestion.databases import connect
 from backend.app.ingestion.rules import EXPAND, FULL, KEEP, SUBSET, Facts, large_ontology
 from backend.app.services.core_ontologies import CORE
@@ -30,6 +31,7 @@ class Context:
     plan: dict[str, Any]
     state: dict[str, Any]
     output: Path  # ontology folders of this run
+    folder: Path = Path()  # the run's own folder
     dsn: str = ""  # the database this stage works on
     test: bool = False  # one of the steps of the test run
 
@@ -85,8 +87,12 @@ def _expand_approved(c: Context) -> list[str]:
     return [*_expand(c), "--use-selection", c.state["selection"], "--selection-sha256", c.state["selection_sha256"]]
 
 
+def _classes(folder: str) -> dict[str, Any]:
+    return json.loads((Path(folder) / "merged.json").read_text(encoding="utf-8"))["classes_dict"]
+
+
 def classes_in(folder: str) -> int:
-    return len(json.loads((Path(folder) / "merged.json").read_text(encoding="utf-8"))["classes_dict"])
+    return len(_classes(folder))
 
 
 async def _ontology_made(c: Context, report: dict[str, Any]) -> Check:
@@ -109,6 +115,7 @@ async def _ontology_expanded(c: Context, report: dict[str, Any]) -> Check:
         return made
     folder = Path(report["folder"])
     created = len(json.loads((folder / "stats.json").read_text(encoding="utf-8")).get("created_classes") or [])
+    made.state["ontology_before"] = c.state.get("ontology_before", c.state["ontology"])
     if created:
         made.message = f"{created:,} new classes; {made.message}"
         return made
@@ -260,11 +267,50 @@ async def _table_classes(c: Context, report: dict[str, Any]) -> Check:
     if not folder:
         return Check(False, "no ontology folder was written")
     return Check(True, f"{report['created']} new classes for the tables, from {report['proposals']} proposals",
-                 state={"table_classes": report["created"], **({"ontology": folder} if report["created"] else {})})
+                 state={"table_classes": report["created"], "ontology_before": c.state.get(
+                     "ontology_before", c.state["ontology"]), **({"ontology": folder} if report["created"] else {})})
 
 
 def _no_table_classes(c: Context) -> str | None:
     return None if c.state.get("table_classes") else "the tables need no new classes"
+
+
+def _eval_corpus(c: Context) -> list[str]:
+    """Compares the ontologies, so classes you added or removed in a review count too."""
+    before, now = c.state.get("ontology_before"), c.state["ontology"]
+    try:
+        created = len(_classes(now).keys() - _classes(before).keys()) if before else 0
+    except OSError:  # an ontology folder was deleted: the number is unknown, the rest is not
+        return ["eval-corpus", "--label", c.folder.name]
+    return ["eval-corpus", "--label", c.folder.name, "--classes-created", str(created)]
+
+
+async def _corpus_measured(c: Context, report: dict[str, Any]) -> Check:
+    r = report.get("corpus")
+    if not r:
+        return Check(False, "no statistics were written")
+    path = c.folder / "statistics.json"
+    atomic_write_json(path, r)
+    uploaded = report.get("langsmith")
+    return Check(True, f"statistics saved in {path}" + (f"; LangSmith: {uploaded}" if uploaded else ""),
+                 state={"statistics": r})
+
+
+def statistics_lines(r: dict[str, Any]) -> list[str]:
+    """The graph after the run, including what was there before it."""
+    created = r.get("classes_created")
+    rel = r["relationships"]
+    out = [f"Classes: {r['ontology_classes']:,}" + (f", {created:,} of them new" if created is not None else ""),
+           f"Entities: {r['entities']:,}, {r['places']:,} of them places",
+           f"Concepts: {r['concepts']:,}",
+           f"Relationships: {rel['total']:,} ({rel['entity_entity']:,} between entities, {rel['entity_concept']:,} between "
+           f"an entity and a concept, {rel['concept_concept']:,} between concepts)"]
+    if s := r["chunks"].get("summary"):  # entities are read from these, not from the full text
+        out += [f"Summary chunks: {s['chunks']:,}, on average with {s['entities_per_chunk_mean']} entities and "
+                f"{s['concepts_per_chunk_mean']} concepts",
+                f"Chunks without entities and concepts: {s['chunks_without_entities_or_concepts']:,}; without entities: "
+                f"{s['chunks_without_entities']:,}; without concepts: {s['chunks_without_concepts']:,}"]
+    return out
 
 
 async def _finished(c: Context, report: dict[str, Any]) -> Check:
@@ -294,7 +340,7 @@ COMMANDS: dict[str, Stage] = {
         _artifacts_made),
     "mine-aliases": Stage(lambda c: ["mine-aliases"], _aliases_mined),
     "graph-stats": Stage(lambda c: ["graph-stats"], _finished, optional=True),
-    "eval-corpus": Stage(lambda c: ["eval-corpus"], _finished, optional=True),
+    "eval-corpus": Stage(_eval_corpus, _corpus_measured, optional=True),
     "eval-questions": Stage(lambda c: ["eval-questions", c.plan["testset"],
                                        *(["--use-structured-data"] if c.plan.get("tables") else [])],
                             _finished, optional=True),

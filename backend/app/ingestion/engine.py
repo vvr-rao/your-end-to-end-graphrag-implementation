@@ -181,7 +181,7 @@ class Engine:
                 raise
             return await self._done(name, check)
         stage = COMMANDS[name.removeprefix(TEST)]
-        c = Context(self.plan, self.state, output=Path(self.plan["output"]), test=test,
+        c = Context(self.plan, self.state, output=Path(self.plan["output"]), folder=self.folder, test=test,
                     dsn=self.test_dsn if test else self.work_dsn)
         if reason := stage.skip(c):
             await self.control.end_stage(self.id, name, "skipped", result={"message": reason})
@@ -298,6 +298,8 @@ class Engine:
             "PYTHONHASHSEED": "0"}  # a prompt built from a set must be the same after a restart
         if self.copies:
             env["YEGI_WORKING_COPY"] = "1"
+        if not c.test:
+            env["YEGI_GRAPH_DATABASE"] = databases.name_of(self.live)  # the name in reports, not the copy's
         with log.open("w", encoding="utf-8") as out:
             process = subprocess.Popen(
                 [sys.executable, "-m", "backend.app.cli", *command], cwd=REPO_ROOT, env=env, stdin=subprocess.PIPE,
@@ -380,7 +382,8 @@ class Engine:
                             f"Its results are in `ingest status {self.id}`.")
         folder = Path(self.state["ontology"])
         return sha256_of_file(folder / "merged.json"), (
-            f"Open {folder / 'merged.owl'} in Protégé and check the classes. Saved changes are found and applied.")
+            f"Open {folder / 'merged.owl'} in Protégé and check the classes. To use changes you saved there, add "
+            "--apply-edits; without it they are only listed.")
 
     async def _may_continue_alone(self, name: str) -> bool:
         if self.plan["mode"] != CHOOSE_FOR_ME:
