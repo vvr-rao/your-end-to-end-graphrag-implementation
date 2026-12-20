@@ -176,14 +176,14 @@ async def _check_conversations(settings: Any) -> None:
            "`uv run python -m backend.app.cli conversation setup`.")
     if not settings.conversations_database_url:
         raise IngestError("A run replaces the graph database as a whole, so saved conversations must be somewhere else: " + how)
-    if databases.name_of(settings.conversations_database_url) == databases.name_of(settings.database_url):
-        raise IngestError("Saved conversations are in the graph database, which a run replaces: " + how)
     try:
         await require_ready()
     except Exception as exc:
         raise IngestError(f"The conversations database is not ready ({type(exc).__name__}): {how}") from exc
     finally:
         await dispose_engine()
+    if await databases.same_database(settings.conversations_database_url, settings.database_url):
+        raise IngestError("Saved conversations are in the graph database, which a run replaces: " + how)
 
 
 def _ontology(args: argparse.Namespace) -> tuple[dict[str, Any], int | None]:

@@ -9,6 +9,7 @@ Every database made here has the run's id in its name; nothing else is dropped.
 """
 from __future__ import annotations
 
+import secrets
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Any
@@ -30,6 +31,16 @@ def name_of(dsn: str) -> str:
 
 def with_name(dsn: str, name: str) -> str:
     return make_url(dsn).set(database=name).render_as_string(hide_password=False)
+
+
+async def same_database(a: str, b: str) -> bool:
+    """Whether two addresses lead to one database. Names do not tell: every
+    Supabase project calls its database `postgres`, and one database can have
+    several addresses. An advisory lock exists only inside its database."""
+    key = secrets.randbits(62)
+    async with connect(a) as one, connect(b) as two:
+        await one.execute(text("SELECT pg_advisory_xact_lock(:k)"), {"k": key})
+        return not (await two.execute(text("SELECT pg_try_advisory_xact_lock(:k)"), {"k": key})).scalar_one()
 
 
 def names(live: str, run_id: str) -> dict[str, str]:
