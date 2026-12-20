@@ -80,6 +80,8 @@ CONTROL: list[str] = [
     """,
     # Spending limits (services/budget.py). `held`: reserved or uncertain. `stages`:
     # spent and held of each stage. `calls`: 1, more in rows from before this step.
+    # `usd` and `reserved_usd` are NULL when the price is not known. Before this step
+    # that was written as 0, as was the use of a rented GPU.
     """
     CREATE TABLE budgets (
       run_id text PRIMARY KEY REFERENCES runs(id) ON DELETE CASCADE, cap double precision,
@@ -89,15 +91,17 @@ CONTROL: list[str] = [
       id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, run_id text NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
       stage text NOT NULL, task text NOT NULL, provider text NOT NULL, model text NOT NULL,
       state text NOT NULL DEFAULT 'reserved' CHECK (state IN ('reserved', 'settled', 'released', 'uncertain')),
-      reserved_usd double precision NOT NULL, usd double precision, input_tokens bigint, output_tokens bigint,
+      reserved_usd double precision, usd double precision, input_tokens bigint, output_tokens bigint,
       calls integer NOT NULL DEFAULT 1, holder text NOT NULL, reserved_at timestamptz NOT NULL DEFAULT now(),
       closed_at timestamptz);
     CREATE INDEX charges_run_idx ON charges (run_id, stage);
     CREATE INDEX charges_open_idx ON charges (run_id, state) WHERE state IN ('reserved', 'uncertain');
     INSERT INTO charges (run_id, stage, task, provider, model, state, reserved_usd, usd, input_tokens, output_tokens,
       calls, holder, closed_at)
-      SELECT run_id, stage, '', provider, model, 'settled', usd, usd, input_tokens, output_tokens, calls, '', now()
-      FROM spending;
+      SELECT run_id, stage, '', provider, model, 'settled', known, known, input_tokens, output_tokens, calls, '', now()
+      FROM (SELECT s.*, CASE WHEN s.usd > 0 OR s.input_tokens + s.output_tokens = 0
+                          OR s.model ~* '^modal/|/qwen27b|-[abh][0-9]00-[0-9]{8}$' THEN s.usd END AS known
+            FROM spending s) c;
     INSERT INTO budgets (run_id, cap, spent, stages)
       SELECT r.id, (r.plan->>'max_cost_usd')::float8, coalesce(sum(s.usd), 0),
         coalesce(jsonb_object_agg(s.stage, s.usd) FILTER (WHERE s.stage IS NOT NULL), '{}')

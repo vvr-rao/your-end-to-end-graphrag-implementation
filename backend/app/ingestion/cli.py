@@ -11,10 +11,10 @@ from typing import Any
 
 from backend.app.core.config import REPO_ROOT, app_config_path, config_file, get_settings, models_config_path
 from backend.app.ingestion import databases, estimates, inputs, rules
-from backend.app.ingestion.control import Control, IngestError, LeaseLost, new_run_id
+from backend.app.ingestion.control import Control, IngestError, LeaseLost, cost_figures, cost_text, new_run_id
 from backend.app.ingestion.engine import Engine, cancel, roll_back, settings_for_runs
 from backend.app.ingestion.stages import classes_in, stage_names, statistics_lines
-from backend.app.services.prices import without_price
+from backend.app.services.prices import is_rented, without_price
 
 NEEDS_USER, FAILED = 3, 1
 
@@ -466,16 +466,16 @@ async def _resolve(args: argparse.Namespace) -> int:
             print("Every request of this run has a known cost.")
             return 0
         if not args.charged and not args.not_charged:
-            print(f"{len(open_ones)} requests were sent and no reply came. The provider may have billed them. Look at your "
+            print(f"{len(open_ones)} requests were sent and no complete reply came. The provider may have billed them. Look at your "
                   "usage there for these times, then run this again with --charged or --not-charged.")
             for c in open_ones[:20]:
                 print(f"  {c['reserved_at']:%Y-%m-%d %H:%M:%S %Z}  {c['provider']} {c['model']}  {c['stage']} ({c['task']}), "
-                      f"at most ${c['reserved_usd']:.4f}")
+                      + ("unknown cost" if c["reserved_usd"] is None else f"at most ${c['reserved_usd']:.4f}"))
             if len(open_ones) > 20:
                 print(f"  ... and {len(open_ones) - 20} more")
             return 0
         n, usd = await control.resolve(run["id"], charged=args.charged)
-        said = f"{n} requests, ${usd:.2f}, {'counted as spent' if args.charged else 'released'}"
+        said = f"{n} requests, {'unknown cost' if usd is None else f'${usd:.2f}'}, {'counted as spent' if args.charged else 'released'}"
         await control.event(run["id"], "budget", said)
         return 0
 
@@ -571,15 +571,16 @@ async def _status(args: argparse.Namespace) -> int:
 
 async def _show_money(control: Control, run: dict[str, Any]) -> None:
     b, e = await control.budget(run["id"]), run["plan"].get("estimate")
-    print(f"Spent: ${b['spent']:.2f}" + (f" of at most ${b['cap']:.2f}" if b["cap"] is not None else ", no limit")
+    print(f"Spent: {cost_text(cost_figures(b, e))}" + (f" of at most ${b['cap']:.2f}" if b["cap"] is not None else ", no limit")
           + (f"; estimated ${e['expected']:.2f} (${e['low']:.2f} to ${e['high']:.2f})" if e else ""))
     if b["held"] - b["uncertain"] > 1e-9:
         print(f"Reserved for requests being answered: ${b['held'] - b['uncertain']:.2f}")
-    if b["uncertain"]:
-        print(f"Uncertain: ${b['uncertain']:.2f} for requests whose reply never came; see `ingest resolve {run['id']}`.")
+    if n := b["uncertain_calls"]:
+        most = f"up to ${b['uncertain']:.2f}" if b["uncertain"] else "unknown cost"
+        print(f"Uncertain: {n} request{'s' if n > 1 else ''} without a complete reply, {most}; see `ingest resolve {run['id']}`.")
     rows = await control.all(
         "SELECT stage, model, sum(calls) AS calls, sum(usd) AS usd, bool_or(usd IS NULL) AS unknown FROM charges "
-        "WHERE run_id = :r AND state = 'settled' GROUP BY stage, model ORDER BY sum(usd) DESC NULLS LAST", r=run["id"])
-    for s in rows[:10]:
-        usd = "price not known" if s["unknown"] else f"${s['usd']:.4f}"
+        "WHERE run_id = :r AND state = 'settled' GROUP BY stage, model ORDER BY bool_or(usd IS NULL) DESC, sum(usd) DESC", r=run["id"])
+    for s in rows[:15]:
+        usd = "unknown cost" if s["unknown"] else "GPU time, not counted" if is_rented(s["model"]) else f"${s['usd']:.4f}"
         print(f"  {usd}  {s['stage']}  {s['model']} ({s['calls']} calls)")

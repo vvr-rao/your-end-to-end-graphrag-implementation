@@ -444,7 +444,7 @@ def task_usage(router) -> dict[str, dict[str, float]]:
     out = {}
     try:
         for t, n in router.calls_by_task.items():
-            out[t] = {"cost_usd": round(router.cost_by_task.get(t, 0.0), 6),
+            out[t] = {"cost_usd": None if t in router.unpriced else round(router.cost_by_task.get(t, 0.0), 6),
                       "seconds": round(router._seconds_by_task.get(t, 0.0), 2),
                       "calls": n,
                       "in_tokens": router._in_tokens_by_task.get(t, 0),
@@ -460,7 +460,8 @@ def merge_task_usage(*usages: dict[str, dict[str, float]] | None) -> dict[str, d
         for t, row in (u or {}).items():
             acc = out.setdefault(t, {k: 0 for k in row})
             for k, v in row.items():
-                acc[k] = round(acc.get(k, 0) + v, 6)
+                # None: a cost that is not known, which no sum can be
+                acc[k] = None if v is None or acc.get(k, 0) is None else round(acc.get(k, 0) + v, 6)
     return out
 
 

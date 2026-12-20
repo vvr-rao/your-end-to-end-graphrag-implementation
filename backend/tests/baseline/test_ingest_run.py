@@ -239,13 +239,14 @@ def test_the_statistics_of_a_run(undisturbed: SimpleNamespace, capsys: pytest.Ca
     run = undisturbed.run
     saved = json.loads((Path(run["folder"]) / "statistics.json").read_text(encoding="utf-8"))
     assert saved == run["state"]["statistics"]
+    assert saved["cost"]["spent_usd"] > 0 and saved["cost"]["unknown_cost_requests"] == 0
     assert saved["entities"] + saved["concepts"] == undisturbed.graph["entities"]
     stats = json.loads((Path(run["state"]["ontology"]) / "stats.json").read_text(encoding="utf-8"))
     assert saved["classes_created"] == len(stats["created_classes"]) > 0
     assert undisturbed.uploads == ["eval-corpus-1.log"]  # not the test run, and not each step
     _show_statistics(run["state"])
     shown = capsys.readouterr().out
-    for part in ("Classes:", "Entities:", "Concepts:", "Relationships:", "Summary chunks:", "without concepts:"):
+    for part in ("Classes:", "Entities:", "Concepts:", "Relationships:", "Cost: $", "Summary chunks:", "without concepts:"):
         assert part in shown
 
 
@@ -446,9 +447,15 @@ def test_a_model_without_a_price_needs_a_decision(short: Short, capsys: pytest.C
     path.write_text(yaml.safe_dump(models), encoding="utf-8")
     assert short.begin(EXPAND) == 1 and "The price of class_proposal" in capsys.readouterr().err
     assert short.begin(EXPAND, guided=True) == 0  # without a limit it may run, and is never shown as free
-    assert "Not included, because the price is not known: class_proposal" in capsys.readouterr().out
+    assert "expand-ontology: $0.00 ($0.00 to $0.01) + unknown cost" in (said := capsys.readouterr().out)
+    assert " + unknown cost for 2 requests (class_proposal); estimated" in said
     short.ingest("status", short.run()["id"])
-    assert "price not known  expand-ontology  class_proposal" in capsys.readouterr().out
+    said = capsys.readouterr().out
+    assert " + unknown cost for 2 requests (class_proposal), no limit" in said
+    assert "unknown cost  expand-ontology  class_proposal (2 calls)" in said
+    report = json.loads(next((short.tmp / "out").rglob("cost.json")).read_text(encoding="utf-8"))
+    assert report["by_task"]["class_proposal"]["cost_usd"] is None
+    assert report["unknown_cost_tasks"] == {"class_proposal": "class_proposal"}
 
 
 def test_a_run_needs_a_limit_or_the_choice_of_none(short: Short, capsys: pytest.CaptureFixture[str]) -> None:

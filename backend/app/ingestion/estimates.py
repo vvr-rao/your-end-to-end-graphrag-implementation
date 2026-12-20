@@ -124,8 +124,10 @@ def estimate(plan: dict[str, Any], items: list[dict[str, Any]], models: dict[str
     used = {k: round((past or {}).get(k, 1.0), 2) for k in p.stages}
     stages = {k: {n: round(v * used[k], 4) for n, v in zip(("low", "expected", "high"), usd, strict=True)}
               for k, usd in p.stages.items() if usd[2] > 0}
+    for k, models_of in p.unknown.items():
+        stages.setdefault(k, {"low": 0.0, "expected": 0.0, "high": 0.0})["unknown"] = sorted(models_of)
     return {"stages": stages, **{n: round(sum(s[n] for s in stages.values()), 2) for n in ("low", "expected", "high")},
-            "unknown": sorted(p.unknown), "rented": sorted(p.rented), "from_past_runs": bool(past)}
+            "unknown": sorted(set().union(*p.unknown.values())), "rented": sorted(p.rented), "from_past_runs": bool(past)}
 
 
 class _Pricing:
@@ -133,7 +135,7 @@ class _Pricing:
         self.tasks = models.get("tasks") or {}
         self.embedding = self.tasks.get(EMBEDDING) or {}
         self.stages: dict[str, list[float]] = {}
-        self.unknown: set[str] = set()
+        self.unknown: dict[str, set[str]] = {}  # of each step
         self.rented: set[str] = set()
 
     def add(self, stage: str, uses: dict[str, Use], tokens: tuple[float, ...] = (0, 0, 0), times: int = 1) -> None:
@@ -156,7 +158,7 @@ class _Pricing:
             return
         price = price_of(model)
         if price is None:
-            self.unknown.add(model)
+            self.unknown.setdefault(stage, set()).add(model)
             return
         if is_rented(model):
             self.rented.add(task)
@@ -189,15 +191,20 @@ def corrections(runs: list[dict[str, Any]]) -> dict[str, float]:
 
 
 def lines(e: dict[str, Any], cap: float | None) -> list[str]:
-    out = [f"Estimated cost: ${e['expected']:.2f} (between ${e['low']:.2f} and ${e['high']:.2f})"
+    def said(usd: dict[str, Any], text: str) -> str:
+        if not usd.get("unknown"):
+            return text
+        return f"{text} + unknown cost" if usd["high"] else "unknown cost"
+
+    out = ["Estimated cost: " + said(e, f"${e['expected']:.2f} (between ${e['low']:.2f} and ${e['high']:.2f})")
            + (", corrected with your finished runs" if e["from_past_runs"] else "")]
     big = sorted(e["stages"].items(), key=lambda s: -s[1]["expected"])
-    out += [f"  {name}: ${usd['expected']:.2f} (${usd['low']:.2f} to ${usd['high']:.2f})" for name, usd in big
-            if usd["high"] >= 0.005]
+    out += [f"  {name}: " + said(usd, f"${usd['expected']:.2f} (${usd['low']:.2f} to ${usd['high']:.2f})")
+            for name, usd in big if usd["high"] >= 0.005 or usd.get("unknown")]
     if e["unknown"]:
-        out.append(f"  Not included, because the price is not known: {', '.join(e['unknown'])}. Add it under `prices:` in models.yaml.")
+        out.append(f"  Unknown cost, because the price is not known: {', '.join(e['unknown'])}. Add it under `prices:` in models.yaml.")
     if e["rented"]:
-        out.append("  Not included: the hourly cost of the rented GPU.")
+        out.append("  Not included: GPU time. It is not counted yet.")
     if cap is None:
         out.append("There is no spending limit.")
     else:

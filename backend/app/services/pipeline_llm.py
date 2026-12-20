@@ -4810,7 +4810,9 @@ def _print_cost_summary(router: LLMRouter) -> None:
     print(f"\n[cost] LLM total: ${rep['total_cost_usd']:.2f} "
           f"across {rep['total_calls']:,} calls "
           f"(prompt-cache hit {rep['prompt_cache']['cache_hit_rate'] * 100:.0f}%)")
-    for task, row in list(by_task.items())[:8]:
+    for task, model in rep["unknown_cost_tasks"].items():
+        print(f"[cost]   unknown cost, not in the total: {task} ({model})")
+    for task, row in [(t, r) for t, r in by_task.items() if r["cost_usd"] is not None][:8]:
         share = (row["cost_usd"] / rep["total_cost_usd"] * 100) if rep["total_cost_usd"] else 0.0
         print(f"[cost]   ${row['cost_usd']:>7.2f}  {share:>4.0f}%  {row['calls']:>4} call(s)  "
               f"{task} ({row['model']})")

@@ -25,7 +25,14 @@ import yaml
 from backend.app.core.config import REPO_ROOT, get_settings
 from backend.app.core.files import atomic_write_json, atomic_write_text
 from backend.app.ingestion import databases, inputs
-from backend.app.ingestion.control import Control, IngestError, LeaseLost, control_dsn
+from backend.app.ingestion.control import (
+    Control,
+    IngestError,
+    LeaseLost,
+    control_dsn,
+    cost_figures,
+    cost_text,
+)
 from backend.app.ingestion.rules import CHOOSE_FOR_ME
 from backend.app.ingestion.stages import COMMANDS, TEST, Check, Context, Stage, new_documents
 from backend.app.services import supervised
@@ -159,10 +166,15 @@ class Engine:
         return status
 
     async def _spent(self) -> str:
+        """Also adds the cost to the statistics, now that nothing more is paid for."""
         b, e = await self.control.budget(self.id), self.plan.get("estimate")
-        said = f"Spent ${b['spent']:.2f}" + (f"; estimated ${e['expected']:.2f}." if e else ".")
-        if b["uncertain"]:
-            said += f" ${b['uncertain']:.2f} is uncertain: requests without a reply. See `ingest resolve {self.id}`."
+        cost = cost_figures(b, e)
+        if stats := self.state.get("statistics"):
+            await self.remember(statistics=stats | {"cost": cost})
+            atomic_write_json(self.folder / "statistics.json", self.state["statistics"])
+        said = f"Spent {cost_text(cost)}" + (f"; estimated ${e['expected']:.2f}." if e else ".")
+        if n := b["uncertain_calls"]:
+            said += f" {n} request{'s' if n > 1 else ''} without a complete reply may have been billed: see `ingest resolve {self.id}`."
         return said
 
     async def _warn_about_money(self) -> None:

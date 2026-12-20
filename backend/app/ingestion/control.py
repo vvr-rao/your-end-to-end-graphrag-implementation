@@ -20,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from backend.app.core.config import get_settings
 from backend.app.db.engine import make_small_engine
 from backend.app.db.local_schema import CONTROL, CONTROL_SCHEMA, apply_steps, create_database
+from backend.app.services.prices import is_rented
 
 FINISHED = ("completed", "completed with warnings", "cancelled")
 
@@ -202,8 +203,14 @@ class Control:
 
     async def budget(self, run_id: str) -> dict[str, Any]:
         row = await self.one(
-            "SELECT b.*, (SELECT coalesce(sum(reserved_usd), 0) FROM charges c WHERE c.run_id = b.run_id "
-            "AND c.state = 'uncertain') AS uncertain FROM budgets b WHERE run_id = :r", r=run_id)
+            "SELECT b.*, c.* FROM budgets b, LATERAL (SELECT "
+            "coalesce(sum(reserved_usd) FILTER (WHERE state = 'uncertain'), 0) AS uncertain, "
+            "coalesce(sum(calls) FILTER (WHERE state = 'uncertain'), 0)::int AS uncertain_calls, "
+            "coalesce(sum(calls) FILTER (WHERE state = 'settled' AND usd IS NULL), 0)::int AS unknown_calls, "
+            "coalesce(sum(calls) FILTER (WHERE state = 'settled' AND usd IS NOT NULL), 0)::int AS known_calls, "
+            "coalesce(array_agg(DISTINCT model) FILTER (WHERE state = 'settled' AND usd IS NULL), '{}') AS unknown_models, "
+            "coalesce(array_agg(DISTINCT model) FILTER (WHERE state = 'settled'), '{}') AS models "
+            "FROM charges WHERE run_id = b.run_id) c WHERE b.run_id = :r", r=run_id)
         assert row is not None
         return row
 
@@ -216,8 +223,9 @@ class Control:
         await self.all("UPDATE charges SET state = 'uncertain', closed_at = now() WHERE run_id = :r AND state = 'reserved'",
                        r=run_id)
 
-    async def resolve(self, run_id: str, *, charged: bool) -> tuple[int, float]:
-        """The user says whether the provider billed the uncertain requests."""
+    async def resolve(self, run_id: str, *, charged: bool) -> tuple[int, float | None]:
+        """The user says whether the provider billed the uncertain requests.
+        Returns how many there were and their cost, None when a price is not known."""
         async with self.engine.begin() as con:
             await con.execute(text(f"SET LOCAL search_path TO {CONTROL_SCHEMA}"))
             await con.execute(text("SELECT 1 FROM budgets WHERE run_id = :r FOR UPDATE"), {"r": run_id})
@@ -232,7 +240,7 @@ class Control:
                 "SELECT stage, coalesce(sum(usd) FILTER (WHERE state = 'settled'), 0) AS spent, "
                 "coalesce(sum(reserved_usd) FILTER (WHERE state IN ('reserved', 'uncertain')), 0) AS held "
                 "FROM charges WHERE run_id = :r GROUP BY stage) s) t WHERE b.run_id = :r"), {"r": run_id})
-        return len(rows), sum(rows)
+        return len(rows), None if None in rows else sum(rows)
 
     async def past_costs(self) -> list[dict[str, Any]]:
         """What each step of finished runs cost, and what had been expected, newest first."""
@@ -241,4 +249,24 @@ class Control:
             "(r.plan->'estimate'->'stages'->c.stage->>'expected')::float8 AS expected "
             "FROM runs r JOIN charges c ON c.run_id = r.id AND c.state = 'settled' "
             "WHERE r.status IN ('completed', 'completed with warnings') AND r.plan ? 'estimate' "
-            "GROUP BY r.id, c.stage ORDER BY r.created_at DESC")
+            "GROUP BY r.id, c.stage HAVING bool_and(c.usd IS NOT NULL) ORDER BY r.created_at DESC")
+
+
+def cost_figures(b: dict[str, Any], estimate: dict[str, Any] | None) -> dict[str, Any]:
+    """The cost of a run for its statistics. `b`: see `Control.budget`."""
+    return {"spent_usd": round(b["spent"], 6) if b["known_calls"] or not b["unknown_calls"] else None,
+            "unknown_cost_requests": b["unknown_calls"], "unknown_cost_models": sorted(b["unknown_models"]),
+            "uncertain_usd": round(b["uncertain"], 6), "uncertain_requests": b["uncertain_calls"],
+            "gpu_time_not_counted": any(is_rented(m) for m in b["models"]),
+            "estimated_usd": estimate["expected"] if estimate else None}
+
+
+def cost_text(c: dict[str, Any]) -> str:
+    """One line. A cost that is not known is said to be unknown, never $0."""
+    parts = [] if c["spent_usd"] is None else [f"${c['spent_usd']:.2f}"]
+    if c["unknown_cost_requests"]:
+        n = c["unknown_cost_requests"]
+        parts.append(f"unknown cost for {n} request{'s' if n > 1 else ''} ({', '.join(c['unknown_cost_models'])})")
+    if c["gpu_time_not_counted"]:
+        parts.append("GPU time, which is not counted yet")
+    return " + ".join(parts)

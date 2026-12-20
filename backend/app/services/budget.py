@@ -7,8 +7,11 @@ number of programs share one limit and cannot spend the same money twice.
 A request ends as
 * settled:   the reply came, its cost is known;
 * released:  it never reached the provider, or was answered with an error;
-* uncertain: it was sent and no reply came. The provider may bill it, so its
-             whole reservation stays held until the user says what happened.
+* uncertain: it was sent and no reply came, or only a part of one. The provider
+             may bill it, so its whole reservation stays held until the user says
+             what happened.
+
+The cost of a model without a known price is NULL, never 0.
 
 Outside a run (YEGI_BUDGET_RUN is not set) nothing here is active.
 """
@@ -83,9 +86,12 @@ async def charged(quote: Quote, send: Callable[[], Awaitable[Any]], used: Callab
 
 
 def _not_billed(exc: BaseException | None) -> bool:
-    """The provider answered with an error, or was never reached."""
+    """The provider answered with an error, or was never reached. An error inside a
+    streamed reply is neither: the answer had begun with status 200. Anthropic's
+    client still raises a status error for it, so the status of the answer decides."""
     while exc is not None:
-        if isinstance(getattr(exc, "status_code", None), int) or isinstance(
+        status = getattr(getattr(exc, "response", None), "status_code", None) or getattr(exc, "status_code", None)
+        if (isinstance(status, int) and status >= 400) or isinstance(
                 exc, httpx.ConnectError | httpx.ConnectTimeout | httpx.PoolTimeout):
             return True
         exc = exc.__cause__
@@ -94,7 +100,7 @@ def _not_billed(exc: BaseException | None) -> bool:
 
 async def _reserve(run: str, quote: Quote, usd: float | None) -> int:
     args = {"r": run, "s": os.environ.get("YEGI_STAGE", ""), "t": quote.task, "p": quote.provider, "m": quote.model,
-            "u": usd or 0.0, "h": os.environ.get("YEGI_BUDGET_HOLDER") or str(os.getpid())}
+            "u": usd or 0.0, "x": usd, "h": os.environ.get("YEGI_BUDGET_HOLDER") or str(os.getpid())}
     try:
         while not supervised.stopping():
             if usd is None and (await _ledger.ask(_BUDGET, args))[0]["cap"] is not None:
@@ -171,12 +177,12 @@ WITH room AS (
     stages = b.stages || jsonb_build_object(CAST(:s AS text), coalesce((b.stages->>CAST(:s AS text))::float8, 0) + CAST(:u AS float8))
   WHERE b.run_id = :r AND {_ROOM} RETURNING b.run_id)
 INSERT INTO control.charges (run_id, stage, task, provider, model, reserved_usd, holder)
-SELECT run_id, CAST(:s AS text), :t, :p, :m, CAST(:u AS float8), :h FROM room RETURNING id"""
+SELECT run_id, CAST(:s AS text), :t, :p, :m, CAST(:x AS float8), :h FROM room RETURNING id"""
 
 _SETTLE = """
 WITH c AS (
   UPDATE control.charges SET state = :s, usd = CAST(:u AS float8), input_tokens = :a, output_tokens = :b, closed_at = now()
-  WHERE id = :i AND state = 'reserved' RETURNING run_id, stage, reserved_usd)
+  WHERE id = :i AND state = 'reserved' RETURNING run_id, stage, coalesce(reserved_usd, 0) AS reserved_usd)
 UPDATE control.budgets b SET held = greatest(0, b.held - c.reserved_usd), spent = b.spent + coalesce(CAST(:u AS float8), 0),
   stages = b.stages || jsonb_build_object(c.stage, coalesce((b.stages->>c.stage)::float8, 0) - c.reserved_usd + coalesce(CAST(:u AS float8), 0))
 FROM c WHERE b.run_id = c.run_id"""

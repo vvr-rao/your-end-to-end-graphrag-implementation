@@ -19,6 +19,7 @@ import pytest
 import yaml
 
 from backend.app.ingestion import estimates
+from backend.app.ingestion.control import cost_figures, cost_text
 from backend.app.services import budget, prices, supervised
 from backend.tests.baseline.conftest import DSN
 from backend.tests.baseline.support import ROOT
@@ -204,6 +205,69 @@ async def test_an_unknown_price_is_refused_under_a_limit(ledger) -> None:
     await ledger.set_limits(RUN, None, {})
     await ask(1, None, model="new-model")  # type: ignore[arg-type]
     assert (await ledger.all("SELECT usd FROM charges"))[0]["usd"] is None  # unknown, not zero
+    b = await ledger.budget(RUN)
+    assert cost_text(cost_figures(b, None)) == "unknown cost for 1 request (new-model)"
+    with pytest.raises(httpx.ReadTimeout):
+        await ask(1, model="new-model", error=httpx.ReadTimeout("no reply"))
+    assert (await ledger.budget(RUN))["uncertain_calls"] == 1
+    assert await ledger.resolve(RUN, charged=True) == (1, None)
+    assert (await ledger.budget(RUN))["unknown_calls"] == 2
+    await ask(4, 3)
+    assert cost_text(cost_figures(await ledger.budget(RUN), None)) == "$3.00 + unknown cost for 2 requests (new-model)"
+
+
+# One answer of each provider that breaks off after its first words.
+_SAID = {
+    "openai": [{"id": "x", "object": "chat.completion.chunk", "created": 0, "model": "m",
+                "choices": [{"index": 0, "delta": {"content": "The"}, "finish_reason": None}]}],
+    "anthropic": [{"type": "message_start", "message": {"id": "x", "type": "message", "role": "assistant", "model": "m",
+                                                          "content": [], "stop_reason": None, "stop_sequence": None,
+                                                          "usage": {"input_tokens": 9, "output_tokens": 1}}},
+                  {"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}},
+                  {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "The"}}]}
+_ERROR = {"openai": {"error": {"message": "The server had an error", "type": "server_error"}},
+          "anthropic": {"type": "error", "error": {"type": "overloaded_error", "message": "Overloaded"}}}
+
+
+@needs_database
+@pytest.mark.parametrize("provider", ["openai", "anthropic"])
+@pytest.mark.parametrize("how", ["error event", "cut off", "refused"])
+async def test_a_reply_that_breaks_off_may_be_billed(ledger, monkeypatch: pytest.MonkeyPatch, provider: str, how: str) -> None:
+    """With the real client libraries. Anthropic's raises a status error, with status
+    200, for an error inside the stream; only a request refused at the start is free."""
+    from backend.app.services.llm_router import AnthropicProvider, OpenAIProvider
+
+    async def serve(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        head = await reader.readuntil(b"\r\n\r\n")
+        size = next(int(line.split(b":")[1]) for line in head.split(b"\r\n") if line.lower().startswith(b"content-length"))
+        await reader.readexactly(size)
+        if how == "refused":
+            body = json.dumps(_ERROR[provider]).encode()
+            writer.write(b"HTTP/1.1 529 Overloaded\r\nContent-Type: application/json\r\nContent-Length: %d\r\n\r\n" % len(body) + body)
+        else:
+            events = _SAID[provider] + ([_ERROR[provider]] if how == "error event" else [])
+            body = "".join((f"event: {e['type']}\n" if provider == "anthropic" else "") + f"data: {json.dumps(e)}\n\n"
+                           for e in events).encode()
+            # A longer answer was promised, so closing here is a broken connection.
+            writer.write(b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: %d\r\n\r\n" % (
+                len(body) + 100) + body)
+        await writer.drain()
+        writer.close()
+
+    server = await asyncio.start_server(serve, "127.0.0.1", 0)
+    url = f"http://127.0.0.1:{server.sockets[0].getsockname()[1]}"
+    monkeypatch.setenv("OPENAI_BASE_URL", url + "/v1")
+    monkeypatch.setenv("ANTHROPIC_BASE_URL", url)
+    client = {"openai": OpenAIProvider, "anthropic": AnthropicProvider}[provider](api_key="k")
+    with pytest.raises(Exception) as caught:
+        await budget.charged(budget.Quote(provider, "m", "t", 1, 4), lambda: client.chat(
+            model="m", system="s", user="u", temperature=0.0, max_tokens=4, timeout=5, response_format=None, stream=True),
+            lambda r: budget.Used(r.cost_usd))
+    server.close()
+    if provider == "anthropic" and how == "error event":
+        assert caught.value.status_code == 200
+    assert (await ledger.all("SELECT state FROM charges"))[0]["state"] == ("released" if how == "refused" else "uncertain")
+    assert await money(ledger) == (0, 0 if how == "refused" else 4)
 
 
 WORKER = """
@@ -256,12 +320,16 @@ async def test_spending_from_before_is_kept(ledger) -> None:
     await ledger.all("INSERT INTO runs (id, status, mode, graph_database, plan, config, folder) VALUES "
                      "('old', 'completed', 'guided', 'g', '{\"max_cost_usd\": 5}', '{}', 'f'), "
                      "('empty', 'cancelled', 'guided', 'g', '{\"max_cost_usd\": null}', '{}', 'f')")
-    await ledger.all("INSERT INTO spending VALUES ('old', 'a', 'p', 'm', 3, 10, 20, 1.5), ('old', 'a', 'p', 'n', 1, 1, 2, 0.5)")
+    await ledger.all("INSERT INTO spending VALUES ('old', 'a', 'p', 'm', 3, 10, 20, 1.5), ('old', 'a', 'p', 'n', 1, 1, 2, 0.5), ('empty', 'a', 'p', 'new', 2, 5, 5, 0), "
+                     "('empty', 'a', 'p', 'modal/qwen27b', 1, 5, 5, 0)")
     assert await apply_steps(ledger.engine, CONTROL_SCHEMA, CONTROL) == 1
     b = await ledger.budget("old")
     assert (b["cap"], b["spent"], b["held"], b["stages"]) == (5, 2, 0, {"a": 2})
     assert (await ledger.budget("empty"))["cap"] is None
-    assert (await ledger.all("SELECT sum(calls) AS n FROM charges"))[0]["n"] == 4
+    assert (await ledger.all("SELECT sum(calls) AS n FROM charges"))[0]["n"] == 7
+    b = await ledger.budget("empty")
+    assert (b["unknown_models"], b["unknown_calls"], b["known_calls"]) == (["new"], 2, 1)  # 0 had meant either
+    assert cost_text(cost_figures(b, None)) == "$0.00 + unknown cost for 2 requests (new) + GPU time, which is not counted yet"
 
 
 # --- outside a run ----------------------------------------------------------
@@ -336,8 +404,8 @@ def test_estimate_says_what_it_leaves_out(models: Path) -> None:
     e = estimates.estimate({"test_run": False, "test_documents": 5, "data_tables": 0, "ontology_mode": "keep", "corpus": "full",
                             "pdf_tables": True, "classes_from_tables": False, "testset": None}, items, spec)
     said = "\n".join(estimates.lines(e, 0.01))
-    assert e["unknown"] == ["new-model"] and "price is not known: new-model" in said
-    assert "hourly cost of the rented GPU" in said and "below the expected cost" in said
+    assert e["unknown"] == ["new-model"] and "price is not known: new-model" in said and "+ unknown cost" in said
+    assert "Not included: GPU time" in said and "below the expected cost" in said
     assert "expand-ontology" not in e["stages"] and e["stages"]["register-documents"]["low"] < 0.001
 
 

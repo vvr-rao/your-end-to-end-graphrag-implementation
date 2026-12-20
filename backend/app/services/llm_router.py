@@ -793,6 +793,7 @@ class LLMRouter:
         # after the fact (a couple of tasks self-report into llm_audit.jsonl);
         # everything else vanished with the terminal scrollback.
         self._cost_by_task: dict[str, float] = {}
+        self.unpriced: dict[str, str] = {}  # task -> model whose price is not known
         self._calls_by_task: dict[str, int] = {}
         # Observed completion length per task. `max_tokens` and `timeout` are
         # both sized against the LARGEST reply a task may produce, and until now
@@ -892,6 +893,8 @@ class LLMRouter:
             by_task.setdefault(t, 0.0)
         return {
             "total_cost_usd": round(self._total_cost_usd, 6),
+            # not in the total, and None below: never read as free
+            "unknown_cost_tasks": dict(self.unpriced),
             "total_calls": sum(self._calls_by_task.values()),
             "prompt_cache": {
                 "cache_read_tokens": self._cache_read_tokens,
@@ -902,7 +905,7 @@ class LLMRouter:
             },
             "by_task": {
                 t: {
-                    "cost_usd": round(c, 6),
+                    "cost_usd": None if t in self.unpriced else round(c, 6),
                     "calls": self._calls_by_task.get(t, 0),
                     "model": self._tasks.get(t, {}).get("model"),
                     "provider": self._tasks.get(t, {}).get("provider"),
@@ -1092,6 +1095,8 @@ class LLMRouter:
             elapsed=elapsed, timeout=timeout, max_tokens=max_tokens,
             result=result,
         )
+        if result.cost_usd is None:
+            self.unpriced[task] = model
         if result.cost_usd:
             self._total_cost_usd += result.cost_usd
             self._cost_by_task[task] = self._cost_by_task.get(task, 0.0) + result.cost_usd

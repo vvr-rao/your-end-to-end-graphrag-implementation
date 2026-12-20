@@ -16,6 +16,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncSession
 
 from backend.app.core.files import atomic_write_json
+from backend.app.ingestion.control import cost_text
 from backend.app.ingestion.databases import connect
 from backend.app.ingestion.rules import EXPAND, FULL, KEEP, SUBSET, Facts, large_ontology
 from backend.app.services.core_ontologies import CORE
@@ -305,6 +306,8 @@ def statistics_lines(r: dict[str, Any]) -> list[str]:
            f"Concepts: {r['concepts']:,}",
            f"Relationships: {rel['total']:,} ({rel['entity_entity']:,} between entities, {rel['entity_concept']:,} between "
            f"an entity and a concept, {rel['concept_concept']:,} between concepts)"]
+    if cost := r.get("cost"):
+        out.append(f"Cost: {cost_text(cost)}")
     if s := r["chunks"].get("summary"):  # entities are read from these, not from the full text
         out += [f"Summary chunks: {s['chunks']:,}, on average with {s['entities_per_chunk_mean']} entities and "
                 f"{s['concepts_per_chunk_mean']} concepts",

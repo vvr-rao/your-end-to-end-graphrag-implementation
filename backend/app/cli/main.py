@@ -2696,7 +2696,7 @@ def _cmd_eval_questions(args: argparse.Namespace) -> int:
                 questions, mode=args.mode, answer=args.answer, structured=structured,
                 concurrency=concurrency)
         report = await describe(traces, testset, args.k)
-        report["summary"]["cost_usd"] = round(cost, 4)
+        report["summary"]["cost_usd"] = None if cost is None else round(cost, 4)
         return report
 
     report = asyncio.run(_go())
@@ -2705,7 +2705,8 @@ def _cmd_eval_questions(args: argparse.Namespace) -> int:
     else:
         print("QUESTION EVALUATION")
         print(format_question_eval(report))
-        print(f"[eval-questions] cost ${report['summary']['cost_usd']:.4f}; "
+        cost = report["summary"]["cost_usd"]
+        print(f"[eval-questions] {'unknown cost' if cost is None else f'cost ${cost:.4f}'}; "
               f"saved {save_report('questions', report, args.out)}")
     if not args.no_langsmith:
         from backend.app.evals.langsmith_sync import maybe_upload
