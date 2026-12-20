@@ -596,6 +596,26 @@ def test_conversations_must_be_somewhere_else(short: Short, monkeypatch: pytest.
         assert short.start("--choose-for-me", "--max-cost-usd", 1) == 1
 
 
+def test_the_same_database_is_recognised_at_another_address(
+        short: Short, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    """With everything `conversation setup` makes in it, so only the address differs."""
+    from sqlalchemy.engine import make_url
+
+    from backend.app.ingestion.databases import same_database
+
+    def at(host: str, name: str) -> str:
+        return make_url(_dsn(name)).set(host=host).render_as_string(hide_password=False)
+
+    chat = GRAPH + "_chat"
+    assert asyncio.run(same_database(at("localhost", chat), at("127.0.0.1", chat)))
+    assert not asyncio.run(same_database(at("localhost", chat), at("localhost", GRAPH)))
+
+    monkeypatch.setenv("DATABASE_URL", at("localhost", chat))
+    monkeypatch.setenv("CONVERSATIONS_DATABASE_URL", at("127.0.0.1", chat))
+    assert short.start("--choose-for-me", "--max-cost-usd", 1) == 1
+    assert "are in the graph database" in capsys.readouterr().err
+
+
 def test_the_subset_is_approved_and_can_be_chosen_again(short: Short) -> None:
     steps = ["preview-subset", "review-subset", "expand-ontology"]
     assert short.begin(steps, "--corpus", "subset", guided=True) == 3
