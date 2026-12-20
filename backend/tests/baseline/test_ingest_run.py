@@ -448,11 +448,12 @@ def test_a_model_without_a_price_needs_a_decision(short: Short, capsys: pytest.C
     assert short.begin(EXPAND) == 1 and "The price of class_proposal" in capsys.readouterr().err
     assert short.begin(EXPAND, guided=True) == 0  # without a limit it may run, and is never shown as free
     assert "expand-ontology: $0.00 ($0.00 to $0.01) + unknown cost" in (said := capsys.readouterr().out)
-    assert " + unknown cost for 2 requests (class_proposal); estimated" in said
+    n = sum(task == "class_proposal" for task, _ in short.fake.requests)
+    assert n > 1 and f" + unknown cost for {n} requests (class_proposal); estimated" in said
     short.ingest("status", short.run()["id"])
     said = capsys.readouterr().out
-    assert " + unknown cost for 2 requests (class_proposal), no limit" in said
-    assert "unknown cost  expand-ontology  class_proposal (2 calls)" in said
+    assert f" + unknown cost for {n} requests (class_proposal), no limit" in said
+    assert f"unknown cost  expand-ontology  class_proposal ({n} calls)" in said
     report = json.loads(next((short.tmp / "out").rglob("cost.json")).read_text(encoding="utf-8"))
     assert report["by_task"]["class_proposal"]["cost_usd"] is None
     assert report["unknown_cost_tasks"] == {"class_proposal": "class_proposal"}
