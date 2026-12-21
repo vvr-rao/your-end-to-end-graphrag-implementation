@@ -77,7 +77,8 @@ async def charged(quote: Quote, send: Callable[[], Awaitable[Any]], used: Callab
         reply = await send()
         paid = used(reply)
     except BaseException as exc:
-        await asyncio.shield(_close(charge, "released" if _not_billed(exc) else "uncertain", Used(0.0)))
+        free = most == 0  # a rented model is paid by the hour: a lost reply costs nothing more
+        await asyncio.shield(_close(charge, "released" if free or _not_billed(exc) else "uncertain", Used(0.0)))
         raise
     if paid.usd is None:  # the reply does not say what it used
         paid = Used(most, paid.tokens_in, paid.tokens_out)
@@ -159,11 +160,16 @@ async def _close(charge: int, state: str, paid: Used) -> None:
 async def abandon(holder: str) -> None:
     """A program we started is gone: what it had open is uncertain."""
     if run := os.environ.get("YEGI_BUDGET_RUN"):
-        await _ledger.ask("UPDATE control.charges SET state = 'uncertain', closed_at = now() "
-                          "WHERE run_id = :r AND holder = :h AND state = 'reserved'", {"r": run, "h": holder})
+        await _ledger.ask("UPDATE control.charges SET " + OPEN_TO_UNCERTAIN +
+                          " WHERE run_id = :r AND holder = :h AND state = 'reserved'", {"r": run, "h": holder})
 
 
 _UNCERTAIN = "UPDATE control.charges SET state = 'uncertain', closed_at = now() WHERE id = :i AND state = 'reserved'"
+# An open request with no reply may have been billed, unless it could cost nothing at
+# all: a known price of $0 (a rented model, paid by the hour) is released. A NULL
+# reservation is an unknown price, and stays uncertain.
+OPEN_TO_UNCERTAIN = ("state = CASE WHEN reserved_usd = 0 THEN 'released' ELSE 'uncertain' END, "
+                     "usd = CASE WHEN reserved_usd = 0 THEN 0 END, closed_at = now()")
 
 # One statement each: the row lock on `budgets` is held only inside the server,
 # and a waiting statement checks the limit again on the row it then gets.
