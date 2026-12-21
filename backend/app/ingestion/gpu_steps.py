@@ -23,7 +23,35 @@ from typing import Any
 from backend.app.core.files import atomic_write_text
 from backend.app.gpu import rentals as r
 from backend.app.gpu.providers import Endpoint, GpuError, GpuProvider, NoCapacityError, RefusedError
+from backend.app.ingestion import estimates as e
+from backend.app.ingestion.stages import TEST
 from backend.app.services.dedicated_model import PLACEHOLDER
+
+# The tasks each step can call. A step needs the GPU when one of them is on the rented
+# model, however few tokens the estimate gives it: the estimate assumes cached
+# summaries, and a cache miss still calls the model (live test, 2026-12-21).
+# test_gpu_steps.py fails when a task of a shipped preset is in no step here.
+STEP_TASKS: dict[str, set[str]] = {
+    "preview-subset": {*e.SUMMARIES, "document_summarize", "embed_compress", "class_summarization",
+                       "document_type_label"},
+    "expand-ontology": {*e.SUMMARIES, *e.CLASSES, *e.TABLE_PROFILE, *e.PDF_TABLES, "document_summarize",
+                        "embed_compress", "class_summarization", "document_type_label", "class_pair_judge",
+                        "class_validity_judge", "table_concept_grouping"},
+    "register-documents": {*e.SUMMARIES, *e.PDF_TABLES, "document_summarize", "embed_compress"},
+    "extract-entities": {*e.EXTRACTION, "entity_validate"},
+    "load-tables": {*e.TABLE_PROFILE, *e.TABLE_LOAD, "table_concept_grouping"},
+    "add-table-classes": {*e.TABLE_CLASSES, "table_concept_grouping", "class_pair_judge", "class_validity_judge"},
+    "enrich-geo": {*e.PLACES},
+    "generate-artifacts": {*e.ARTIFACTS, "artifact_chunk_extract", "artifact_document_summary", "artifact_merge",
+                           "artifact_merge_evaluate", "artifact_merge_revise", "insight_gen", "recommendation_gen"},
+    "mine-aliases": {*e.ALIASES},
+    "eval-questions": {*e.QUESTION, *e.QUESTION_TABLES},
+}
+MIN_STEP_SECONDS = 60
+
+
+def step_uses_gpu(stage: str, tasks: set[str] | list[str]) -> bool:
+    return bool(STEP_TASKS.get(stage.removeprefix(TEST), set()) & set(tasks))
 
 
 def dedicated_tasks(models: dict[str, Any]) -> list[str]:
@@ -31,16 +59,20 @@ def dedicated_tasks(models: dict[str, Any]) -> list[str]:
                   if str(spec.get("model")) == PLACEHOLDER and spec.get("enabled") is not False)
 
 
-def gpu_plan(estimate: dict[str, Any], models: dict[str, Any], config: dict[str, Any]) -> dict[str, Any] | None:
-    """Which steps need the rented model, and how long each keeps it busy."""
+def gpu_plan(estimate: dict[str, Any], models: dict[str, Any], config: dict[str, Any],
+             names: list[str]) -> dict[str, Any] | None:
+    """Which of the run's steps need the rented model, and how long each keeps it busy."""
     tasks = set(dedicated_tasks(models))
     if not tasks:
         return None
     g = settings_of(config)
+    used = estimate.get("gpu_tokens") or {}
     stages = {}
-    for stage, used in (estimate.get("gpu_tokens") or {}).items():
-        read, written = used
-        stages[stage] = round(read / g["input_tokens_per_second"] + written / g["output_tokens_per_second"])
+    for stage in names:
+        if step_uses_gpu(stage, tasks):
+            read, written = used.get(stage, (0, 0))
+            stages[stage] = max(MIN_STEP_SECONDS, round(read / g["input_tokens_per_second"]
+                                                        + written / g["output_tokens_per_second"]))
     return {"tasks": sorted(tasks), "stages": stages}
 
 
@@ -83,7 +115,9 @@ class GpuSteps:
         return self.engine.id
 
     def needs(self, stage: str) -> bool:
-        return bool(self.plan) and stage in self.plan["stages"]
+        """From the tasks, not from the plan's list, so a run planned before a step was
+        known to need the GPU gets it when resumed."""
+        return bool(self.plan) and step_uses_gpu(stage, self.plan["tasks"])
 
     def needed_after(self, names: list[str]) -> bool:
         return any(self.needs(n) for n in names)
@@ -226,7 +260,7 @@ class GpuSteps:
 
     def _remaining_seconds(self) -> float:
         stages = (self.plan or {}).get("stages", {})
-        return sum(stages.get(name, 0) for name in self.pending) or 600
+        return sum(stages.get(name, MIN_STEP_SECONDS) for name in self.pending if self.needs(name)) or 600
 
     async def ask_text(self, stage: str, *, skip: str | None = None) -> str:
         try:

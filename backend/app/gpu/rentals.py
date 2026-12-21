@@ -219,7 +219,7 @@ class Rentals:
                                    n=f"{why}; stop not confirmed: {exc}", i=rental_id)
             raise GpuError(f"The GPU may still be running and billing: {exc}. "
                            + manual_stop(row["provider"], row["provider_id"], row["tag"])) from exc
-        usd = billed_usd(self.clock() - row["created"], row["offer"]) if created and row["created"] else 0.0
+        usd = self.cost_so_far(row) if created else 0.0
         return await self._end(rental_id, "stopped", usd, row["tag"], note=why)
 
     async def _end(self, rental_id: int, state: str, usd: float, tag: str | None, *, note: str) -> dict[str, Any]:
@@ -241,7 +241,10 @@ class Rentals:
     def cost_so_far(self, row: Mapping[str, Any]) -> float:
         if not row.get("created"):
             return 0.0
-        return billed_usd(self.clock() - row["created"], row["offer"])
+        end = self.clock()
+        if row["offer"]["stops_itself"] and row.get("ends"):  # it cannot run past its deadline and its stop
+            end = min(end, row["ends"] + row["terms"]["overrun_seconds"])
+        return billed_usd(end - row["created"], row["offer"])
 
 
 def _json(value: Any) -> str:

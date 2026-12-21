@@ -363,7 +363,7 @@ class Engine:
             env["YEGI_WORKING_COPY"] = "1"
         if not c.test:
             env["YEGI_GRAPH_DATABASE"] = databases.name_of(self.live)  # the name in reports, not the copy's
-        if self.gpu is not None and self.gpu.needs(name):
+        if self.gpu is not None:  # every step while it is rented: one that calls it unplanned still works
             env |= self.gpu.env
         with log.open("w", encoding="utf-8") as out:
             process = subprocess.Popen(

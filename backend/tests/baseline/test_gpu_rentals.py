@@ -250,10 +250,10 @@ def steps_for(control, gpu, clock, tmp_path: Path, monkeypatch: pytest.MonkeyPat
                                           encoding="utf-8")
     monkeypatch.setattr("backend.app.gpu.registry.watchdog", lambda installation, interval: dog)
     engine = SimpleNamespace(id=RUN, control=control, folder=tmp_path,
-                             plan={"gpu": {"tasks": ["entity_extract"], "stages": {"extract": 600}}})
+                             plan={"gpu": {"tasks": ["entity_extract"], "stages": {"extract-entities": 600}}})
     s = GpuSteps(engine, {"ingestion": {"gpu": {"providers": [gpu.name], **gpu_config}}}, {gpu.name: gpu},
                  clock=clock, sleep=clock.sleep)
-    s.pending = ["extract"]
+    s.pending = ["extract-entities"]
     return s
 
 
@@ -264,13 +264,13 @@ async def test_deepinfra_is_rented_only_while_the_watchdog_runs(control, gpu, cl
     s = steps_for(control, gpu, clock, tmp_path, monkeypatch, dog)
     await s.rentals.approve(RUN, await s.offer_terms(), by="the user")
     with pytest.raises(Stop) as stop:
-        await s.before("extract", [])
+        await s.before("extract-entities", [])
     assert "watchdog" in stop.value.problem["message"] and "--unprotected" in stop.value.problem["message"]
     assert gpu.deployments == {} and (await control.one("SELECT state FROM rentals"))["state"] == "expired"
 
     dog.is_healthy = True  # recorded with the watchdog before it is created, forgotten after its release
     await s.rentals.approve(RUN, await s.offer_terms(), by="the user")
-    await s.before("extract", [])
+    await s.before("extract-entities", [])
     assert list(dog.records) == [s.tag] and gpu.running()
     await s.end("done")
     assert dog.forgotten == [s.tag] and gpu.running() == []
@@ -286,7 +286,7 @@ async def test_an_acknowledged_rental_runs_without_the_watchdog_unless_a_hard_ca
     assert t["unprotected"] and t["idle_seconds"] == 0  # released as soon as a review starts
     assert "WITHOUT the watchdog" in "\n".join(terms_lines(t))
     await s.rentals.approve(RUN, t, by="the user")
-    await s.before("extract", [])
+    await s.before("extract-entities", [])
     assert gpu.running()
     assert "without the watchdog" in (await control.one(
         "SELECT message FROM events WHERE kind = 'warning' ORDER BY id DESC LIMIT 1"))["message"]
@@ -301,8 +301,24 @@ async def test_a_gpu_that_stops_itself_needs_no_watchdog(control, clock, tmp_pat
     modal = FakeGpu(name="modal", stops_itself=True, startup=0, clock=clock, base_url="http://127.0.0.1:9/v1")
     s = steps_for(control, modal, clock, tmp_path, monkeypatch, None)
     await s.rentals.approve(RUN, await s.offer_terms(), by="the user")
-    await s.before("extract", [])
+    await s.before("extract-entities", [])
     assert modal.running() and s.env["MODAL_LLM_BASE_URL"] == "http://127.0.0.1:9/v1"
     assert s.env["MODAL_LLM_API_KEY"] == modal.keys[0] and s.env["MODAL_LLM_API_KEY"] not in (
         tmp_path / "models.rented.yaml").read_text(encoding="utf-8")
     await s.end("done")
+
+
+async def test_a_gpu_that_stops_itself_is_billed_at_most_to_its_deadline(control, clock) -> None:
+    """Live test 2026-12-21: the run was killed; it was settled 20 min after the GPU had stopped itself."""
+    modal = FakeGpu(name="modal", stops_itself=True, startup=0, increment=1, clock=clock, base_url="http://x/v1")
+    rent = r.Rentals(control, {"modal": modal}, clock=clock, sleep=clock.sleep, poll_seconds=30)
+    t = r.terms(modal.offer(), needed_seconds=60, approved_seconds=900, check_seconds=300, stop_seconds=300,
+                idle_seconds=0)
+    await rent.start(await rent.approve(RUN, t, by="the user"))
+    clock.now += 3600  # it stopped itself long ago; the next session settles it
+    for d in modal.deployments.values():
+        d["state"] = "gone"
+    assert rent.cost_so_far(await rent.get(1)) == pytest.approx(r.billed_usd(1200, modal.offer().as_dict()), abs=0.01)
+    [done] = await rent.recover(RUN)
+    assert done["usd"] == pytest.approx(r.billed_usd(900 + 300, modal.offer().as_dict()), abs=0.01)
+    assert done["usd"] <= t["max_usd"]

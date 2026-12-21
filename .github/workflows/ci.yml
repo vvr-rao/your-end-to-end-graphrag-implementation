@@ -142,6 +142,7 @@ jobs:
           backend/tests/unit/test_deepinfra_mode.py
           backend/tests/unit/test_modal_fallback.py
           backend/tests/unit/test_gpu_providers.py
+          backend/tests/unit/test_gpu_steps.py
           backend/tests/unit/test_evidence_heading_context.py
           backend/tests/unit/test_tpm_check.py
           backend/tests/unit/test_alias_mining.py

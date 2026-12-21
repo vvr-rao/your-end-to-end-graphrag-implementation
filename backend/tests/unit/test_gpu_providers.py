@@ -425,3 +425,65 @@ def test_a_deletion_not_confirmed_is_logged() -> None:
     stuck = dict(account.deployments[0])
     w.check(store, lambda: [stuck], account.delete, sleep=lambda _: None, confirm_tries=2)
     assert store[w.log_key("0123abcd")][-1]["error"] == "not confirmed gone: d1"
+
+
+def test_the_server_kills_vllm_that_ignores_the_stop(server: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Live test 2026-12-21: vLLM still loading did not exit on SIGTERM."""
+    import threading
+
+    class Stubborn:
+        def __init__(self, *_: Any, **__: Any) -> None:
+            self.done, self.signals = threading.Event(), []
+
+        def poll(self) -> int | None:
+            return -9 if self.done.is_set() else None
+
+        def terminate(self) -> None:
+            self.signals.append("TERM")  # ignored
+
+        def kill(self) -> None:
+            self.signals.append("KILL")
+            self.done.set()
+
+        def wait(self) -> int:
+            assert self.done.wait(10), "vLLM was not killed"
+            return -9
+
+    made = []
+    monkeypatch.setattr(server.subprocess, "Popen", lambda *a, **k: made.append(Stubborn()) or made[-1])
+    monkeypatch.setattr(server, "time", _Clock(1000.0))
+    monkeypatch.setattr("urllib.request.urlopen", lambda *a, **k: (_ for _ in ()).throw(OSError("not up")))
+    assert server.serve(run_id="t", deadline=2000.0, **ARGS) == -9
+    assert made[0].signals == ["TERM", "KILL"]
+
+
+def test_a_modal_call_that_ended_in_any_way_holds_no_gpu(monkeypatch: pytest.MonkeyPatch) -> None:
+    from backend.app.gpu.modal import ModalGpu
+
+    class FunctionTimeoutError(Exception):
+        pass
+
+    outcomes = {"running": TimeoutError(), "timed-out": FunctionTimeoutError("hit its timeout of 1008s"),
+                "failed": RuntimeError("oops"), "returned": None}
+    cancelled = []
+
+    class Call:
+        def __init__(self, cid: str) -> None:
+            self.cid = cid
+
+        def get(self, timeout: float) -> Any:
+            if outcomes[self.cid] is not None:
+                raise outcomes[self.cid]
+            return 0
+
+        def cancel(self, **_: Any) -> None:
+            cancelled.append(self.cid)
+
+    fake = types.SimpleNamespace(FunctionCall=types.SimpleNamespace(from_id=Call))
+    gpu = ModalGpu("t", "s")
+    monkeypatch.setattr(gpu, "_modal", lambda: fake)
+    states = {cid: asyncio.run(gpu.status(cid)).state for cid in outcomes}
+    assert states == {"running": "running", "timed-out": "gone", "failed": "gone", "returned": "gone"}
+    for cid in outcomes:
+        asyncio.run(gpu.delete(cid))
+    assert cancelled == ["running"]  # nothing to cancel on a call that ended

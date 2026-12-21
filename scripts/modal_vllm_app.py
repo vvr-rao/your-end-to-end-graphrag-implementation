@@ -110,6 +110,12 @@ def serve(*, run_id: str, api_key: str, repo: str, served_model: str,
             if time.time() >= deadline:
                 print("[yegi] the rental's deadline has come; stopping", flush=True)
                 proc.terminate()
+                for _ in range(30):  # vLLM still loading ignored SIGTERM (live test 2026-12-21)
+                    if proc.poll() is not None:
+                        return
+                    time.sleep(1)
+                print("[yegi] vLLM did not stop; killing it", flush=True)
+                proc.kill()
                 return
             time.sleep(5)
 
