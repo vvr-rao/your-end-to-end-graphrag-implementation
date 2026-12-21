@@ -58,7 +58,7 @@ def check() -> None:
     store = modal.Dict.from_name(w.STORE, create_if_missing=True)
     rows = _deepinfra("GET", "/deploy/list")
     rows = rows if isinstance(rows, list) else rows.get("deployments", [])
-    for installation in list(store.keys()):
+    for installation in [k for k in store.keys() if not str(k).startswith("__")]:
         mine = store.get(installation) or {"rentals": {}, "log": []}
         stopped = []
         for deploy_id, why in w.to_stop(rows, mine.get("rentals", {}), prefix=f"yegi-{installation}-", now=time.time()):
@@ -75,8 +75,8 @@ def check() -> None:
                 break
             time.sleep(15)
         mine["log"] = mine.get("log", [])[-50:]
-        mine["seen"] = time.time()
         store[installation] = mine
+    store[w.SEEN] = time.time()  # last: only a check that got this far counts
 
 
 def copy_key_to_modal(key: str) -> str | None:
@@ -115,13 +115,15 @@ def main(argv: list[str]) -> int:
         return __import__("subprocess").run([sys.executable, "-m", "modal", "deploy", __file__], env=env).returncode
     if argv[:1] == ["status"]:
         os.environ.update(env)
-        from backend.app.gpu.watchdog import STORE
+        from backend.app.gpu.watchdog import SEEN, STORE
 
-        for installation, mine in modal.Dict.from_name(STORE, create_if_missing=True).items():
-            seen = mine.get("seen")
-            print(f"installation {installation}: last check "
-                  + (f"{(time.time() - seen) / 60:.0f} min ago" if seen else "never")
-                  + f", {len(mine.get('rentals', {}))} rentals recorded")
+        store = modal.Dict.from_name(STORE, create_if_missing=True)
+        seen = store.get(SEEN)
+        print("watchdog: last check " + (f"{(time.time() - seen) / 60:.0f} min ago" if seen else "never"))
+        for installation, mine in store.items():
+            if str(installation).startswith("__"):
+                continue
+            print(f"installation {installation}: {len(mine.get('rentals', {}))} rentals recorded")
             for entry in mine.get("log", [])[-10:]:
                 print(f"  {time.strftime('%Y-%m-%d %H:%M', time.localtime(entry['at']))} {entry}")
         return 0

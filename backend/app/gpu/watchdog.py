@@ -17,7 +17,9 @@ from __future__ import annotations
 import time
 from typing import Any
 
-STORE = "yegi-watchdog"  # the Modal Dict: {installation: {"seen": time, "rentals": {tag: record}, "log": [...]}}
+# The Modal Dict: {installation: {"rentals": {tag: record}, "log": [...]}, SEEN: time of the last check}.
+STORE = "yegi-watchdog"
+SEEN = "__seen__"  # set by every check, so a new installation can see the watchdog runs
 STALE_SECONDS = 1800
 
 
@@ -74,7 +76,9 @@ class Watchdog:
 
     async def healthy(self) -> bool:
         """It has checked within two intervals."""
-        seen = await self._change(lambda mine: mine.get("seen"))
+        import asyncio
+
+        seen = await asyncio.to_thread(lambda: self._store().get(SEEN))
         return bool(seen) and time.time() - float(seen) < 2 * self.interval
 
     async def register(self, tag: str, deadline: float) -> None:

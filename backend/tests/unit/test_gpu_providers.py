@@ -240,7 +240,8 @@ def watchdog_script(monkeypatch: pytest.MonkeyPatch) -> Any:
     fake.App = lambda *a, **k: types.SimpleNamespace(function=lambda **_: (lambda f: f))
     fake.Secret = types.SimpleNamespace(objects=Objects(), from_name=lambda n: n)
     fake.Period = lambda **k: k
-    fake.Dict = types.SimpleNamespace(from_name=lambda *a, **k: {})
+    store: dict[str, Any] = {}
+    fake.Dict = types.SimpleNamespace(from_name=lambda *a, **k: store)
     monkeypatch.setitem(sys.modules, "modal", fake)
     spec = importlib.util.spec_from_file_location("yegi_modal_watchdog", ROOT / "scripts" / "modal_watchdog.py")
     module = importlib.util.module_from_spec(spec)
@@ -251,7 +252,7 @@ def watchdog_script(monkeypatch: pytest.MonkeyPatch) -> Any:
     monkeypatch.setattr("backend.app.core.config.get_settings", lambda: settings)
     monkeypatch.setattr("subprocess.run", lambda cmd, **kw: calls["runs"].append((cmd, kw)) or
                         types.SimpleNamespace(returncode=0))
-    module.calls, module.settings, module.Objects = calls, settings, Objects
+    module.calls, module.settings, module.Objects, module.store = calls, settings, Objects, store
     return module
 
 
@@ -289,3 +290,42 @@ def test_keep_secret_and_a_missing_key(watchdog_script: Any, capsys: pytest.Capt
     assert watchdog_script.main(["deploy", "--keep-secret"]) == 0 and watchdog_script.calls["secrets"] == []
     watchdog_script.settings.deepinfra_api_key = None
     assert watchdog_script.main(["deploy"]) == 2 and len(watchdog_script.calls["runs"]) == 1
+
+
+def test_the_scheduled_check_reports_itself_and_deletes_only_what_it_should(
+        watchdog_script: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    import time
+
+    from backend.app.gpu import watchdog as w
+
+    monkeypatch.setitem(sys.modules, "yegi_watchdog", w)  # what the Modal image holds
+    deployments = [
+        {"deploy_id": "old", "model_name": "u/" + MINE + "r-1", "status": "running"},
+        {"deploy_id": "fine", "model_name": "u/" + MINE + "r-2", "status": "running"},
+        {"deploy_id": "theirs", "model_name": "u/yegi-99999999-r-1", "status": "running"},
+        {"deploy_id": "own", "model_name": "u/my-model", "status": "running"}]
+    deleted = []
+
+    def deepinfra(method: str, path: str) -> Any:
+        if method == "DELETE":
+            deleted.append(path.rsplit("/", 1)[1])
+            next(d for d in deployments if d["deploy_id"] == deleted[-1])["status"] = "deleted"
+            return {}
+        return deployments
+
+    monkeypatch.setattr(watchdog_script, "_deepinfra", deepinfra)
+    watchdog_script.check()  # a new account: nothing recorded yet, and the check still says it ran
+    assert deleted == [] and time.time() - watchdog_script.store[w.SEEN] < 5
+
+    watchdog_script.store["0123abcd"] = {"rentals": {
+        MINE + "r-1": {"deadline": time.time() - 1, "beat": time.time()},
+        MINE + "r-2": {"deadline": time.time() + 3600, "beat": time.time()}}, "log": []}
+    watchdog_script.check()
+    assert deleted == ["old"]
+    assert watchdog_script.store["0123abcd"]["log"][-1]["why"] == "past its deadline"
+
+    dog = w.Watchdog("0123abcd", "t", "s")
+    monkeypatch.setattr(dog, "_store", lambda: watchdog_script.store)
+    assert asyncio.run(dog.healthy())
+    watchdog_script.store[w.SEEN] = time.time() - 3600
+    assert not asyncio.run(dog.healthy())
