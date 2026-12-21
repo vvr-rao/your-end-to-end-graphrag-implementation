@@ -66,6 +66,20 @@ jobs:
         # Coverage is printed to the CI log only; not published anywhere.
         run: uv run --python ${{ matrix.python-version }} pytest -rs --cov --cov-report=term-missing
 
+      - name: A corpus larger than memory, inside a 1 GB memory limit
+        # The whole mocked run, in a memory limit like a container's, on PDFs
+        # that together are larger than the limit. The limit is a systemd
+        # scope of the runner's own user manager, which may limit memory.
+        if: matrix.python-version == '3.12'
+        env:
+          YEGI_MEMORY_LIMIT_TEST: "1"
+        run: |
+          sudo loginctl enable-linger "$USER"
+          export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+          for _ in $(seq 30); do [ -S "$XDG_RUNTIME_DIR/bus" ] && break; sleep 1; done
+          systemd-run --user --scope -q -p MemoryMax=1G -p MemorySwapMax=0 \
+            uv run --python 3.12 pytest -rs -s backend/tests/baseline/test_ingest_run.py -k larger_than_memory
+
   cross-platform-helpers:
     # Verify the cross-platform skill helpers + durable-run harness on all three
     # OSes. Scoped to the helper tests (not the full suite) so it proves the
@@ -143,6 +157,7 @@ jobs:
           backend/tests/unit/test_modal_fallback.py
           backend/tests/unit/test_gpu_providers.py
           backend/tests/unit/test_gpu_steps.py
+          backend/tests/unit/test_ingest_sources.py
           backend/tests/unit/test_evidence_heading_context.py
           backend/tests/unit/test_tpm_check.py
           backend/tests/unit/test_alias_mining.py

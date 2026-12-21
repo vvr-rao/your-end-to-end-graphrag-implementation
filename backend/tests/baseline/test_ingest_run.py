@@ -8,6 +8,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -488,7 +489,9 @@ def test_pausing_lets_the_open_reply_arrive(short: Short) -> None:
     assert max(Counter(short.fake.requests).values()) == 1
 
 
-def test_running_out_of_memory_halves_the_requests_once(short: Short) -> None:
+def test_a_killed_step_halves_the_requests_once(short: Short) -> None:
+    """Killed with no sign from the system why: retried once with half the
+    requests, then reported as killed for an unknown cause, not as memory."""
     short.configure()
     config = yaml.safe_load((short.tmp / "config.yaml").read_text(encoding="utf-8"))
     config["concurrency"]["class_proposal"] = 8
@@ -496,7 +499,8 @@ def test_running_out_of_memory_halves_the_requests_once(short: Short) -> None:
     short.on_start = lambda stage, process: process.kill()
     assert short.begin(EXPAND) == 3
     run = short.run()
-    assert run["problem"]["kind"] == "memory" and len(short.processes) == 2
+    assert run["problem"]["kind"] == "killed" and len(short.processes) == 2
+    assert "cause is unknown" in run["problem"]["message"]
     assert yaml.safe_load((Path(run["folder"]) / "config.yaml").read_text(encoding="utf-8"))[
         "concurrency"]["class_proposal"] == 4
 
@@ -770,3 +774,143 @@ def test_a_run_with_only_tables(short: Short) -> None:
     assert short.sql('SELECT sum(participants) FROM graphrag."enrollment"') == 240
     assert short.sql("SELECT count(*) FROM graphrag.ontology_classes WHERE label = 'City'") == 1
     assert short.sql("SELECT count(*) FROM graphrag.intelligence_artifacts WHERE artifact_type = 'TableMetadata'") == 2
+
+
+def test_a_step_killed_for_memory_says_so_when_the_container_counts_it(short: Short) -> None:
+    """The container's own count of out-of-memory kills is the evidence."""
+    from backend.app.ingestion import machine
+
+    group = machine.Container(1 << 30, 1 << 20, None, 0, "v2")
+    kills = iter([0, 1, 1, 2])  # before the first try, after it, before the second, after it
+    short.patch.setattr(machine, "container", lambda *a, **k: group)
+    short.patch.setattr(machine, "oom_kills", lambda g: next(kills))
+    short.patch.setattr(machine, "memory_in_use", lambda g: (0.1, 1 << 30))
+    short.configure()
+    short.on_start = lambda stage, process: process.kill()
+    assert short.begin(EXPAND) == 3
+    run = short.run()
+    assert run["problem"]["kind"] == "memory" and "1,024 MB" in run["problem"]["message"]
+    assert len(short.processes) == 2  # once more with half the requests, as before
+
+
+def test_memory_nearly_full_stops_the_step_before_it_is_killed(short: Short) -> None:
+    """At 90% the step is asked to stop and the run pauses with half the
+    requests for later; at normal memory `resume` finishes."""
+    from backend.app.ingestion import machine
+
+    short.configure()
+    config = yaml.safe_load((short.tmp / "config.yaml").read_text(encoding="utf-8"))
+    config["concurrency"]["class_proposal"] = 8
+    (short.tmp / "config.yaml").write_text(yaml.safe_dump(config), encoding="utf-8")
+    full = {"share": 0.95}
+    short.patch.setattr(machine, "memory_in_use", lambda g: (full["share"], 1 << 30))
+    assert short.begin(EXPAND) == 3
+    run = short.run()
+    assert run["problem"]["kind"] == "memory" and "95%" in run["problem"]["message"], run["problem"]
+    assert len(short.processes) == 1  # no retry: the system is still short of memory
+    assert yaml.safe_load((Path(run["folder"]) / "config.yaml").read_text(encoding="utf-8"))[
+        "concurrency"]["class_proposal"] == 4
+    full["share"] = 0.2
+    assert short.ingest("resume") == 0, short.run()["problem"]
+
+
+def test_a_folder_on_another_drive_is_not_the_same_folder(short: Short) -> None:
+    """An unplugged drive often leaves its empty mount folder, or another folder
+    with the same name: neither is read as the corpus."""
+    short.on_start = lambda stage, process: process.kill()
+    assert short.begin(EXPAND) == 3
+    short.on_start = lambda stage, process: None
+    started = len(short.processes)
+    moved = short.documents.rename(short.tmp / "unplugged")
+    short.documents.mkdir()
+    (short.documents / "other.txt").write_text("Not the corpus.", encoding="utf-8")
+    assert short.ingest("resume") == 3 and "not connected" in short.run()["problem"]["message"]
+    assert len(short.processes) == started
+    shutil.rmtree(short.documents)
+    moved.rename(short.documents)
+    assert short.ingest("resume") == 0, short.run()["problem"]
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="links need extra rights on Windows")
+def test_links_never_lead_outside_the_approved_folders(short: Short) -> None:
+    """A link out of the folder is listed and left alone; one re-pointed outside
+    during the run pauses it before any step reads it."""
+    secret = short.tmp / "private"
+    secret.mkdir()
+    (secret / "diary.txt").write_text("Private notes that must never be read.", encoding="utf-8")
+    (short.documents / "diary.txt").symlink_to(secret / "diary.txt")
+    inner = short.documents / "again.txt"
+    inner.symlink_to(next(p for p in sorted(short.documents.glob("*.txt")) if not p.is_symlink()))
+    short.on_start = lambda stage, process: process.kill()
+    assert short.begin(EXPAND) == 3
+    items = {i["path"]: i for i in short.control("SELECT * FROM items")}
+    assert items["diary.txt"]["status"] == "outside" and items["again.txt"]["status"] == "eligible"
+    short.on_start = lambda stage, process: None
+    started = len(short.processes)
+    inner.unlink()
+    inner.symlink_to(secret / "diary.txt")
+    assert short.ingest("resume") == 3 and "again.txt" in short.run()["problem"]["message"]
+    assert len(short.processes) == started
+
+
+def _large_pdf(path: Path, text: str, size: int) -> None:
+    """A one-page PDF of `text`, made `size` bytes long by an image that is never
+    drawn: the bulk of a real PDF is its pictures, which reading the text skips.
+    Written in pieces, so making it needs no memory either."""
+    lines = [ln.replace("(", "[").replace(")", "]") for ln in text.splitlines() if ln.strip()]
+    content = ("BT /F1 11 Tf 14 TL 60 740 Td " + " ".join(f"({ln}) Tj T*" for ln in lines) + " ET").encode("latin-1")
+    side = int((size - 2000) ** 0.5)
+    with path.open("wb") as out:
+        offsets: list[int] = []
+
+        def obj(body: bytes, stream: int = 0) -> None:
+            offsets.append(out.tell())
+            out.write(b"%d 0 obj\n" % len(offsets) + body)
+            if stream:
+                out.write(b"\nstream\n")
+                left = stream
+                while left:
+                    piece = os.urandom(min(left, 1 << 22))
+                    out.write(piece)
+                    left -= len(piece)
+                out.write(b"\nendstream")
+            out.write(b"\nendobj\n")
+
+        out.write(b"%PDF-1.4\n")
+        obj(b"<< /Type /Catalog /Pages 2 0 R >>")
+        obj(b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>")
+        obj(b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R "
+            b"/Resources << /Font << /F1 5 0 R >> /XObject << /Im1 6 0 R >> >> >>")
+        obj(b"<< /Length %d >>\nstream\n%s\nendstream" % (len(content), content))
+        obj(b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>")
+        obj(b"<< /Type /XObject /Subtype /Image /Width %d /Height %d /ColorSpace /DeviceGray /BitsPerComponent 8 "
+            b"/Length %d >>" % (side, side, side * side), stream=side * side)
+        xref = out.tell()
+        out.write(b"xref\n0 %d\n0000000000 65535 f \n" % (len(offsets) + 1))
+        out.write(b"".join(b"%010d 00000 n \n" % o for o in offsets))
+        out.write(b"trailer << /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (len(offsets) + 1, xref))
+
+
+@pytest.mark.skipif(os.environ.get("YEGI_MEMORY_LIMIT_TEST") != "1",
+                    reason="runs in CI inside a memory limit (systemd-run); set YEGI_MEMORY_LIMIT_TEST=1 there")
+def test_a_corpus_larger_than_memory_completes(world: World) -> None:
+    """The whole run, in a container-like memory limit, on documents that
+    together are larger than that limit."""
+    from backend.app.ingestion import machine
+
+    group = machine.container()
+    assert group is not None and group.memory_limit and group.memory_limit <= 4 << 30, "no memory limit is set"
+    shutil.rmtree(world.documents)
+    world.documents.mkdir()
+    texts = sorted((DATA / "texts").glob("*.txt"))
+    for t in texts:
+        _large_pdf(world.documents / (t.stem + ".pdf"), t.read_text(encoding="utf-8"),
+                   int(1.1 * group.memory_limit / len(texts)) + 1)
+    assert sum(p.stat().st_size for p in world.documents.iterdir()) > group.memory_limit
+    assert world.alone() == 0, world.run()["problem"]
+    assert not world.fake.unexpected, world.fake.unexpected[0]
+    assert world.graph()["documents"] == 3 and machine.oom_kills(group) == group.oom_kills
+    peak = machine._int(machine._read(group.memory_file.parent / "memory.peak")) if group.memory_file else None
+    print(f"\nlimit {group.memory_limit >> 20} MB, corpus "
+          f"{sum(p.stat().st_size for p in world.documents.iterdir()) >> 20} MB, peak "
+          f"{peak >> 20 if peak else 'unknown'} MB")

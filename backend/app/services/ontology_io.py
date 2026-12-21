@@ -9,6 +9,7 @@ the local copies instead of fetching from the network.
 
 from __future__ import annotations
 
+import os
 import re
 import shutil
 import tempfile
@@ -632,10 +633,20 @@ def iter_documents(documents_dir: Path) -> Iterator[Path]:
     if not documents_dir.is_dir():
         raise NotADirectoryError(f"Not a directory: {documents_dir}")
     chosen = supervised.document_list()
+    if chosen is not None:
+        # A supervised run reads exactly the files it listed, through links
+        # too, but never one that now leads outside its approved folders.
+        roots = supervised.source_roots()
+        for name in sorted(chosen):
+            f = documents_dir / name
+            if roots and not any(r == (real := Path(os.path.realpath(f))) or r in real.parents for r in roots):
+                raise PermissionError(f"{name} now leads outside the approved folders; it is not read.")
+            if f.is_file():
+                yield f
+        return
     for f in sorted(documents_dir.rglob("*")):
         if f.is_file() and f.suffix.lower() in (".pdf", ".txt"):
-            if chosen is None or f.relative_to(documents_dir).as_posix() in chosen:
-                yield f
+            yield f
 
 
 def copy_to_version(src: Path, dst_dir: Path) -> Path:

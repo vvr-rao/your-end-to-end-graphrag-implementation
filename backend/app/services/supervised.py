@@ -92,6 +92,12 @@ def document_list() -> set[str] | None:
     return set(json.loads(Path(value).read_text(encoding="utf-8"))) if value else None
 
 
+def source_roots() -> list[Path]:
+    """The folders the run's files may lead into (empty: no rule)."""
+    value = os.environ.get("YEGI_SOURCE_ROOTS")
+    return [Path(r) for r in json.loads(value)] if value else []
+
+
 def report(**figures: Any) -> None:
     """What a command did, for the checks after it. Each call adds to the file."""
     folder = _run_dir()

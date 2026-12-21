@@ -1920,6 +1920,13 @@
       "nargs": "0",
       "required": false
      },
+     "--start-anyway": {
+      "action": "StoreTrueAction",
+      "choices": null,
+      "default": "False",
+      "nargs": "0",
+      "required": false
+     },
      "--structured-data": {
       "action": "StoreAction",
       "choices": null,

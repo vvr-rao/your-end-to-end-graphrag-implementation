@@ -487,9 +487,18 @@ def _win_mem_raw() -> tuple[int, int]:
 def _mem_mb() -> tuple[int, int]:
     """(available, total) MB on Linux, macOS or Windows. (-1,-1) if unknown.
 
-    Prefers psutil when the user happens to have it; otherwise uses each
-    platform's own interface rather than adding a dependency for one function.
+    Inside a container the container's memory limit applies, when it is lower
+    than the host's: a 2 GB container on a 16 GB host has 2 GB.
     """
+    from backend.app.ingestion import machine
+
+    return machine.limit_memory(_host_mem_mb(), machine.container())
+
+
+def _host_mem_mb() -> tuple[int, int]:
+    """The host's (available, total) MB. Prefers psutil when the user happens to
+    have it; otherwise uses each platform's own interface rather than adding a
+    dependency for one function."""
     try:
         import psutil  # optional, not a project dependency
 
@@ -582,9 +591,11 @@ def table_concurrency_for_budget(budget_mb: int) -> tuple[int, int]:
 # ~112 MB base, 4.3 KB per item. Linear in tokens on purpose: vocabularies
 # saturate (fitted exponent 0.75-0.91), so a large corpus lands BELOW this.
 # --------------------------------------------------------------------------- #
-BUILD_ITEMS_PER_1K_TOKENS = {"classes": 11.9, "instances": 32.2, "relations": 13.5}
-BUILD_PEAK_KB_PER_ITEM = 4.4
-BUILD_BASE_MB = 120
+from backend.app.ingestion.readiness import (  # noqa: E402 - one set of figures for both
+    BUILD_BASE_MB,
+    BUILD_ITEMS_PER_1K_TOKENS,
+    BUILD_PEAK_KB_PER_ITEM,
+)
 
 
 def build_memory_check(corpus_tokens: int, mem: tuple[int, int] | None = None) -> dict:

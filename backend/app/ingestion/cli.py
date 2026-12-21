@@ -6,11 +6,19 @@ import asyncio
 import shutil
 import signal
 import sys
+from collections import Counter
 from pathlib import Path
 from typing import Any
 
-from backend.app.core.config import REPO_ROOT, app_config_path, config_file, get_settings, models_config_path
-from backend.app.ingestion import databases, estimates, inputs, rules
+from backend.app.core.config import (
+    REPO_ROOT,
+    app_config_path,
+    cache_root,
+    config_file,
+    get_settings,
+    models_config_path,
+)
+from backend.app.ingestion import databases, estimates, inputs, readiness, rules
 from backend.app.ingestion.control import Control, IngestError, LeaseLost, cost_figures, cost_text, new_run_id
 from backend.app.ingestion.engine import Engine, cancel, roll_back, settings_for_runs
 from backend.app.ingestion.gpu_steps import gpu_plan
@@ -50,6 +58,8 @@ def add_parser(sub: Any) -> None:
     s.add_argument("--accept-ontologies", action="store_true",
                    help="With --choose-for-me: continue without your review of the ontology.")
     s.add_argument("--skip-unreadable", action="store_true", help="Start although many files cannot be read.")
+    s.add_argument("--start-anyway", action="store_true",
+                   help="Start although the readiness check says this machine lacks memory or disk space.")
     s.add_argument("--output-dir", type=Path, default=Path("output_ontologies"))
     s.add_argument("--dry-run", action="store_true", help="Show the plan and stop. Nothing is paid for or stored.")
     s.add_argument("--yes", action="store_true", help="Do not ask before starting.")
@@ -128,14 +138,17 @@ async def _start(args: argparse.Namespace) -> int:
         _check_prices(settings)
     await _check_conversations(settings)
 
-    items = inputs.scan(args.documents) if args.documents else []
+    roots = inputs.roots_for(args.documents, settings_for_runs().get("source_roots")) if args.documents else []
+    found = inputs.survey(args.documents, roots, inputs.SampleLimits.from_config(settings_for_runs())) \
+        if args.documents else inputs.Survey([])
+    items = found.items
     figures = inputs.totals(items)
-    _show_files(items, figures)
-    bad = figures["unreadable"]
+    _show_files(items, figures, found.sample)
     if args.documents and not figures["documents"]:
         raise IngestError(f"There is no readable .pdf or .txt file in {args.documents}.")
-    if bad > 0.2 * (bad + figures["documents"]) and not args.skip_unreadable:
-        raise IngestError(f"{bad} of {bad + figures['documents']} files cannot be read. Correct them, or start with "
+    bad, opened = (found.sample.get("unreadable", 0), found.sample.get("files", 0)) if found.sample else (0, 0)
+    if opened and bad > 0.2 * opened and not args.skip_unreadable:
+        raise IngestError(f"{bad} of {opened} files read cannot be read. Correct them, or start with "
                           "--skip-unreadable.")
     tables = _tables(args.structured_data)
     ontology, classes = _ontology(args)
@@ -156,6 +169,8 @@ async def _start(args: argparse.Namespace) -> int:
         "mode": mode, "documents": str(args.documents.resolve()) if args.documents else None,
         "tables": str(args.structured_data.resolve()) if args.structured_data else None,
         "files": [i["path"] for i in items if i["status"] == "eligible"], "figures": figures, "data_tables": tables,
+        "sample": found.sample, "source_roots": [str(r) for r in roots],
+        "sources": {"documents": inputs.marks(args.documents, items)} if args.documents else {},
         "ontology": ontology, **decisions.values, "decisions": decisions.record, "outlier_sigma": args.outlier_sigma,
         "quota_bytes": facts.quota_bytes, "limits": config.get("choose_for_me") or {},
         "copy_database": reason is None, "test_run": figures["documents"] > few or tables > 1,
@@ -168,9 +183,17 @@ async def _start(args: argparse.Namespace) -> int:
         plan["gpu"] = gpu_plan(plan["estimate"], settings.models_config, config, names)
     except (OSError, ValueError) as exc:  # the test set is read for it
         raise IngestError(str(exc)) from exc
+    folder = (REPO_ROOT / (settings_for_runs().get("runs_dir") or ".runs/ingest") / run_id).resolve()
+    ready = readiness.check(plan, config, run_dir=folder, cache_dir=cache_root())
+    plan["readiness"] = {"verdict": ready.verdict, "blocked": ready.blocked, "warnings": ready.warnings}
     _show_plan(plan, decisions, names, reason)
+    for line in readiness.lines(ready):
+        print(line)
     if args.dry_run:
         return 0
+    if ready.blocked and not args.start_anyway:
+        raise IngestError("This machine cannot do the run as planned (see Readiness above). Fix it, or start with "
+                          "--start-anyway to try regardless.")
     if ask:
         plan["max_cost_usd"] = _ask_limit(saved, may_be_none=mode == rules.GUIDED)
         if plan["max_cost_usd"] is not None:
@@ -180,7 +203,6 @@ async def _start(args: argparse.Namespace) -> int:
     if not args.yes and sys.stdin.isatty() and not _yes("\nStart this run?"):
         return 0
 
-    folder = (REPO_ROOT / (settings_for_runs().get("runs_dir") or ".runs/ingest") / run_id).resolve()
     folder.mkdir(parents=True)
     # Settings changed while the run is going do not affect it.
     shutil.copyfile(config_file(app_config_path()), folder / "config.yaml")
@@ -350,17 +372,24 @@ def _yes(question: str) -> bool:
     return input(f"{question} [y/N] ").strip().lower() in ("y", "yes")
 
 
-def _show_files(items: list[dict[str, Any]], figures: dict[str, int]) -> None:
+def _show_files(items: list[dict[str, Any]], figures: dict[str, int], sample: dict[str, Any]) -> None:
     if not items:
         return
     low, high = figures["tokens_low"], figures["tokens_high"]
     tokens = f"{low:,}" if low == high else f"{low:,} to {high:,}"
-    print(f"Documents: {figures['documents']} can be read, about {tokens} tokens.")
+    if sample and not sample["all"]:
+        margins = ", ".join(f"{k} +/-{v}%" for k, v in sorted(sample["margin_percent"].items()) if v is not None)
+        print(f"Documents: {figures['documents']} listed; {sample['files']} of them read "
+              f"({sample['megabytes']} MB in {sample['seconds']} s), the rest estimated ({margins}).")
+        print(f"  About {tokens} tokens. Files that cannot be read are found while they are loaded, and left out.")
+    else:
+        print(f"Documents: {figures['documents']} can be read, about {tokens} tokens.")
     rest = [i for i in items if i["status"] != "eligible"]
     for i in rest[:20]:
         print(f"  not used: {i['path']} ({i['reason']})")
     if len(rest) > 20:
-        print(f"  ... and {len(rest) - 20} more")
+        kinds = Counter("." + i["kind"] if i["status"] == "unsupported" else i["status"] for i in rest[20:])
+        print(f"  ... and {len(rest) - 20} more: " + ", ".join(f"{n} {k}" for k, n in sorted(kinds.items())))
 
 
 def _show_plan(plan: dict[str, Any], decisions: rules.Decisions, names: list[str], no_copy: str | None) -> None:

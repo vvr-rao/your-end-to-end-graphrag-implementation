@@ -25,7 +25,7 @@ import yaml
 from backend.app.core.config import REPO_ROOT, get_settings
 from backend.app.core.files import atomic_write_json, atomic_write_text
 from backend.app.gpu import registry
-from backend.app.ingestion import databases, inputs
+from backend.app.ingestion import databases, inputs, machine
 from backend.app.ingestion.control import (
     Control,
     IngestError,
@@ -78,6 +78,13 @@ class Engine:
         self.lost = False
         self.spawned = spawned or (lambda name, process: None)  # tests interrupt here
         self.gpu: GpuSteps | None = None  # set for each session
+        self.group = machine.container()
+        pressure = self.settings.get("memory_pressure") or {}
+        self.slow_at = float(pressure.get("slow_at", 0.8))  # later steps start with half the requests
+        self.pause_at = float(pressure.get("pause_at", 0.9))  # the step is asked to stop, and the run pauses
+        self.memory_full: float | None = None  # the share in use when the step was stopped for memory
+        self.slowed = False
+        self.kills_before: int | None = None
 
     @property
     def copies(self) -> bool:
@@ -304,7 +311,7 @@ class Engine:
             await self.control.event(self.id, "retry", f"the database did not answer; again in {wait} s", stage=name)
             await asyncio.sleep(wait)
             return True
-        if kind == "memory" and tried == 1:
+        if kind in ("memory", "killed") and tried == 1 and self.memory_full is None:
             self._halve_concurrency()
             await self.control.event(self.id, "retry", "stopped by the system, probably out of memory; "
                                                        "again with half as many requests at a time", stage=name)
@@ -335,9 +342,12 @@ class Engine:
         if self.request:
             return {"kind": "request", "message": "Paused as requested. Finished work is saved; continue with "
                                                   "`ingest resume`."}
+        if self.memory_full is not None:
+            return {"kind": "memory", "message": f"Memory was {self.memory_full:.0%} full, so the step was stopped "
+                                                 "before the system would kill it. Finished work is saved; close "
+                                                 "other programs, then resume (with half as many requests at a time)."}
         if code in (-9, 137):
-            return {"kind": "memory", "message": "The system stopped the program twice, probably because memory ran "
-                                                 "out. Close other programs or lower `concurrency` in config.yaml."}
+            return self._killed()
         tail = _tail(log)
         if _DISK_FULL.search(tail):
             return {"kind": "disk", "message": "The disk is full. Free some space, then resume."}
@@ -356,6 +366,7 @@ class Engine:
             "DATABASE_URL": c.dsn, "CONTROL_DATABASE_URL": control_dsn(), "YEGI_BUDGET_RUN": self.id,
             "YEGI_RUN_DIR": str(self.folder), "YEGI_STAGE": name, "YEGI_SUPERVISED": "1",
             "YEGI_DOCUMENT_LIST": str(self.folder / "documents.json"),
+            "YEGI_SOURCE_ROOTS": json.dumps(self.plan.get("source_roots") or []),
             "APP_CONFIG_PATH": str(self.folder / "config.yaml"), "MODELS_CONFIG_PATH": str(self.folder / "models.yaml"),
             "PYTHONUNBUFFERED": "1", "PYTHONUTF8": "1",
             "PYTHONHASHSEED": "0"}  # a prompt built from a set must be the same after a restart
@@ -374,7 +385,8 @@ class Engine:
                    else {"start_new_session": True}))
         self.spawned(name, process)
         assert process.stdin is not None
-        asked, looked = False, time.monotonic()
+        asked, looked, measured = False, time.monotonic(), 0.0
+        self.memory_full, self.kills_before = None, machine.oom_kills(self.group) if self.group else None
         try:
             while process.poll() is None:
                 await asyncio.sleep(0.5)
@@ -382,10 +394,13 @@ class Engine:
                     with contextlib.suppress(Exception):  # the heartbeat decides when that database is gone
                         await self._warn_about_money()
                     looked = time.monotonic()
+                if time.monotonic() - measured > 2:
+                    measured = time.monotonic()
+                    await self._watch_memory(name)
                 if self.lost:
                     process.kill()
-                elif not asked and (self.request or (self.gpu is not None and self.gpu.due())):
-                    if not self.request:
+                elif not asked and (self.request or self.memory_full or (self.gpu is not None and self.gpu.due())):
+                    if not self.request and not self.memory_full:
                         self.gpu.out_of_time = True
                     asked = True
                     with contextlib.suppress(OSError):
@@ -400,6 +415,37 @@ class Engine:
             await self._warn_about_money()
         return process.returncode
 
+    async def _watch_memory(self, name: str) -> None:
+        """Under memory pressure: first make later steps lighter, then stop this one
+        before the system kills it (`ingestion.memory_pressure`)."""
+        now = machine.memory_in_use(self.group)
+        if now is None or self.memory_full is not None:
+            return
+        share, limit = now
+        if share >= self.pause_at:
+            self.memory_full = share
+            if not self.slowed:
+                self.slowed = True
+                self._halve_concurrency()
+            await self.control.event(self.id, "warning", f"memory is {share:.0%} full; the step is asked to stop "
+                                                         "after the replies it is waiting for", stage=name)
+        elif share >= self.slow_at and not self.slowed:
+            self.slowed = True
+            self._halve_concurrency()
+            await self.control.event(self.id, "warning", f"memory is {share:.0%} full (of {limit / 2**20:,.0f} MB); "
+                                                         "the next steps make half as many requests at a time",
+                                     stage=name)
+
+    def _killed(self) -> dict[str, Any]:
+        """A step the system killed: out of memory only when the container says so."""
+        after = machine.oom_kills(self.group) if self.group else None
+        if after is not None and self.kills_before is not None and after > self.kills_before:
+            limit = f" (the limit is {self.group.memory_limit / 2**20:,.0f} MB)" if self.group.memory_limit else ""
+            return {"kind": "memory", "message": f"The step ran out of memory and the system stopped it{limit}. "
+                                                 "Close other programs or lower `concurrency` in config.yaml."}
+        return {"kind": "killed", "message": "The system stopped the step; the cause is unknown (out of memory is one "
+                                             "possibility, another program is another). Finished work is saved."}
+
     async def _ready_for(self, stage: Stage) -> None:
         free, need = shutil.disk_usage(self.folder).free, int(self.settings.get("min_free_disk_mb", 500)) * 10**6
         if free < need:
@@ -408,13 +454,16 @@ class Engine:
         if stage.reads is None:
             return
         folder = Path(self.plan[stage.reads])
+        mark = (self.plan.get("sources") or {}).get(stage.reads)
         for _ in range(3):
-            if inputs.connected(folder):
+            if inputs.connected(folder, mark):
                 break
             await asyncio.sleep(float(self.settings.get("source_wait_seconds", 10)))
         else:
-            raise Stop("paused", "source", f"The folder {folder} is not connected. Connect it, then resume.")
-        if stage.reads == "documents" and (gone := inputs.changed(folder, await self.control.items(self.id))):
+            raise Stop("paused", "source", f"The folder {folder} is not connected, or is not the drive it was when the "
+                                           "run started. Connect it, then resume.")
+        roots = [Path(r) for r in self.plan.get("source_roots") or []] or None
+        if stage.reads == "documents" and (gone := inputs.changed(folder, await self.control.items(self.id), roots)):
             raise Stop("paused", "source", f"{len(gone)} documents changed or are missing since the run started: "
                                            f"{', '.join(gone[:5])}. Put them back, or cancel and start again.")
 
@@ -601,7 +650,8 @@ class Engine:
         await self.control.event(self.id, "chat", "CHAT is stopped until the graph is complete")
 
 
-_PAUSE = {"gpu", "credit", "key", "model", "outage", "request", "budget", "price", "memory", "disk", "database", "source"}
+_PAUSE = {"gpu", "credit", "key", "model", "outage", "request", "budget", "price", "memory", "killed", "disk",
+          "database", "source"}
 
 
 def _tail(path: Path, size: int = 20_000) -> str:

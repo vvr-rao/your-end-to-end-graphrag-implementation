@@ -77,6 +77,10 @@ chunking:
   # Batches are sequential, so a batch also runs at the speed of its SLOWEST
   # document -- one 60k-token doc holds up the other seven.
   streaming_batch_size: 8
+  # register-documents reads and stores documents in batches of at most this
+  # much text (MB), so a corpus larger than memory can be loaded. Documents
+  # within a batch are summarized in parallel.
+  register_batch_text_mb: 64
   # tiktoken encoding name. o200k_base matches GPT-4o family + recent embedding models.
   encoding: o200k_base
 
@@ -1221,7 +1225,26 @@ ingestion:
   max_pause_seconds: 60
   # Answers being written may finish first, for at most this long.
   answer_wait_seconds: 180
+  # A run pauses before the disk has less than this free, and does not start
+  # when the readiness check finds less than it needs plus this.
   min_free_disk_mb: 500
+  # Folders a link in the documents folder may lead into, besides that folder.
+  # A link to anywhere else is listed as "outside the approved folders" and
+  # never read.
+  source_roots: []
+  # A larger corpus is not opened file by file before the run: this sample is,
+  # spread over kinds and sizes, and the tokens of the rest are estimated from it.
+  sample:
+    files: 40
+    megabytes: 200
+    seconds: 60
+  # Shares of the memory limit (the container's, or this machine's). At
+  # slow_at the next steps make half as many requests at a time; at pause_at
+  # the step stops after the replies it waits for, and the run pauses before
+  # the system would kill it. File cache is not counted.
+  memory_pressure:
+    slow_at: 0.8
+    pause_at: 0.9
   # You are asked for the spending limit of each run, in USD. A value here is
   # suggested as the answer, and used when nobody can be asked (a script).
   # Every request reserves the most it can cost before it is sent, so a run stops
