@@ -165,7 +165,7 @@ async def _start(args: argparse.Namespace) -> int:
     names = stage_names(plan)
     try:
         plan["estimate"] = estimates.estimate(plan, items, settings.models_config, await _past_costs(args.dry_run))
-        plan["gpu"] = gpu_plan(plan["estimate"], settings.models_config, config)
+        plan["gpu"] = gpu_plan(plan["estimate"], settings.models_config, config, names)
     except (OSError, ValueError) as exc:  # the test set is read for it
         raise IngestError(str(exc)) from exc
     _show_plan(plan, decisions, names, reason)

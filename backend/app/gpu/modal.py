@@ -102,16 +102,19 @@ class ModalGpu:
         return out
 
     async def status(self, provider_id: str) -> Found:
-        def run() -> str:
+        """A call that has ended, however (returned, cancelled, hit its time limit, failed),
+        holds no GPU: gone. Only a call still waiting for its result runs."""
+        def run() -> tuple[str, str]:
             modal = self._modal()
             try:
                 modal.FunctionCall.from_id(provider_id).get(timeout=0)
-                return "gone"
-            except Exception as exc:  # still running: a TimeoutError, by name in some client versions
+                return "gone", "returned"
+            except Exception as exc:  # still running: a TimeoutError (not FunctionTimeoutError, which is an end)
                 if isinstance(exc, TimeoutError) or type(exc).__name__ == "TimeoutError":
-                    return "running"
-                return "gone" if "cancel" in str(exc).lower() or "terminat" in str(exc).lower() else "failed"
-        return Found(provider_id, "", await asyncio.to_thread(run))
+                    return "running", ""
+                return "gone", f"{type(exc).__name__}: {str(exc)[:200]}"
+        state, detail = await asyncio.to_thread(run)
+        return Found(provider_id, "", state, detail)
 
     async def endpoint(self, provider_id: str) -> Endpoint | None:
         info = next((v for v in (await self._entries()).values() if v.get("call") == provider_id), None)
@@ -120,6 +123,9 @@ class ModalGpu:
         return Endpoint("modal", base_url=str(info["url"]).rstrip("/") + "/v1")
 
     async def delete(self, provider_id: str) -> None:
+        if (await self.status(provider_id)).state == "gone":  # ended already: nothing to cancel
+            return
+
         def run() -> None:
             try:
                 self._modal().FunctionCall.from_id(provider_id).cancel(terminate_containers=True)
