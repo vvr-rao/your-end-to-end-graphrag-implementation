@@ -626,8 +626,27 @@ def load_ontology_files(
     return import_ontologies(owl_dict, stamp_provenance=stamp_provenance)
 
 
+def _inside(path: Path, roots: list[Path]) -> bool:
+    real = Path(os.path.realpath(path))
+    return any(r == real or r in real.parents for r in roots)
+
+
+def _approved_roots(documents_dir: Path) -> list[Path]:
+    """The documents folder and the folders in `ingestion.source_roots`."""
+    from backend.app.core.config import get_settings
+
+    extra = (get_settings().app_config.get("ingestion") or {}).get("source_roots") or []
+    return [Path(os.path.realpath(p)) for p in [documents_dir, *extra]]
+
+
 def iter_documents(documents_dir: Path) -> Iterator[Path]:
-    """Walk a documents folder, returning paths of .pdf and .txt files."""
+    """The .pdf and .txt files of a documents folder, which every step reads.
+
+    Hidden files and folders are skipped, and a file is read only where it
+    really is inside the documents folder or a folder in
+    `ingestion.source_roots`: a link to anywhere else is skipped (and named).
+    A run of `cli ingest` gives the exact list (`YEGI_DOCUMENT_LIST`).
+    """
     if not documents_dir.exists():
         raise FileNotFoundError(f"Documents folder not found: {documents_dir}")
     if not documents_dir.is_dir():
@@ -639,13 +658,21 @@ def iter_documents(documents_dir: Path) -> Iterator[Path]:
         roots = supervised.source_roots()
         for name in sorted(chosen):
             f = documents_dir / name
-            if roots and not any(r == (real := Path(os.path.realpath(f))) or r in real.parents for r in roots):
+            if roots and not _inside(f, roots):
                 raise PermissionError(f"{name} now leads outside the approved folders; it is not read.")
             if f.is_file():
                 yield f
         return
+    roots = _approved_roots(documents_dir)
     for f in sorted(documents_dir.rglob("*")):
-        if f.is_file() and f.suffix.lower() in (".pdf", ".txt"):
+        relative = f.relative_to(documents_dir)
+        if any(part.startswith(".") for part in relative.parts) or f.suffix.lower() not in (".pdf", ".txt"):
+            continue
+        if not _inside(f, roots):
+            print(f"[documents] {relative.as_posix()} is a link to a place outside the approved folders; not read "
+                  "(add that folder to ingestion.source_roots to allow it)")
+            continue
+        if f.is_file():
             yield f
 
 

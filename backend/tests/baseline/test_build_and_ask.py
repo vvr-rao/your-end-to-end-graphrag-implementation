@@ -7,6 +7,8 @@ tables are emptied. CI runs it on Linux."""
 from __future__ import annotations
 
 import json
+import shutil
+import sys
 from pathlib import Path
 
 import pytest
@@ -18,13 +20,13 @@ QUESTION = "Which organization sponsors the Lumen-1 trial?"
 
 
 
-async def _build_ontology(tmp_path: Path, expand: bool) -> Path:
+async def _build_ontology(tmp_path: Path, expand: bool, documents: Path = DATA / "texts") -> Path:
     from backend.app.services import pipeline_llm
     from backend.app.services.pipeline import run_merge
 
     merged = run_merge(input_ontologies=[DATA / "trials_ontology.zip"], output_root=tmp_path)
     run = pipeline_llm.expand_only_full_async if expand else pipeline_llm.prune_and_expand_async
-    return await run(input_folder=merged, documents_dir=DATA / "texts", output_root=tmp_path, max_hops=1,
+    return await run(input_folder=merged, documents_dir=documents, output_root=tmp_path, max_hops=1,
                      max_cost_usd=1.0, dry_run=False, compact_descriptions=False)
 
 
@@ -43,6 +45,31 @@ async def test_small_ontology_build(scripted, tmp_path: Path, operation: str) ->
     out = await _build_ontology(tmp_path, expand=operation == "expand-only")
     assert not scripted.unexpected, scripted.unexpected[0]
     check_snapshot("ontology_" + operation.replace("-", "_"), _summary(out))
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="links and file permissions differ on Windows")
+async def test_the_manifest_lists_only_the_documents_read(scripted, tmp_path: Path) -> None:
+    """A subfolder, hidden and unsupported files, and a link to a file outside
+    the approved folders: the manifest lists the three documents, and the file
+    outside is never opened (it cannot be read: opening it would fail)."""
+    docs = tmp_path / "docs"
+    shutil.copytree(DATA / "texts", docs)
+    (docs / "notes").mkdir()
+    (docs / "notes" / "readme.md").write_text("Not a document.", encoding="utf-8")
+    (docs / ".hidden.txt").write_text("Hidden.", encoding="utf-8")
+    secret = tmp_path / "private" / "diary.txt"
+    secret.parent.mkdir()
+    secret.write_text("Private notes that must never be read.", encoding="utf-8")
+    secret.chmod(0)
+    (docs / "diary.txt").symlink_to(secret)
+    try:
+        out = await _build_ontology(tmp_path / "out", expand=True, documents=docs)
+    finally:
+        secret.chmod(0o600)
+    assert not scripted.unexpected, scripted.unexpected[0]
+    manifest = json.loads((out / "manifest.json").read_text(encoding="utf-8"))
+    assert sorted(d["name"] for d in manifest["input_documents"]) == sorted(p.name for p in (DATA / "texts").iterdir())
+    assert all(d["sha256"] for d in manifest["input_documents"])
 
 
 async def test_small_graph_build_and_question(scripted, db, tmp_path: Path) -> None:

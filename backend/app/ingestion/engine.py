@@ -460,6 +460,11 @@ class Engine:
                 break
             await asyncio.sleep(float(self.settings.get("source_wait_seconds", 10)))
         else:
+            if mark and inputs.moved(folder, mark):
+                raise Stop("paused", "source", f"The folder {folder} has the same files but is on another device than "
+                                               "when the run started, as after a network share or a Docker Desktop "
+                                               "folder is mounted again. If it is the same folder, continue with "
+                                               f"`ingest resume {self.id} --accept-folder`.")
             raise Stop("paused", "source", f"The folder {folder} is not connected, or is not the drive it was when the "
                                            "run started. Connect it, then resume.")
         roots = [Path(r) for r in self.plan.get("source_roots") or []] or None

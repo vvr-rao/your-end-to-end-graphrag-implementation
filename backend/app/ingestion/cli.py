@@ -76,6 +76,10 @@ def add_parser(sub: Any) -> None:
                        help="Run id; without it, the unfinished run." if name != "rollback" else "Run id.")
         if name == "resume":
             _add_limit(a, "A new spending limit for the whole run, including what is already spent.")
+            a.add_argument("--accept-folder", action="store_true",
+                           help="The source folder is now on another device (a network share or Docker Desktop folder "
+                                "mounted again): continue if the files it was recognised by have the same size and "
+                                "content.")
             a.add_argument("--removed-class", action="append", metavar="ADDRESS=CHOICE",
                            help="What to do with a class that is in use but no longer in the ontology; see db-init --help.")
         if name == "resolve":
@@ -469,6 +473,14 @@ async def _resume(args: argparse.Namespace) -> int:
             plan["max_cost_usd"] = None
         if args.removed_class:
             plan["removed_classes"] = args.removed_class
+        if args.accept_folder:
+            for kind, mark in (plan.get("sources") or {}).items():
+                folder = Path(plan[kind])
+                new = inputs.accept_folder(folder, mark)
+                if new["device"] != mark["device"]:
+                    plan["sources"][kind] = new
+                    await control.event(run["id"], "decision", f"the {kind} folder {folder} was accepted on another "
+                                                               "device: the files it is recognised by are the same")
         await control.update(run["id"], plan=plan)
         return await _work(control, run["id"])
 

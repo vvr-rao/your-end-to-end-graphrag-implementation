@@ -4765,7 +4765,9 @@ async def _run(
         version_dir,
         operation=operation,
         parent_version=input_folder,
-        input_documents=sorted(documents_dir.rglob("*")) if documents_dir.exists() else [],
+        # The documents this run read, as every step lists them: never a folder,
+        # a hidden or unsupported file, or a link leading outside the approved folders.
+        input_documents=list(ontology_io.iter_documents(documents_dir)) if documents_dir.exists() else [],
         model_ids={
             task: f"{spec['provider']}/{spec['model']}"
             for task, spec in router._tasks.items()

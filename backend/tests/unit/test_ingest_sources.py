@@ -38,10 +38,10 @@ def test_cgroup_v2_limits_inside_a_container(tmp_path: Path) -> None:
                   "memory.events": "low 0\nhigh 0\nmax 3\noom 1\noom_kill 2\n"})
     g = machine.container(base, proc)
     assert g is not None and g.version == "v2"
-    assert g.memory_limit == 1 << 30 and g.memory_used == 500 << 20  # file cache is not counted
+    assert g.memory_limit == 1 << 30 and g.memory_used == 540 << 20  # inactive file cache is not counted
     assert g.cpus == 1.5 and g.oom_kills == 2
-    assert machine.limit_memory((16000, 32000), g) == (524, 1024)  # the container, not the 32 GB host
-    assert machine.memory_in_use(g) == (500 / 1024, 1 << 30)
+    assert machine.limit_memory((16000, 32000), g) == (484, 1024)  # the container, not the 32 GB host
+    assert machine.memory_in_use(g) == (540 / 1024, 1 << 30)
 
 
 def test_cgroup_v2_a_parent_limit_applies(tmp_path: Path) -> None:
@@ -74,7 +74,7 @@ def test_cgroup_v1_limits(tmp_path: Path) -> None:
                   "cpu/cpu.cfs_quota_us": "-1", "cpu/cpu.cfs_period_us": "100000"})
     g = machine.container(base, proc)
     assert g is not None and g.version == "v1"
-    assert g.memory_limit == 2 << 30 and g.memory_used == 768 << 20 and g.cpus == 2.0 and g.oom_kills == 1
+    assert g.memory_limit == 2 << 30 and g.memory_used == 924 << 20 and g.cpus == 2.0 and g.oom_kills == 1
 
 
 def test_no_control_group_means_the_host(tmp_path: Path) -> None:
@@ -183,7 +183,7 @@ def test_a_folder_on_another_drive_or_without_its_files_is_not_connected(tmp_pat
     mark = inputs.marks(docs, inputs.scan(docs))
     assert inputs.connected(docs, mark)
     assert not inputs.connected(docs, mark | {"device": mark["device"] + 1})
-    (docs / mark["known"][0]).unlink()
+    (docs / mark["known"][0]["path"]).unlink()
     assert not inputs.connected(docs, mark)
 
 
@@ -293,3 +293,24 @@ def test_readiness_blocks_on_disk_and_reads_host_memory_without_a_container(tmp_
     unknown = readiness.check(_plan(10_000), {}, run_dir=tmp_path, cache_dir=tmp_path, group=None, host=None,
                               disk=_Disk(50 * 10**9))
     assert not unknown.blocked and unknown.warnings and unknown.verdict.startswith("READY, 1")
+
+
+def test_a_folder_mounted_again_is_accepted_only_with_the_same_files(tmp_path: Path) -> None:
+    """A network share or Docker Desktop folder mounted again gets another
+    device number: accepted when the known files have the same size and content."""
+    docs = _corpus(tmp_path)
+    mark = inputs.marks(docs, inputs.scan(docs))
+    assert len(mark["known"]) == 3 and all(k["sha256"] for k in mark["known"])
+    elsewhere = mark | {"device": mark["device"] + 1}  # as recorded before the share was mounted again
+    assert not inputs.connected(docs, elsewhere) and inputs.moved(docs, elsewhere)
+    accepted = inputs.accept_folder(docs, elsewhere)
+    assert accepted["device"] == mark["device"] and inputs.connected(docs, accepted)
+    known = docs / mark["known"][0]["path"]
+    text = known.read_text(encoding="utf-8")
+    known.write_text(text[::-1], encoding="utf-8")  # same size, other content
+    assert not inputs.moved(docs, elsewhere)
+    with pytest.raises(IngestError, match="other content"):
+        inputs.accept_folder(docs, elsewhere)
+    known.unlink()
+    with pytest.raises(IngestError, match="missing"):
+        inputs.accept_folder(docs, elsewhere)

@@ -907,10 +907,46 @@ def test_a_corpus_larger_than_memory_completes(world: World) -> None:
         _large_pdf(world.documents / (t.stem + ".pdf"), t.read_text(encoding="utf-8"),
                    int(1.1 * group.memory_limit / len(texts)) + 1)
     assert sum(p.stat().st_size for p in world.documents.iterdir()) > group.memory_limit
-    assert world.alone() == 0, world.run()["problem"]
+    highest, done = [0], threading.Event()
+
+    def watch() -> None:  # the working set the run is judged by, as the engine reads it
+        while not done.wait(0.5):
+            highest[0] = max(highest[0], machine.memory_used(group) or 0)
+
+    watcher = threading.Thread(target=watch, daemon=True)
+    watcher.start()
+    try:
+        assert world.alone() == 0, world.run()["problem"]
+    finally:
+        done.set()
+        watcher.join()
     assert not world.fake.unexpected, world.fake.unexpected[0]
     assert world.graph()["documents"] == 3 and machine.oom_kills(group) == group.oom_kills
     peak = machine._int(machine._read(group.memory_file.parent / "memory.peak")) if group.memory_file else None
     print(f"\nlimit {group.memory_limit >> 20} MB, corpus "
-          f"{sum(p.stat().st_size for p in world.documents.iterdir()) >> 20} MB, peak "
+          f"{sum(p.stat().st_size for p in world.documents.iterdir()) >> 20} MB, highest working set "
+          f"{highest[0] >> 20} MB ({highest[0] / group.memory_limit:.0%}), peak with all file cache "
           f"{peak >> 20 if peak else 'unknown'} MB")
+
+
+def test_a_folder_mounted_again_continues_only_when_accepted(short: Short) -> None:
+    """Only the device number changes, as when a network share or a Docker
+    Desktop folder is mounted again: the run pauses and names --accept-folder,
+    which continues it; with a known file changed, it is refused."""
+    from backend.app.ingestion.cli import FAILED
+
+    short.on_start = lambda stage, process: process.kill()
+    assert short.begin(EXPAND) == 3
+    short.on_start = lambda stage, process: None
+    started = len(short.processes)
+    short.control("UPDATE runs SET plan = jsonb_set(plan, '{sources,documents,device}', "
+                  "to_jsonb((plan #>> '{sources,documents,device}')::bigint + 1))")
+    assert short.ingest("resume") == 3
+    assert "--accept-folder" in short.run()["problem"]["message"] and len(short.processes) == started
+    known = short.documents / short.run()["plan"]["sources"]["documents"]["known"][0]["path"]
+    original = known.read_bytes()
+    known.write_bytes(original[::-1])  # same size, other content
+    assert short.ingest("resume", "--accept-folder") == FAILED and len(short.processes) == started
+    known.write_bytes(original)
+    assert short.ingest("resume", "--accept-folder") == 0, short.run()["problem"]
+    assert any("accepted on another device" in e["message"] for e in short.control("SELECT * FROM events"))

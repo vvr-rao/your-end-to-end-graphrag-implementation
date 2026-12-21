@@ -254,9 +254,12 @@ def changed(documents: Path, items: list[dict[str, Any]], roots: list[Path] | No
 
 
 def marks(folder: Path, items: list[dict[str, Any]]) -> dict[str, Any]:
-    """What recognises the folder later: its drive, and a few of its files."""
-    files = [i["path"] for i in items if i["status"] not in NOT_USED][:KNOWN_FILES]
-    return {"device": os.stat(folder).st_dev, "known": files}
+    """What recognises the folder later: its drive, and a few of its files with
+    their size and content (the smallest ones, so hashing them is quick)."""
+    usable = sorted((i for i in items if i["status"] not in NOT_USED and i["size"]), key=lambda i: (i["size"], i["path"]))
+    known = [{"path": i["path"], "size": i["size"], "sha256": i["sha256"] or sha256_of_file(folder / i["path"])}
+             for i in usable[:KNOWN_FILES]]
+    return {"device": os.stat(folder).st_dev, "known": known}
 
 
 def connected(folder: Path, mark: dict[str, Any] | None = None) -> bool:
@@ -269,6 +272,35 @@ def connected(folder: Path, mark: dict[str, Any] | None = None) -> bool:
                 return False
         if mark is None:
             return True
-        return os.stat(folder).st_dev == mark["device"] and all((folder / p).exists() for p in mark["known"])
+        return os.stat(folder).st_dev == mark["device"] and all((folder / k["path"]).exists() for k in mark["known"])
     except OSError:
         return False
+
+
+def not_the_same(folder: Path, mark: dict[str, Any]) -> str | None:
+    """Why the folder is not the one the run started with, judged by its known
+    files' size and content alone; None when they all match."""
+    for k in mark["known"]:
+        path = folder / k["path"]
+        try:
+            if path.stat().st_size != k["size"] or sha256_of_file(path) != k["sha256"]:
+                return f"{k['path']} has other content than when the run started"
+        except OSError:
+            return f"{k['path']} is missing"
+    return None if mark["known"] else "the run knows no file to recognise it by"
+
+
+def moved(folder: Path, mark: dict[str, Any]) -> bool:
+    """The same files, but on another device number: a network share or a Docker
+    Desktop folder mounted again. Only `ingest resume --accept-folder` continues."""
+    try:
+        return os.stat(folder).st_dev != mark["device"] and not_the_same(folder, mark) is None
+    except OSError:
+        return False
+
+
+def accept_folder(folder: Path, mark: dict[str, Any]) -> dict[str, Any]:
+    """The mark with the folder's new device, if its known files are the same."""
+    if (why := not_the_same(folder, mark)) is not None:
+        raise IngestError(f"{folder} is not accepted as the run's folder: {why}.")
+    return mark | {"device": os.stat(folder).st_dev}

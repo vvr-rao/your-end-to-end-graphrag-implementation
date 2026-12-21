@@ -1755,6 +1755,13 @@
      }
     },
     "resume": {
+     "--accept-folder": {
+      "action": "StoreTrueAction",
+      "choices": null,
+      "default": "False",
+      "nargs": "0",
+      "required": false
+     },
      "--max-cost-usd": {
       "action": "StoreAction",
       "choices": null,

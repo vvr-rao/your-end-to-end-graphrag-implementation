@@ -1241,7 +1241,8 @@ ingestion:
   # Shares of the memory limit (the container's, or this machine's). At
   # slow_at the next steps make half as many requests at a time; at pause_at
   # the step stops after the replies it waits for, and the run pauses before
-  # the system would kill it. File cache is not counted.
+  # the system would kill it. Inactive file cache is not counted (as Docker
+  # and Kubernetes count memory).
   memory_pressure:
     slow_at: 0.8
     pause_at: 0.9

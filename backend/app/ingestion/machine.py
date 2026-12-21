@@ -21,7 +21,7 @@ _UNLIMITED = 1 << 60  # cgroup v1 writes a huge number for "no limit"
 class Container:
     """Limits from the control group. None means no limit is set there."""
     memory_limit: int | None  # bytes
-    memory_used: int | None  # bytes in use, without the file cache the kernel frees before it kills anything
+    memory_used: int | None  # bytes in use, without inactive file cache (as Docker and Kubernetes count)
     cpus: float | None
     oom_kills: int | None  # processes the kernel killed for memory in this group so far
     version: str  # 'v2' or 'v1'
@@ -66,9 +66,9 @@ def _groups(base: Path, own: str) -> list[Path]:
 
 
 def _working_set(usage: Path | None, cache_key: str) -> int | None:
-    """Memory in use minus the file cache: the kernel frees cache before it kills
-    anything, and reading a large corpus fills it, so counting it makes a busy
-    container look full. (`docker stats` leaves out only the inactive part.)"""
+    """Memory in use minus inactive file cache, the working set Docker and
+    Kubernetes report. Not all file cache: it includes shared memory, which
+    cannot be freed, and recently used cache is freed only under pressure."""
     if usage is None:
         return None
     used = _int(_read(usage))
@@ -104,7 +104,7 @@ def _v2(base: Path, own: str) -> Container | None:
             cpus = q / p
     memory_file = memory_file or next((g / "memory.current" for g in groups if (g / "memory.current").exists()), None)
     events_file = events_file or next((g / "memory.events" for g in groups if (g / "memory.events").exists()), None)
-    return Container(limit, _working_set(memory_file, "file"), cpus,
+    return Container(limit, _working_set(memory_file, "inactive_file"), cpus,
                      _oom_kills(events_file) if events_file else None, "v2", memory_file, events_file)
 
 
@@ -124,7 +124,7 @@ def _v1(base: Path, proc_cgroup: Path) -> Container | None:
         q, p = _int(_read(g / "cpu.cfs_quota_us")), _int(_read(g / "cpu.cfs_period_us"))
         if q and q > 0 and p and (cpus is None or q / p < cpus):
             cpus = q / p
-    return Container(limit, _working_set(memory_file, "total_cache"), cpus, _oom_kills(oom_file), "v1",
+    return Container(limit, _working_set(memory_file, "total_inactive_file"), cpus, _oom_kills(oom_file), "v1",
                      memory_file, oom_file)
 
 
@@ -138,7 +138,7 @@ def container(base: Path = CGROUP, proc_cgroup: Path = PROC_SELF_CGROUP) -> Cont
 
 def memory_used(group: Container) -> int | None:
     """The group's memory in use now, re-read (for watching a run)."""
-    return _working_set(group.memory_file, "file" if group.version == "v2" else "total_cache")
+    return _working_set(group.memory_file, "inactive_file" if group.version == "v2" else "total_inactive_file")
 
 
 def oom_kills(group: Container) -> int | None:
