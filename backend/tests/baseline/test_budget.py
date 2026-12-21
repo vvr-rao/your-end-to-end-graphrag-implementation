@@ -189,6 +189,29 @@ async def test_a_restart_while_reserved(ledger) -> None:
 
 
 @needs_database
+async def test_a_rented_model_never_leaves_a_request_to_resolve(ledger) -> None:
+    """Live test 2026-12-21: two replies of the rented model broke off and were listed
+    for `ingest resolve` at "at most $0.0000". The GPU's hours pay for them."""
+    with pytest.raises(httpx.ReadTimeout):
+        await ask(4, error=httpx.ReadTimeout("no reply"), model="modal/qwen27b")
+    with pytest.raises(httpx.ReadTimeout):
+        await ask(4, error=httpx.ReadTimeout("no reply"))  # a paid model: may have been billed
+    insert = ("INSERT INTO charges (run_id, stage, task, provider, model, reserved_usd, holder) VALUES "
+              "(:r, 's', 't', 'p', :m, :u, :h)")
+    await ledger.all(insert, r=RUN, m="modal/qwen27b", u=0.0, h="dead")    # a stage program that died
+    await ledger.all(insert, r=RUN, m="new-model", u=None, h="dead")       # unknown price
+    await ledger.all(insert, r=RUN, m="modal/qwen27b", u=0.0, h="stopped")  # the run stopped
+    await budget.abandon("dead")
+    await ledger.close_open_charges(RUN)
+    rows = await ledger.all("SELECT model, state, usd FROM charges ORDER BY id")
+    assert [(r["model"], r["state"]) for r in rows] == [
+        ("modal/qwen27b", "released"), ("m", "uncertain"), ("modal/qwen27b", "released"),
+        ("new-model", "uncertain"), ("modal/qwen27b", "released")]
+    assert all(r["usd"] == 0 for r in rows if r["state"] == "released")
+    assert (await ledger.budget(RUN))["uncertain_calls"] == 2
+
+
+@needs_database
 async def test_a_limit_of_one_step(ledger, monkeypatch: pytest.MonkeyPatch) -> None:
     await ledger.set_limits(RUN, None, {"s": 5.0})
     await ask(4, 3)

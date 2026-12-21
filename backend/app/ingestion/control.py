@@ -222,7 +222,9 @@ class Control:
     async def close_open_charges(self, run_id: str) -> None:
         """Nothing of this run is working: what was sent and not answered is uncertain."""
         # A GPU's reservation is settled when the provider confirms it is gone (backend/app/gpu).
-        await self.all("UPDATE charges SET state = 'uncertain', closed_at = now() WHERE run_id = :r AND state = 'reserved' "
+        from backend.app.services.budget import OPEN_TO_UNCERTAIN
+
+        await self.all("UPDATE charges SET " + OPEN_TO_UNCERTAIN + " WHERE run_id = :r AND state = 'reserved' "
                        "AND holder NOT LIKE 'gpu:%'", r=run_id)
 
     async def resolve(self, run_id: str, *, charged: bool) -> tuple[int, float | None]:
