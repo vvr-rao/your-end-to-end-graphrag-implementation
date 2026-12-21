@@ -13,6 +13,7 @@ from typing import Any
 
 from backend.app.ingestion.rules import KEEP, SUBSET
 from backend.app.ingestion.stages import TEST
+from backend.app.services.dedicated_model import PLACEHOLDER
 from backend.app.services.prices import is_rented, price_of
 
 EMBEDDING = "embeddings"
@@ -127,7 +128,7 @@ def estimate(plan: dict[str, Any], items: list[dict[str, Any]], models: dict[str
     for k, models_of in p.unknown.items():
         stages.setdefault(k, {"low": 0.0, "expected": 0.0, "high": 0.0})["unknown"] = sorted(models_of)
     return {"stages": stages, **{n: round(sum(s[n] for s in stages.values()), 2) for n in ("low", "expected", "high")},
-            "unknown": sorted(set().union(*p.unknown.values())), "rented": sorted(p.rented), "from_past_runs": bool(past)}
+            "unknown": sorted(set().union(*p.unknown.values())), "rented": sorted(p.rented), "gpu_tokens": {k: [round(v) for v in t] for k, t in p.gpu_tokens.items()}, "from_past_runs": bool(past)}
 
 
 class _Pricing:
@@ -137,6 +138,7 @@ class _Pricing:
         self.stages: dict[str, list[float]] = {}
         self.unknown: dict[str, set[str]] = {}  # of each step
         self.rented: set[str] = set()
+        self.gpu_tokens: dict[str, list[float]] = {}  # (read, written) by the rented model, expected
 
     def add(self, stage: str, uses: dict[str, Use], tokens: tuple[float, ...] = (0, 0, 0), times: int = 1) -> None:
         for task, use in uses.items():
@@ -162,6 +164,10 @@ class _Pricing:
             return
         if is_rented(model):
             self.rented.add(task)
+            if model == PLACEHOLDER:
+                tokens = self.gpu_tokens.setdefault(stage, [0.0, 0.0])
+                tokens[0] += used[1][0]
+                tokens[1] += used[1][1]
         total = self.stages.setdefault(stage, [0.0, 0.0, 0.0])
         for n, (read, written) in enumerate(used):
             # Per request nothing here is long enough for a long-prompt price.
@@ -204,7 +210,8 @@ def lines(e: dict[str, Any], cap: float | None) -> list[str]:
     if e["unknown"]:
         out.append(f"  Unknown cost, because the price is not known: {', '.join(e['unknown'])}. Add it under `prices:` in models.yaml.")
     if e["rented"]:
-        out.append("  Not included: GPU time. It is not counted yet.")
+        out.append("  Not included: the rented GPU. Before renting it the run stops and shows its rate, longest time "
+                   "and most it can cost, which is then reserved from the limit.")
     if cap is None:
         out.append("There is no spending limit.")
     else:

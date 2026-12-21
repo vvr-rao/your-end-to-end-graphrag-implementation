@@ -109,6 +109,22 @@ CONTROL: list[str] = [
         ON s.run_id = r.id GROUP BY r.id;
     DROP TABLE spending;
     """,
+    # GPU rentals. A row is written, and committed, before the provider is asked to
+    # create anything: its tag finds what was created even if the id was never saved.
+    # `state`: approved -> intended -> starting -> running -> stopping -> stopped, or
+    # expired (an approval never used) or failed (nothing was created).
+    """
+    CREATE TABLE installation (id text PRIMARY KEY CHECK (id <> ''), created_at timestamptz NOT NULL DEFAULT now());
+    CREATE TABLE rentals (
+      id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, run_id text NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
+      tag text UNIQUE, provider text NOT NULL, offer jsonb NOT NULL, terms jsonb NOT NULL,
+      state text NOT NULL CHECK (state IN ('approved', 'expired', 'intended', 'starting', 'running', 'stopping',
+                                           'stopped', 'failed')),
+      approved_by text NOT NULL, approved_at timestamptz NOT NULL DEFAULT now(), deadline timestamptz,
+      provider_id text, created_at timestamptz, ready_at timestamptz, stop_asked_at timestamptz,
+      stopped_at timestamptz, usd double precision, note text, updated_at timestamptz NOT NULL DEFAULT now());
+    CREATE INDEX rentals_open_idx ON rentals (run_id) WHERE state NOT IN ('stopped', 'failed', 'expired');
+    """,
 ]
 
 

@@ -1239,6 +1239,26 @@ ingestion:
   # Another program may continue a run when the first gave no sign for this long.
   lease_seconds: 60
   runs_dir: .runs/ingest
+  # A rented GPU (DeepInfra mode). Each rental is approved by you, with its rate,
+  # longest time and most it can cost, which is reserved from the spending limit.
+  gpu:
+    # Tried in this order. Another provider needs its own approval.
+    providers: [deepinfra, modal]
+    # While a review waits for you, the GPU waits this long, then is released.
+    # 0 releases it at once.
+    review_idle_seconds: 300
+    # An approval not used within this long expires.
+    approval_valid_seconds: 900
+    # How often the watchdog checks (scripts/modal_watchdog.py; its schedule says
+    # 5 minutes). It may stop a DeepInfra GPU this late, so that time is reserved.
+    watchdog_interval_seconds: 300
+    # Time a provider takes to confirm a deletion, reserved as well.
+    stop_seconds: 300
+    # true: never rent DeepInfra without the watchdog, even when you acknowledge it.
+    hard_cap: false
+    # Speed of the rented model, used to estimate its hours.
+    output_tokens_per_second: 2000
+    input_tokens_per_second: 20000
 
 # What CHOOSE FOR ME decides when neither the run nor `ingestion` above says.
 # Up to both limits the ontology is expanded from all documents, above either

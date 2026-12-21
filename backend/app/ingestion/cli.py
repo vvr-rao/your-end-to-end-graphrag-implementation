@@ -13,6 +13,7 @@ from backend.app.core.config import REPO_ROOT, app_config_path, config_file, get
 from backend.app.ingestion import databases, estimates, inputs, rules
 from backend.app.ingestion.control import Control, IngestError, LeaseLost, cost_figures, cost_text, new_run_id
 from backend.app.ingestion.engine import Engine, cancel, roll_back, settings_for_runs
+from backend.app.ingestion.gpu_steps import gpu_plan
 from backend.app.ingestion.stages import classes_in, stage_names, statistics_lines
 from backend.app.services.prices import is_rented, without_price
 
@@ -73,6 +74,11 @@ def add_parser(sub: Any) -> None:
             billed.add_argument("--not-charged", action="store_true", help="They were not: release what is held for them.")
         if name == "approve":
             a.add_argument("--apply-edits", action="store_true", help="Apply the changes made in Protégé after listing them.")
+            a.add_argument("--gpu-hours", type=float, metavar="HOURS",
+                           help="For a GPU: the longest it may run, its start included. It is then stopped.")
+            a.add_argument("--unprotected", action="store_true",
+                           help="For a DeepInfra GPU: rent it although the watchdog is not running. A power or network "
+                                "failure can then leave it billing past its limit.")
         if name == "preview-again":
             a.add_argument("--outlier-sigma", type=float, required=True)
     p.set_defaults(func=run_command)
@@ -159,6 +165,7 @@ async def _start(args: argparse.Namespace) -> int:
     names = stage_names(plan)
     try:
         plan["estimate"] = estimates.estimate(plan, items, settings.models_config, await _past_costs(args.dry_run))
+        plan["gpu"] = gpu_plan(plan["estimate"], settings.models_config, config)
     except (OSError, ValueError) as exc:  # the test set is read for it
         raise IngestError(str(exc)) from exc
     _show_plan(plan, decisions, names, reason)
@@ -192,8 +199,11 @@ def _check_models(settings: Any) -> None:
     tasks = settings.models_config.get("tasks") or {}
     waiting = sorted(t for t, spec in tasks.items() if "__DEEPINFRA_FLASH_MODEL__" in str(spec.get("model")))
     if waiting:
-        raise IngestError("This preset needs a rented GPU for " + ", ".join(waiting) + ". Start one with "
-                          "scripts/gpu_provision.py up, then start this run. (Renting from here is not built yet.)")
+        from backend.app.gpu import registry
+
+        if not registry.providers():
+            raise IngestError("This preset needs a rented GPU for " + ", ".join(waiting) + ". Add DEEPINFRA_API_KEY, or "
+                              "MODAL_TOKEN_ID and MODAL_TOKEN_SECRET, to .env.")
     keys = {"openai": "openai_api_key", "groq": "groq_api_key", "anthropic": "anthropic_api_key",
             "deepinfra": "deepinfra_api_key", "modal": "modal_llm_base_url"}
     missing = sorted({keys[p].upper() for spec in tasks.values()
@@ -507,9 +517,13 @@ async def _preview_again(args: argparse.Namespace) -> int:
 async def _approve(args: argparse.Namespace) -> int:
     async def use(control: Control, run: dict[str, Any]) -> int:
         problem = run["problem"] or {}
+        if run["leased"] and "gpu_wait_until" in problem:  # the session waits with the GPU
+            return await _approve_while_waiting(control, run, args)
         if run["status"] != "awaiting user":
             raise IngestError(f"Run {run['id']} is not waiting for an approval ({run['status']}).")
         stage = problem["stage"]
+        if problem["kind"] == "gpu":
+            return await _approve_gpu(control, run, args)
         if problem["kind"] == "pause":
             await control.approve(run["id"], stage, "pause", by="the user")
             return await _work(control, run["id"])
@@ -520,6 +534,45 @@ async def _approve(args: argparse.Namespace) -> int:
         return await _work(control, run["id"])
 
     return await _with_run(args, use)
+
+
+async def _approve_while_waiting(control: Control, run: dict[str, Any], args: argparse.Namespace) -> int:
+    stage = run["problem"]["stage"]
+    if stage.endswith("ontology") or stage == "review-table-classes":
+        await _apply_edits(control, run, args.apply_edits)
+    subject = Engine(control, run).subject_of(stage)[0]
+    # The waiting session claims the same row when its time is up: one of the two wins.
+    won = await control.one("UPDATE runs SET problem = problem - 'gpu_wait_until' WHERE id = :r "
+                            "AND problem ? 'gpu_wait_until' RETURNING id", r=run["id"])
+    await control.approve(run["id"], stage, subject, by="the user")
+    print("Approved. The running session continues with the GPU." if won else
+          f"Approved, but the GPU was just released. Continue with `ingest resume {run['id']}` when that session ends.")
+    return 0
+
+
+async def _approve_gpu(control: Control, run: dict[str, Any], args: argparse.Namespace) -> int:
+    """The terms are read again now, at the provider's rate now."""
+    import yaml
+
+    from backend.app.gpu import registry
+    from backend.app.gpu.providers import GpuError
+    from backend.app.gpu.rentals import Rentals, terms_lines
+    from backend.app.ingestion.gpu_steps import GpuSteps
+
+    engine = Engine(control, run)
+    config = yaml.safe_load((engine.folder / "config.yaml").read_text(encoding="utf-8")) or {}
+    steps = GpuSteps(engine, config, registry.providers())
+    steps.pending = [s["name"] for s in await control.stages(run["id"])
+                     if s["status"] not in ("completed", "completed with warnings", "skipped")]
+    try:
+        t = await steps.offer_terms(hours=args.gpu_hours, skip=run["problem"].get("skip"), unprotected=args.unprotected)
+    except GpuError as exc:
+        raise IngestError(str(exc)) from exc
+    print("\n".join(terms_lines(t)))
+    if sys.stdin.isatty() and not _yes("\nRent this GPU?"):
+        return NEEDS_USER
+    await Rentals(control, {}).approve(run["id"], t, by="the user")
+    return await _work(control, run["id"])
 
 
 async def _apply_edits(control: Control, run: dict[str, Any], confirmed: bool) -> None:
@@ -549,6 +602,7 @@ async def _status(args: argparse.Namespace) -> int:
                 print(f"{r['id']}  {r['status']:<24} {r['mode']:<14} {r['graph_database']}  {r['created_at']:%Y-%m-%d %H:%M}")
             if not runs:
                 print("No runs yet. Start one with `ingest start`.")
+            await _show_gpus(control, None)
             return 0
         run = await control.run(args.run)
         working = " (being worked on)" if run["leased"] else ""
@@ -563,10 +617,29 @@ async def _status(args: argparse.Namespace) -> int:
             said = (s["problem"] or s["result"] or {}).get("message", "")
             print(f"  {s['status']:<24} {s['name']:<28} {said}")
         _show_statistics(run["state"])
+        await _show_gpus(control, run["id"])
         await _show_money(control, run)
         return 0
     finally:
         await control.close()
+
+
+async def _show_gpus(control: Control, run_id: str | None) -> None:
+    """Rented GPUs: those that may be billing first, with how to stop them by hand."""
+    from backend.app.gpu.rentals import OPEN, Rentals, manual_stop
+
+    rent = Rentals(control, {})
+    rows = await rent.rows(run_id, states=(*OPEN, "stopped") if run_id else OPEN)
+    for g in rows:
+        o = g["offer"]
+        if g["state"] in OPEN:
+            print(f"GPU {g['state'].upper()} (run {g['run_id']}): {o['label']} from {g['provider']}, "
+                  f"${o['usd_per_hour']:.2f}/h, ${rent.cost_so_far(g):.2f} so far, stopped by "
+                  f"{g['deadline']:%Y-%m-%d %H:%M %Z} at the latest. Release it with `ingest pause {g['run_id']}`.")
+            if g["state"] == "stopping":
+                print("  " + manual_stop(g["provider"], g["provider_id"], g["tag"]))
+        else:
+            print(f"GPU stopped: {o['label']} from {g['provider']}, ${g['usd'] or 0:.2f}" + (f" ({g['note']})" if g["note"] else ""))
 
 
 async def _show_money(control: Control, run: dict[str, Any]) -> None:
@@ -582,5 +655,5 @@ async def _show_money(control: Control, run: dict[str, Any]) -> None:
         "SELECT stage, model, sum(calls) AS calls, sum(usd) AS usd, bool_or(usd IS NULL) AS unknown FROM charges "
         "WHERE run_id = :r AND state = 'settled' GROUP BY stage, model ORDER BY bool_or(usd IS NULL) DESC, sum(usd) DESC", r=run["id"])
     for s in rows[:15]:
-        usd = "unknown cost" if s["unknown"] else "GPU time, not counted" if is_rented(s["model"]) else f"${s['usd']:.4f}"
+        usd = "unknown cost" if s["unknown"] else "on the GPU" if is_rented(s["model"]) else f"${s['usd']:.4f}"
         print(f"  {usd}  {s['stage']}  {s['model']} ({s['calls']} calls)")
