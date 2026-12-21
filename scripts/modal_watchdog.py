@@ -55,28 +55,8 @@ def check() -> None:
     sys.path.insert(0, "/root")
     import yegi_watchdog as w
 
-    store = modal.Dict.from_name(w.STORE, create_if_missing=True)
-    rows = _deepinfra("GET", "/deploy/list")
-    rows = rows if isinstance(rows, list) else rows.get("deployments", [])
-    for installation in [k for k in store.keys() if not str(k).startswith("__")]:
-        mine = store.get(installation) or {"rentals": {}, "log": []}
-        stopped = []
-        for deploy_id, why in w.to_stop(rows, mine.get("rentals", {}), prefix=f"yegi-{installation}-", now=time.time()):
-            try:
-                _deepinfra("DELETE", f"/deploy/{deploy_id}")
-                stopped.append(deploy_id)
-                mine.setdefault("log", []).append({"at": time.time(), "deploy_id": deploy_id, "why": why})
-            except Exception as exc:
-                mine.setdefault("log", []).append({"at": time.time(), "deploy_id": deploy_id, "error": str(exc)[:200]})
-        for _ in range(20):  # confirm they are gone
-            left = [r for r in _deepinfra("GET", "/deploy/list") if str(r.get("deploy_id")) in stopped
-                    and r.get("status") != "deleted"] if stopped else []
-            if not left:
-                break
-            time.sleep(15)
-        mine["log"] = mine.get("log", [])[-50:]
-        store[installation] = mine
-    store[w.SEEN] = time.time()  # last: only a check that got this far counts
+    w.check(modal.Dict.from_name(w.STORE, create_if_missing=True),
+            lambda: _deepinfra("GET", "/deploy/list"), lambda deploy_id: _deepinfra("DELETE", f"/deploy/{deploy_id}"))
 
 
 def copy_key_to_modal(key: str) -> str | None:
@@ -115,16 +95,14 @@ def main(argv: list[str]) -> int:
         return __import__("subprocess").run([sys.executable, "-m", "modal", "deploy", __file__], env=env).returncode
     if argv[:1] == ["status"]:
         os.environ.update(env)
-        from backend.app.gpu.watchdog import SEEN, STORE
+        from backend.app.gpu.watchdog import SEEN, STORE, log_key, recorded
 
         store = modal.Dict.from_name(STORE, create_if_missing=True)
         seen = store.get(SEEN)
         print("watchdog: last check " + (f"{(time.time() - seen) / 60:.0f} min ago" if seen else "never"))
-        for installation, mine in store.items():
-            if str(installation).startswith("__"):
-                continue
-            print(f"installation {installation}: {len(mine.get('rentals', {}))} rentals recorded")
-            for entry in mine.get("log", [])[-10:]:
+        for installation, rentals in recorded(list(store.items())).items():
+            print(f"installation {installation}: {len(rentals)} rentals recorded")
+            for entry in (store.get(log_key(installation)) or [])[-10:]:
                 print(f"  {time.strftime('%Y-%m-%d %H:%M', time.localtime(entry['at']))} {entry}")
         return 0
     print(__doc__)

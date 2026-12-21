@@ -294,6 +294,7 @@ def test_keep_secret_and_a_missing_key(watchdog_script: Any, capsys: pytest.Capt
 
 def test_the_scheduled_check_reports_itself_and_deletes_only_what_it_should(
         watchdog_script: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The Modal function as deployed, with the store and DeepInfra stood in."""
     import time
 
     from backend.app.gpu import watchdog as w
@@ -311,21 +312,116 @@ def test_the_scheduled_check_reports_itself_and_deletes_only_what_it_should(
             deleted.append(path.rsplit("/", 1)[1])
             next(d for d in deployments if d["deploy_id"] == deleted[-1])["status"] = "deleted"
             return {}
-        return deployments
+        return {"deployments": [dict(d) for d in deployments]}  # the other shape of the reply
 
     monkeypatch.setattr(watchdog_script, "_deepinfra", deepinfra)
     watchdog_script.check()  # a new account: nothing recorded yet, and the check still says it ran
     assert deleted == [] and time.time() - watchdog_script.store[w.SEEN] < 5
 
-    watchdog_script.store["0123abcd"] = {"rentals": {
-        MINE + "r-1": {"deadline": time.time() - 1, "beat": time.time()},
-        MINE + "r-2": {"deadline": time.time() + 3600, "beat": time.time()}}, "log": []}
+    store = watchdog_script.store
+    store[w.installation_key("0123abcd")] = {"at": time.time()}
+    store[w.rental_key("0123abcd", MINE + "r-1")] = {"deadline": time.time() - 1, "beat": time.time()}
+    store[w.rental_key("0123abcd", MINE + "r-2")] = {"deadline": time.time() + 3600, "beat": time.time()}
     watchdog_script.check()
-    assert deleted == ["old"]
-    assert watchdog_script.store["0123abcd"]["log"][-1]["why"] == "past its deadline"
+    assert deleted == ["old"] and store[w.log_key("0123abcd")][-1]["why"] == "past its deadline"
 
     dog = w.Watchdog("0123abcd", "t", "s")
-    monkeypatch.setattr(dog, "_store", lambda: watchdog_script.store)
+    monkeypatch.setattr(dog, "_store", lambda: store)
     assert asyncio.run(dog.healthy())
-    watchdog_script.store[w.SEEN] = time.time() - 3600
+    store[w.SEEN] = time.time() - 3600
     assert not asyncio.run(dog.healthy())
+
+
+class Account:
+    """DeepInfra's deployments, and a run that records a rental and then creates it."""
+
+    def __init__(self, store: dict[str, Any]) -> None:
+        from backend.app.gpu import watchdog as w
+
+        self.dog = w.Watchdog("0123abcd", "t", "s")
+        self.dog._store = lambda: store  # type: ignore[method-assign]
+        self.deployments: list[dict[str, Any]] = []
+        self.deleted: list[str] = []
+        self.during_list: Any = None
+        self.during_delete: Any = None
+
+    def rent(self, n: int, *, deadline_in: float = 3600) -> None:
+        import time
+
+        tag = MINE + f"r-{n}"
+        asyncio.run(self.dog.register(tag, time.time() + deadline_in))
+        self.deployments.append({"deploy_id": f"d{n}", "model_name": "u/" + tag, "status": "deploying"})
+
+    def list(self) -> list[dict[str, Any]]:
+        rows = [dict(d) for d in self.deployments]  # what DeepInfra answered at this moment
+        if self.during_list:
+            self.during_list(), setattr(self, "during_list", None)
+        return rows
+
+    def delete(self, deploy_id: str) -> None:
+        self.deleted.append(deploy_id)
+        self.deployments = [d for d in self.deployments if d["deploy_id"] != deploy_id]
+        if self.during_delete:
+            self.during_delete(), setattr(self, "during_delete", None)
+
+
+def test_a_rental_recorded_during_a_check_survives_it_and_the_next() -> None:
+    from backend.app.gpu import watchdog as w
+
+    class Store(dict):
+        during_read: Any = None
+
+        def items(self) -> Any:
+            snapshot = list(super().items())
+            if self.during_read:
+                self.during_read(), setattr(self, "during_read", None)
+            return snapshot
+
+    store = Store()
+    account = Account(store)
+    account.rent(1, deadline_in=-1)  # one to delete, so the check writes its log
+    account.during_list = lambda: account.rent(2)    # recorded and created while the check lists
+    store.during_read = lambda: account.rent(3)      # while it reads the records
+    account.during_delete = lambda: account.rent(4)  # and while it deletes
+    assert w.check(store, account.list, account.delete, sleep=lambda _: None) == {"0123abcd": ["d1"]}
+    assert all(w.rental_key("0123abcd", MINE + f"r-{n}") in store for n in (2, 3, 4))
+    assert w.check(store, account.list, account.delete, sleep=lambda _: None) == {"0123abcd": []}
+    assert account.deleted == ["d1"] and {d["deploy_id"] for d in account.deployments} == {"d2", "d3", "d4"}
+
+
+def test_a_check_never_writes_a_runs_keys_and_a_run_never_writes_the_checks() -> None:
+    from backend.app.gpu import watchdog as w
+
+    class Watched(dict):
+        def __init__(self) -> None:
+            super().__init__()
+            self.writer = ""
+            self.writes: list[tuple[str, str]] = []
+
+        def __setitem__(self, key: str, value: Any) -> None:
+            self.writes.append((self.writer, key))
+            super().__setitem__(key, value)
+
+    store = Watched()
+    account = Account(store)
+    store.writer = "run"
+    account.rent(1, deadline_in=-1)
+    account.rent(2)
+    asyncio.run(account.dog.beat(MINE + "r-2"))
+    store.writer = "check"
+    w.check(store, account.list, account.delete, sleep=lambda _: None)
+    store.writer = "run"
+    asyncio.run(account.dog.forget(MINE + "r-1"))
+    check_keys = {w.SEEN, w.log_key("0123abcd")}
+    assert all((k in check_keys) == (who == "check") for who, k in store.writes)
+
+
+def test_a_deletion_not_confirmed_is_logged() -> None:
+    from backend.app.gpu import watchdog as w
+
+    store: dict[str, Any] = {}
+    account = Account(store)
+    account.rent(1, deadline_in=-1)
+    stuck = dict(account.deployments[0])
+    w.check(store, lambda: [stuck], account.delete, sleep=lambda _: None, confirm_tries=2)
+    assert store[w.log_key("0123abcd")][-1]["error"] == "not confirmed gone: d1"
