@@ -39,6 +39,9 @@ jobs:
         uses: astral-sh/setup-uv@v5
         with:
           enable-cache: true
+          # The fake server, started with `uv run`, runs to the end of the job
+          # and holds uv's cache, so pruning it afterwards fails.
+          prune-cache: false
 
       - name: Install the host-side helpers
         run: uv sync --frozen --python 3.12
@@ -63,6 +66,7 @@ jobs:
         run: |
           nohup uv run python -m backend.tests.containers.check serve --port 18080 \
             --models .ci/models.yaml --status .ci/fake.json > .ci/fake.log 2>&1 &
+          echo $! > .ci/fake.pid
           for i in $(seq 1 60); do [ -f .ci/models.yaml ] && [ -f .ci/fake.json ] && break; sleep 1; done
           cat .ci/fake.log
 
@@ -159,7 +163,9 @@ jobs:
 
       - name: Clean up
         if: always()
-        run: $COMPOSE --profile tools --profile upgrade down -v --remove-orphans || true
+        run: |
+          $COMPOSE --profile tools --profile upgrade down -v --remove-orphans || true
+          [ -f .ci/fake.pid ] && kill "$(cat .ci/fake.pid)" 2>/dev/null || true
 
   postgres-upgrade:
     name: Postgres 16 -> 17 upgrade
