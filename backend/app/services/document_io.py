@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -61,20 +62,29 @@ def text_legibility(text: str) -> float:
     return sum(1 for w in words if w in _STOPWORDS) / len(words)
 
 
+@contextmanager
+def open_pdf(path: Path) -> Iterator[PdfReader]:
+    """A PdfReader that reads the file as it needs it. Given a path, pypdf reads
+    the whole file into memory first, and a PDF's bulk is its pictures, which
+    reading text never needs: a 400 MB PDF would cost 400 MB."""
+    with open(path, "rb") as fh:
+        yield PdfReader(fh)
+
+
 def pdf_fonts_lack_tounicode(path: Path, max_pages: int = 8) -> int:
     """Count /Type0 fonts with no /ToUnicode CMap -- the structural cause of
     unrecoverable extraction. Advisory only (used to explain WHY, not to decide)."""
     n = 0
     try:
-        reader = PdfReader(str(path))
-        for page in reader.pages[:max_pages]:
-            fonts = page.get("/Resources", {}).get("/Font", {})
-            if hasattr(fonts, "get_object"):
-                fonts = fonts.get_object()
-            for key in fonts:
-                font = fonts[key].get_object()
-                if font.get("/Subtype") == "/Type0" and "/ToUnicode" not in font:
-                    n += 1
+        with open_pdf(path) as reader:
+            for page in reader.pages[:max_pages]:
+                fonts = page.get("/Resources", {}).get("/Font", {})
+                if hasattr(fonts, "get_object"):
+                    fonts = fonts.get_object()
+                for key in fonts:
+                    font = fonts[key].get_object()
+                    if font.get("/Subtype") == "/Type0" and "/ToUnicode" not in font:
+                        n += 1
     except Exception:
         return 0
     return n
@@ -110,15 +120,15 @@ def read_pdf(path: Path) -> str:
     """Extract text from a PDF. Pages are joined with double newlines so the
     paragraph-aware chunker can detect breaks. PDFs without extractable text
     (scanned images) return empty strings — caller should warn or skip."""
-    reader = PdfReader(str(path))
     pages: list[str] = []
-    for page in reader.pages:
-        try:
-            text = page.extract_text() or ""
-        except Exception:
-            text = ""
-        if text.strip():
-            pages.append(text)
+    with open_pdf(path) as reader:
+        for page in reader.pages:
+            try:
+                text = page.extract_text() or ""
+            except Exception:
+                text = ""
+            if text.strip():
+                pages.append(text)
     return "\n\n".join(pages)
 
 
@@ -178,13 +188,13 @@ def preflight_documents(documents_dir: Path, *, sample_pages: int = 10) -> list[
     for path in iter_documents(documents_dir):
         try:
             if path.suffix.lower() == ".pdf":
-                reader = PdfReader(str(path))
                 parts: list[str] = []
-                for page in reader.pages[:sample_pages]:
-                    try:
-                        parts.append(page.extract_text() or "")
-                    except Exception:
-                        continue
+                with open_pdf(path) as reader:
+                    for page in reader.pages[:sample_pages]:
+                        try:
+                            parts.append(page.extract_text() or "")
+                        except Exception:
+                            continue
                 text = "\n".join(parts)
             elif path.suffix.lower() == ".txt":
                 text = read_text_file(path)

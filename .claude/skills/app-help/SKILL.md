@@ -92,6 +92,11 @@ only after the user approves that one rental (`ingest approve`, `--gpu-hours`); 
 most possible cost is reserved from the limit, and it is released after the last step
 that needs it, on any stop and at its deadline. DeepInfra GPUs need the watchdog
 (`scripts/modal_watchdog.py deploy`) or `--unprotected`. Never approve a GPU for the user.
+Before starting, the plan's Readiness lines check memory (the container's limit when
+there is one) and disk space; a run that does not fit does not start. Only .pdf and
+.txt are read; links leading outside the documents folder (or `ingestion.source_roots`)
+are never followed; an unplugged drive pauses the run; at 90% memory a step stops
+and the run pauses (`ingestion.memory_pressure`).
 Only `cli ingest` enforces a spending limit for the whole run. The older commands
 have only the cap of their own step (`--max-cost-usd`, where it exists), which is
 checked after money is spent, and do not count GPU time.

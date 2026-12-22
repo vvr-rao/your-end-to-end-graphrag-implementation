@@ -135,8 +135,14 @@ async def ingest_documents_folder(
     summarization_method: str | None = None,
     eval_rounds: int | None = None,
     mine_aliases: bool = True,
+    batch_text_mb: float | None = None,
 ) -> IngestSummary:
     """Ingest every supported file in `folder`. See module docstring.
+
+    Documents are read and stored in batches of at most `batch_text_mb` of text
+    (`chunking.register_batch_text_mb`, 64 by default), so a corpus larger than
+    memory can be loaded. A corpus smaller than one batch is one batch, as before.
+    The graph version moves once for the whole call.
 
     `full_text_chunks` (default False): in ADDITION to the summary chunks
     (kind='summary', what gets embedded + used by entity/artifact extraction),
@@ -145,29 +151,64 @@ async def ingest_documents_folder(
     citations); entity/artifact extraction still runs over summary chunks only.
     Default off → byte-identical output to before.
     """
-    docs = list(load_documents(folder))
-    found = len(docs)
-    if limit is not None:
-        docs = docs[:limit]
-    if not any(d.text.strip() for d in docs):
+    if batch_text_mb is None:
+        batch_text_mb = float((_app_config().get("chunking") or {}).get("register_batch_text_mb", 64))
+    t0 = time.time()
+    total = IngestSummary()
+    seen = 0
+    for docs in _batches(load_documents(folder), limit, int(batch_text_mb * 1024 * 1024)):
+        seen += len(docs)
+        part = await ingest_documents(
+            docs, dry_run=dry_run, summarization_threshold=summarization_threshold, chunk_size=chunk_size,
+            chunk_overlap=chunk_overlap, concurrency=concurrency, extract_tables=extract_tables,
+            table_vision=table_vision, full_text_chunks=full_text_chunks,
+            summarization_method=summarization_method, eval_rounds=eval_rounds, mine_aliases=False, bump=False)
+        _add(total, part)
+    total.docs_found = seen
+    if not seen:
         print(f"[ingest] no documents to process in {folder}")
-        return IngestSummary(docs_found=found)
-    summary = await ingest_documents(
-        docs,
-        dry_run=dry_run,
-        summarization_threshold=summarization_threshold,
-        chunk_size=chunk_size,
-        chunk_overlap=chunk_overlap,
-        concurrency=concurrency,
-        extract_tables=extract_tables,
-        table_vision=table_vision,
-        full_text_chunks=full_text_chunks,
-        summarization_method=summarization_method,
-        eval_rounds=eval_rounds,
-        mine_aliases=mine_aliases,
-    )
-    summary.docs_found = found
-    return summary
+        return total
+    changed = total.docs_inserted or total.docs_restored
+    if changed and not dry_run:
+        async with session_scope() as session:
+            total.new_graph_version = await bump_version(session)
+    if changed and mine_aliases and not dry_run:
+        total.alias_refresh_failed = not await _refresh_aliases("ingest")
+    total.wall_seconds = time.time() - t0
+    return total
+
+
+def _app_config() -> dict[str, Any]:
+    return get_settings().app_config or {}
+
+
+def _batches(docs: Any, limit: int | None, max_bytes: int) -> Any:
+    """Documents in groups of at most `max_bytes` of text (at least one each)."""
+    batch: list[LoadedDocument] = []
+    size = n = 0
+    for doc in docs:
+        if limit is not None and n >= limit:
+            break
+        n += 1
+        length = len(doc.text.encode("utf-8"))
+        if batch and size + length > max_bytes:
+            yield batch
+            batch, size = [], 0
+        batch.append(doc)
+        size += length
+    if batch:
+        yield batch
+
+
+_SUMMED = ("docs_skipped_existing", "docs_inserted", "docs_restored", "docs_repaired", "chunks_inserted",
+           "edges_inserted", "tables_inserted", "table_extract_cost_usd", "summarization_cost_usd",
+           "embedding_cost_usd", "total_cost_usd")
+
+
+def _add(total: IngestSummary, part: IngestSummary) -> None:
+    for name in _SUMMED:
+        setattr(total, name, getattr(total, name) + getattr(part, name))
+    total.per_doc_chunks.extend(part.per_doc_chunks)
 
 
 async def ingest_documents(
@@ -185,12 +226,16 @@ async def ingest_documents(
     eval_rounds: int | None = None,
     mine_aliases: bool = True,
     in_transaction: Callable[[Any, dict[str, uuid.UUID]], Awaitable[None]] | None = None,
+    bump: bool = True,
 ) -> IngestSummary:
     """Ingest documents that are already loaded.
 
     `in_transaction(session, {document IRI: id})` runs inside the transaction
     that stores the documents, before it commits: `update_document` switches
     versions there, so either both happen or neither does.
+
+    `bump=False` leaves the graph version alone: the caller moves it once after
+    storing several batches.
     """
     t0 = time.time()
     summary = IngestSummary(docs_found=len(docs))
@@ -265,7 +310,8 @@ async def ingest_documents(
             if revivable:
                 await restore_documents(session, list(revivable.values()))
                 summary.docs_restored = len(revivable)
-                summary.new_graph_version = await bump_version(session)
+                if bump:
+                    summary.new_graph_version = await bump_version(session)
         if extract_tables and tables_pending:
             print(f"[ingest] {len(tables_pending)} document(s) still need their tables")
             by_iri = {r[0]: r[2] for r in rows}
@@ -472,8 +518,9 @@ async def ingest_documents(
             summary, table_vision=table_vision,
         )
 
-    async with session_scope() as session:
-        summary.new_graph_version = await bump_version(session)
+    if bump:
+        async with session_scope() as session:
+            summary.new_graph_version = await bump_version(session)
 
     summary.total_cost_usd = (
         summary.summarization_cost_usd

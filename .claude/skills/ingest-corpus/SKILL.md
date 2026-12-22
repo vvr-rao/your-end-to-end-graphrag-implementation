@@ -291,6 +291,15 @@ otherwise ask — never scan+pick). Discuss the options with the user:
   with `--from-fulltext`** (see the full-text-consistency rule above) — decide this
   once, here.
 
+Documents are loaded in batches of `chunking.register_batch_text_mb` of text (64), and
+PDFs are read page by page, so a corpus larger than memory loads; lower the value only
+if a run is killed for memory. With `cli ingest`, the plan's **Readiness** lines say
+whether memory and disk suffice before anything starts (a container's own memory
+limit counts); report a BLOCKED line to the user as it is, and never add
+`--start-anyway` for them. Links in the documents folder are followed only into it or
+into `ingestion.source_roots`; tell the user which files are listed as "outside the
+approved folders" rather than adding a root yourself.
+
 **Smoke-test** with `--limit 5`, review, then scale. Add `--no-mine-aliases` to the
 smoke test only (see the alias note below). Launch detached (single-line command;
 choose a fresh `RUN_ID`, e.g. `register_docs_<date+time>`):
