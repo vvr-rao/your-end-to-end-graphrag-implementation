@@ -96,7 +96,7 @@ def test_ontologies_are_copied_by_name_and_private_files_stay_out() -> None:
 def test_files_run_inside_linux_keep_lf_endings() -> None:
     """.gitattributes keeps them LF in a Windows checkout too (this test runs there)."""
     files = [ROOT / "backend" / "Dockerfile", ROOT / "frontend" / "Dockerfile", ROOT / "docker-compose.yml",
-             *sorted((ROOT / "docker").glob("*"))]
+             *sorted(p for p in (ROOT / "docker").rglob("*") if p.is_file() and "__pycache__" not in p.parts)]
     for f in files:
         assert b"\r\n" not in f.read_bytes(), f
 

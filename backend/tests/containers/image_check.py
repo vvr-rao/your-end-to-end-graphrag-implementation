@@ -84,7 +84,7 @@ def check(image: str) -> dict:
     problems: list[str] = []
     python_packages: list[dict[str, str]] = []
     system_packages: list[dict[str, str]] = []
-    found = {"LICENSE": False, "NOTICE": False}
+    found = {"LICENSE": False, "NOTICE": False, "THIRD_PARTY_NOTICES": False}
     files = 0
     try:
         export = subprocess.Popen(["docker", "export", container], stdout=subprocess.PIPE)

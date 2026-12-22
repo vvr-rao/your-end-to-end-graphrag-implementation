@@ -6,7 +6,8 @@
 #   ingestion  the ingestion engine, CLI, scripts and core ontologies
 #              (`docker build --target ingestion`, or docker-compose.yml).
 # Both run as a non-root user, pin their base images and tools, and carry
-# LICENSE and NOTICE. Only files named below are copied (see .dockerignore).
+# LICENSE, NOTICE and THIRD_PARTY_NOTICES. Only files named below are copied
+# (see .dockerignore).
 # =============================================================================
 ARG PYTHON_IMAGE=python:3.12.16-slim-bookworm
 
@@ -58,9 +59,29 @@ RUN mkdir -p /data/cache && chown -R yegi:yegi /data
 LABEL org.opencontainers.image.licenses="Apache-2.0" \
       org.opencontainers.image.source="https://github.com/vvr-rao/your-end-to-end-graphrag-implementation"
 
+# --- THIRD_PARTY_NOTICES, from what each image contains ---------------------
+# Lists every Python and Debian package with version, license and source, the
+# option used for multi-licensed ones (docker/licenses/choices.json) and the
+# full LGPL and MPL texts. Fails the build on a GPL-only or AGPL package outside
+# the base system, an unrecorded choice, a reasoner file, or an LGPL/MPL
+# package that was modified or copied into YEGI's code.
+FROM app AS chat-notices
+COPY --from=chat-packages /opt/venv /opt/venv
+COPY docker/licenses /licenses
+RUN python /licenses/third_party_notices.py --image chat --out /THIRD_PARTY_NOTICES \
+      --site-packages /opt/venv/lib/python3.12/site-packages --dpkg /var/lib/dpkg/status --yegi-code /app
+
+FROM app AS ingestion-notices
+COPY --from=ingestion-packages /opt/venv /opt/venv
+COPY scripts ./scripts
+COPY docker/licenses /licenses
+RUN python /licenses/third_party_notices.py --image ingestion --out /THIRD_PARTY_NOTICES \
+      --site-packages /opt/venv/lib/python3.12/site-packages --dpkg /var/lib/dpkg/status --yegi-code /app
+
 # --- INGESTION ----------------------------------------------------------------
 FROM app AS ingestion
 COPY --from=ingestion-packages /opt/venv /opt/venv
+COPY --from=ingestion-notices /THIRD_PARTY_NOTICES ./
 COPY scripts ./scripts
 # The core ontologies only, by name: never the whole source_ontologies folder,
 # which can hold local copies of ontologies that may not be redistributed.
@@ -86,6 +107,7 @@ ENTRYPOINT ["python", "-m", "backend.app.ingestion.container"]
 # --- CHAT (last: the default target) -------------------------------------------
 FROM app AS chat
 COPY --from=chat-packages /opt/venv /opt/venv
+COPY --from=chat-notices /THIRD_PARTY_NOTICES ./
 USER yegi
 # Render sets PORT; docker-compose.yml uses 8000.
 ENV PORT=8000
