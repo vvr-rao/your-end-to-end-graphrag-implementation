@@ -13,11 +13,13 @@ from __future__ import annotations
 
 import argparse
 import email.parser
+import io
 import json
 import re
 import subprocess
 import sys
 import tarfile
+import zipfile
 from pathlib import Path
 from typing import IO
 
@@ -29,7 +31,23 @@ NEVER = (re.compile(r"(^|/)\.env($|\.)"), re.compile(r"^app/backend/tests/"), re
 REFUSED = re.compile(r"AGPL|Affero|SSPL|Server Side Public|BUSL|Business Source|Commons Clause", re.I)
 GPL = re.compile(r"\bGPL|General Public License", re.I)
 LESSER = re.compile(r"LGPL|Lesser|Library General|MPL|Mozilla|MIT|BSD|Apache|ISC|PSF|Python Software", re.I)
-TEXT = (".owl", ".rdf", ".ttl", ".xml", ".json", ".jsonld", ".txt", ".zip", ".py", ".yaml", ".md", ".html", ".js")
+# Where ontology content can be: data files, archives and the UI's own files.
+# Not program code (.py): it may name the address in a comment, which is no copy of OCRe.
+DATA = (".owl", ".rdf", ".ttl", ".nt", ".n3", ".owx", ".xml", ".json", ".jsonld", ".txt", ".csv", ".yaml", ".yml",
+        ".html", ".js")
+
+
+def scan(path: str, data: bytes) -> list[str]:
+    """Problems in one file: OCRe's address in a data file, or OCRe inside an archive."""
+    name = path.rsplit("/", 1)[-1].lower()
+    if name.endswith(".zip"):
+        try:
+            with zipfile.ZipFile(io.BytesIO(data)) as z:
+                return [f"OCRe inside /{path}: {m}" for m in z.namelist()
+                        if any(OCRE_NAME.search(part) for part in m.split("/")) or OCRE_ADDRESS in z.read(m)]
+        except zipfile.BadZipFile:
+            return []
+    return [f"OCRe address inside /{path}"] if name.endswith(DATA) and OCRE_ADDRESS in data else []
 
 
 def _license(meta: str) -> str:
@@ -79,7 +97,7 @@ def check(image: str) -> dict:
                 name = path.rsplit("/", 1)[-1]
                 if name in found and (path.startswith("app/") or path.startswith("usr/share/licenses/yegi/")):
                     found[name] = True
-                if OCRE_NAME.search(name):
+                if any(OCRE_NAME.search(part) for part in path.split("/")):
                     problems.append(f"OCRe file: /{path}")
                 if any(r in path + "/" for r in REASONERS):
                     problems.append(f"reasoner bundled with Owlready2: /{path}")
@@ -100,10 +118,9 @@ def check(image: str) -> dict:
                     system_packages += _dpkg(f)
                 elif path == "lib/apk/db/installed":
                     system_packages += _apk(f)
-                elif (path.startswith("app/") or path.startswith("usr/share/nginx/")) and name.lower().endswith(TEXT) \
-                        and member.size < 200 << 20:
-                    if OCRE_ADDRESS in f.read():
-                        problems.append(f"OCRe address inside /{path}")
+                elif (path.startswith("app/") or path.startswith("usr/share/nginx/")) and member.size < 200 << 20 \
+                        and name.lower().endswith((*DATA, ".zip")):
+                    problems += scan(path, f.read())
         export.wait()
     finally:
         subprocess.run(["docker", "rm", container], capture_output=True)

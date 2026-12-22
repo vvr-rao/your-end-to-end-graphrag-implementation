@@ -135,6 +135,22 @@ def test_package_lists_are_read() -> None:
     assert not image_check.OCRE_NAME.search("procreate.txt")
 
 
+def test_ocre_is_found_in_data_and_archives_not_in_code_comments() -> None:
+    import io
+    import zipfile
+
+    address = b"<owl:Class rdf:about='http://purl.org/net/OCRe/study_design.owl#Trial'/>"
+    assert image_check.scan("app/source_ontologies/x.owl", address)
+    assert image_check.scan("app/data/graph.json", b'{"iri": "http://purl.org/net/OCRe/x"}')
+    assert not image_check.scan("app/backend/app/io.py", b"# covers http://purl.org/net/OCRe/<file>.owl imports")
+    assert not image_check.scan("app/core/viao.owl", b"<owl:Class rdf:about='https://example.org/x'/>")
+    for member, content in (("inner.owl", address), ("OCRe/readme.txt", b"hello")):
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as z:
+            z.writestr(member, content)
+        assert image_check.scan("app/x.zip", buffer.getvalue()), member
+
+
 def test_diagnose_names_keys_but_never_shows_them(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     from backend.app.core.config import get_settings
     from backend.app.ingestion import diagnose
