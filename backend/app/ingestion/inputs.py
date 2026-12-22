@@ -77,7 +77,8 @@ def listing(documents: Path, roots: list[Path] | None = None) -> list[dict[str, 
             return
         seen.add(real)
         try:
-            entries = sorted(os.scandir(folder), key=lambda e: e.name)
+            # Real entries before links: a folder reached both ways keeps its own path.
+            entries = sorted(os.scandir(folder), key=lambda e: (e.is_symlink(), e.name))
         except OSError as exc:
             out.append(_row(relative, None, "unreadable", f"the folder cannot be read: {exc.strerror or exc}"))
             return

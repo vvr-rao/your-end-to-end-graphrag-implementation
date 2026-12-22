@@ -1,36 +1,213 @@
+# =============================================================================
+# YEGI on your computer. Plain `docker compose` commands, the same in
+# PowerShell, zsh and bash:
+#
+#   docker compose up -d                  everything: ui, chat, ingestion, postgres
+#   docker compose up -d chat ui          CHAT only (and its database)
+#   docker compose run --rm ingestion diagnose
+#   docker compose --profile tools run --rm backup
+#   docker compose --profile tools run --rm -e YEGI_RESTORE=<folder> restore
+#   docker compose --profile upgrade run --rm pg-upgrade      (once: Postgres 16 -> 17)
+#
+# Ports are published on 127.0.0.1 only. Keys come from .env (copy
+# .env.example) and each service gets only the ones it needs: CHAT never
+# receives GPU or data-source keys. Data lives in named volumes, so
+# recreated containers keep it.
+# =============================================================================
+
+x-chat-keys: &chat-keys
+  OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+  ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+  GROQ_API_KEY: ${GROQ_API_KEY:-}
+  DEEPINFRA_API_KEY: ${DEEPINFRA_API_KEY:-}
+  LANGSMITH_API_KEY: ${LANGSMITH_API_KEY:-}
+
+x-databases: &databases
+  DATABASE_URL: ${YEGI_DATABASE_URL:-postgresql://ontologist:${POSTGRES_PASSWORD:-ontologist}@postgres:5432/ontologist}
+  CONVERSATIONS_DATABASE_URL: ${YEGI_CONVERSATIONS_DATABASE_URL:-postgresql://ontologist:${POSTGRES_PASSWORD:-ontologist}@postgres:5432/yegi_conversations}
+  BEARER_TOKEN: ${BEARER_TOKEN:?Set BEARER_TOKEN in .env (see .env.example)}
+  LOG_LEVEL: ${LOG_LEVEL:-INFO}
+
 services:
   postgres:
-    image: pgvector/pgvector:pg16
-    container_name: ontologist-postgres
+    image: pgvector/pgvector:0.8.7-pg17-bookworm
     restart: unless-stopped
     environment:
       POSTGRES_USER: ontologist
-      POSTGRES_PASSWORD: ontologist
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-ontologist}
       POSTGRES_DB: ontologist
     ports:
-      - "5432:5432"
+      - "127.0.0.1:${YEGI_POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - yegi_pg17_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ontologist -d ontologist"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  # One-shot: brings the database schema up to date, then gives conversations
+  # their own database. Safe to repeat; CHAT and INGESTION start after it.
+  migrate:
+    build: &chat-build
+      context: .
+      dockerfile: backend/Dockerfile
+      target: chat
+    image: yegi-chat:local
+    environment:
+      <<: *databases
+    command: ["sh", "-c", "python -m backend.app.cli db-migrate && python -m backend.app.cli conversation setup"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  chat:
+    build: *chat-build
+    image: yegi-chat:local
+    restart: unless-stopped
+    environment:
+      <<: [*databases, *chat-keys]
+      FRONTEND_ORIGIN: ${FRONTEND_ORIGIN:-http://localhost:${YEGI_UI_PORT:-8080},http://127.0.0.1:${YEGI_UI_PORT:-8080}}
+      ENV: ${ENV:-local}
+    ports:
+      - "127.0.0.1:${YEGI_CHAT_PORT:-8000}:8000"
+    volumes:
+      - ${YEGI_CONFIG_DIR:-./config}:/app/config:ro
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  ui:
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+      args:
+        VITE_API_BASE_URL: http://localhost:${YEGI_CHAT_PORT:-8000}
+    image: yegi-ui:local
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${YEGI_UI_PORT:-8080}:8080"
+    depends_on:
+      - chat
+
+  ingestion:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+      target: ingestion
+    image: yegi-ingestion:local
+    restart: unless-stopped
+    environment:
+      <<: [*databases, *chat-keys]
+      DEEPINFRA_FLASH_MODEL: ${DEEPINFRA_FLASH_MODEL:-}
+      DEEPINFRA_WATCHDOG_API_KEY: ${DEEPINFRA_WATCHDOG_API_KEY:-}
+      MODAL_TOKEN_ID: ${MODAL_TOKEN_ID:-}
+      MODAL_TOKEN_SECRET: ${MODAL_TOKEN_SECRET:-}
+      SEC_USER_AGENT: ${SEC_USER_AGENT:-}
+      FRED_API_KEY: ${FRED_API_KEY:-}
+      OPENFDA_API_KEY: ${OPENFDA_API_KEY:-}
+      BIOPORTAL_API_KEY: ${BIOPORTAL_API_KEY:-}
+      HF_TOKEN: ${HF_TOKEN:-}
+      YEGI_DOCUMENTS_DIR: /data/documents
+    ports:
+      - "127.0.0.1:${YEGI_INGESTION_PORT:-8100}:8100"
+    volumes:
+      # Your documents, read-only. A path in YEGI_DOCUMENTS (Windows: C:/Users/me/docs).
+      - ${YEGI_DOCUMENTS:-./source_documents}:/data/documents:ro
+      - ${YEGI_CONFIG_DIR:-./config}:/app/config:ro
+      - ${YEGI_CACHE:-yegi_cache}:/data/cache
+      - ${YEGI_RUNS:-yegi_runs}:/app/.runs
+      - ${YEGI_ONTOLOGIES:-yegi_ontologies}:/app/output_ontologies
+      - yegi_staging:/data/staging
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  # --- tools: `docker compose --profile tools run --rm <name>` ----------------
+  backup:
+    profiles: [tools]
+    image: pgvector/pgvector:0.8.7-pg17-bookworm
+    entrypoint: ["bash", "/yegi/backup.sh"]
+    environment:
+      PGHOST: postgres
+      PGUSER: ontologist
+      PGPASSWORD: ${POSTGRES_PASSWORD:-ontologist}
+    volumes:
+      - ./docker:/yegi:ro
+      - ${YEGI_BACKUPS:-./backups}:/backups
+      - yegi_cache:/volumes/cache:ro
+      - yegi_runs:/volumes/runs:ro
+      - yegi_ontologies:/volumes/ontologies:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  restore:
+    profiles: [tools]
+    image: pgvector/pgvector:0.8.7-pg17-bookworm
+    entrypoint: ["bash", "/yegi/restore.sh"]
+    environment:
+      PGHOST: postgres
+      PGUSER: ontologist
+      PGPASSWORD: ${POSTGRES_PASSWORD:-ontologist}
+      YEGI_RESTORE: ${YEGI_RESTORE:-}
+      YEGI_RESTORE_REPLACE: ${YEGI_RESTORE_REPLACE:-no}
+    volumes:
+      - ./docker:/yegi:ro
+      - ${YEGI_BACKUPS:-./backups}:/backups:ro
+      - yegi_cache:/volumes/cache
+      - yegi_runs:/volumes/runs
+      - yegi_ontologies:/volumes/ontologies
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  # --- upgrade: Postgres 16 (the old `postgres` service) -> 17 ----------------
+  # Stop everything first (`docker compose down`): the old database must not be
+  # running twice. The old volume is only read, and kept until you delete it.
+  postgres16:
+    profiles: [upgrade]
+    image: pgvector/pgvector:0.8.7-pg16-bookworm
+    environment:
+      POSTGRES_USER: ontologist
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-ontologist}
+      POSTGRES_DB: ontologist
     volumes:
       - ontologist_pg_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ontologist"]
+      test: ["CMD-SHELL", "pg_isready -U ontologist -d ontologist"]
       interval: 5s
       timeout: 5s
-      retries: 10
+      retries: 20
+    restart: "no"
 
-  redis:
-    image: redis:7-alpine
-    container_name: ontologist-redis
-    restart: unless-stopped
-    ports:
-      - "6379:6379"
+  pg-upgrade:
+    profiles: [upgrade]
+    image: pgvector/pgvector:0.8.7-pg17-bookworm
+    entrypoint: ["bash", "/yegi/pg-upgrade.sh"]
+    environment:
+      PGUSER: ontologist
+      PGPASSWORD: ${POSTGRES_PASSWORD:-ontologist}
+      OLD_HOST: postgres16
+      NEW_HOST: postgres
     volumes:
-      - ontologist_redis_data:/data
-    healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
-      interval: 5s
-      timeout: 3s
-      retries: 10
+      - ./docker:/yegi:ro
+      - ${YEGI_BACKUPS:-./backups}:/backups
+    depends_on:
+      postgres:
+        condition: service_healthy
+      postgres16:
+        condition: service_healthy
+    restart: "no"
 
 volumes:
+  yegi_pg17_data:
+  yegi_cache:
+  yegi_runs:
+  yegi_ontologies:
+  yegi_staging:
+  # Postgres 16's data from before M6; read only by the upgrade.
   ontologist_pg_data:
-  ontologist_redis_data:

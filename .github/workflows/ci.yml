@@ -158,6 +158,7 @@ jobs:
           backend/tests/unit/test_gpu_providers.py
           backend/tests/unit/test_gpu_steps.py
           backend/tests/unit/test_ingest_sources.py
+          backend/tests/unit/test_containers_static.py
           backend/tests/unit/test_evidence_heading_context.py
           backend/tests/unit/test_tpm_check.py
           backend/tests/unit/test_alias_mining.py

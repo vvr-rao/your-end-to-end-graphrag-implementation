@@ -1,0 +1,206 @@
+name: containers
+
+# Builds the images on amd64 and arm64 and runs them with docker compose:
+# a small graph built in INGESTION and one question to CHAT (inside Render's
+# 512 MB), data kept across recreated containers, backup and restore into
+# empty volumes, CHAT without INGESTION, and the Postgres 16 -> 17 upgrade.
+# No paid calls: the containers talk to a fake OpenAI server on the runner.
+# No image is pushed anywhere.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  compose:
+    name: compose (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 75
+    env:
+      COMPOSE: docker compose -f docker-compose.yml -f docker/compose.ci.yml
+      TOKEN: ci-container-token
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Install the host-side helpers
+        run: uv sync --frozen --python 3.12
+
+      - name: Settings for compose (no real keys)
+        run: |
+          mkdir -p .ci backups
+          printf 'BEARER_TOKEN=%s\nOPENAI_API_KEY=fake-key\nYEGI_DOCUMENTS=./backend/tests/fixtures/baseline/texts\n' "$TOKEN" > .env
+
+      - name: Build the images
+        run: |
+          $COMPOSE build --build-arg YEGI_COMMIT=${{ github.sha }} chat ingestion ui
+          docker image ls --format '{{.Repository}}:{{.Tag}}  {{.Size}}' | grep yegi- | tee .ci/image-sizes.txt
+
+      - name: Check the images (OCRe, reasoners, LICENSE and NOTICE, licenses)
+        run: |
+          for image in chat ingestion ui; do
+            uv run python -m backend.tests.containers.image_check yegi-$image:local --report .ci/licenses-$image.json
+          done
+
+      - name: Fake OpenAI server on the runner
+        run: |
+          nohup uv run python -m backend.tests.containers.check serve --port 18080 \
+            --models .ci/models.yaml --status .ci/fake.json > .ci/fake.log 2>&1 &
+          for i in $(seq 1 60); do [ -f .ci/models.yaml ] && [ -f .ci/fake.json ] && break; sleep 1; done
+          cat .ci/fake.log
+
+      - name: docker compose up -d (all four services)
+        run: |
+          $COMPOSE up -d
+          uv run python -m backend.tests.containers.check wait postgres chat ui ingestion
+          $COMPOSE ps
+          sleep 20  # CHAT settles after its first health check
+          uv run python -m backend.tests.containers.check memory "$($COMPOSE ps -q chat)" --label startup | tee .ci/memory-startup.json
+
+      - name: Diagnose, inside the INGESTION container
+        run: |
+          $COMPOSE run --rm ingestion diagnose
+          curl -sf -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8100/diagnose | python3 -m json.tool | head -40
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8100/diagnose)" = 401
+
+      - name: The ingestion engine plans a run with the core ontologies (dry run, no model calls)
+        run: |
+          $COMPOSE exec -T ingestion python -m backend.app.cli ingest start --documents /data/documents \
+            --core-only --choose-for-me --max-cost-usd 1 --dry-run
+
+      - name: Build a small graph in the INGESTION container
+        run: |
+          $COMPOSE exec -T ingestion python -m backend.tests.containers.build_graph \
+            --documents /data/documents --output /app/output_ontologies/ci | tail -c 600
+
+      - name: One question to CHAT, and its memory after the answer
+        run: |
+          uv run python -m backend.tests.containers.check ask --token "$TOKEN" --expect Norvane
+          uv run python -m backend.tests.containers.check memory "$($COMPOSE ps -q chat)" --label "after one answer" | tee .ci/memory-answer.json
+          test "$(docker inspect -f '{{.State.OOMKilled}}' "$($COMPOSE ps -q chat)")" = false
+
+      - name: No request went unanswered by the fake server
+        run: |
+          cat .ci/fake.json
+          python3 -c "import json,sys; d=json.load(open('.ci/fake.json')); sys.exit(1 if d['unexpected'] else 0)"
+
+      - name: The UI is served
+        run: curl -sf http://127.0.0.1:8080/ | grep -q 'id="root"'
+
+      - name: Data survives recreated containers
+        run: |
+          count() { $COMPOSE exec -T postgres psql -U ontologist -AtX -d "$1" -c "$2"; }
+          before="$(count ontologist 'SELECT count(*) FROM graphrag.documents') $(count ontologist 'SELECT count(*) FROM graphrag.entities') $(count yegi_conversations 'SELECT count(*) FROM graphrag.retrieval_runs')"
+          files_before="$($COMPOSE exec -T ingestion sh -c 'find /app/output_ontologies /data/cache -type f | wc -l')"
+          $COMPOSE up -d --force-recreate
+          uv run python -m backend.tests.containers.check wait postgres chat ui ingestion
+          after="$(count ontologist 'SELECT count(*) FROM graphrag.documents') $(count ontologist 'SELECT count(*) FROM graphrag.entities') $(count yegi_conversations 'SELECT count(*) FROM graphrag.retrieval_runs')"
+          files_after="$($COMPOSE exec -T ingestion sh -c 'find /app/output_ontologies /data/cache -type f | wc -l')"
+          echo "documents, entities, saved answers: $before -> $after; files in volumes: $files_before -> $files_after"
+          test "$before" = "$after" && test "$files_before" = "$files_after" && test "$(echo $before | cut -d' ' -f1)" -gt 0
+
+      - name: Backup, then restore into empty volumes
+        run: |
+          $COMPOSE --profile tools run --rm backup
+          name="$(ls backups)"
+          cat "backups/$name/manifest.json"
+          if $COMPOSE --profile tools run --rm -e YEGI_RESTORE="$name" restore; then
+            echo "restore should refuse while the data is still there"; exit 1
+          fi
+          $COMPOSE down -v
+          $COMPOSE up -d postgres
+          uv run python -m backend.tests.containers.check wait postgres
+          $COMPOSE --profile tools run --rm -e YEGI_RESTORE="$name" restore
+          $COMPOSE up -d
+          uv run python -m backend.tests.containers.check wait postgres chat ui ingestion
+          uv run python -m backend.tests.containers.check ask --token "$TOKEN" --expect Norvane
+
+      - name: CHAT without INGESTION
+        run: |
+          $COMPOSE down
+          $COMPOSE up -d chat ui
+          uv run python -m backend.tests.containers.check wait postgres chat ui
+          test -z "$($COMPOSE ps -q ingestion)"
+          uv run python -m backend.tests.containers.check ask --token "$TOKEN" --expect Norvane
+
+      - name: Logs
+        if: always()
+        run: |
+          $COMPOSE logs --no-color --tail 200 > .ci/compose.log 2>&1 || true
+          tail -n 80 .ci/compose.log
+
+      - name: Keep the reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: containers-${{ matrix.arch }}
+          path: |
+            .ci/*.json
+            .ci/*.txt
+            .ci/*.log
+          retention-days: 14
+
+      - name: Clean up
+        if: always()
+        run: $COMPOSE --profile tools --profile upgrade down -v --remove-orphans || true
+
+  postgres-upgrade:
+    name: Postgres 16 -> 17 upgrade
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Settings for compose (no real keys)
+        run: |
+          mkdir -p backups
+          printf 'BEARER_TOKEN=ci-container-token\n' > .env
+
+      - name: A Postgres 16 database with data, as before M6
+        run: |
+          docker compose --profile upgrade up -d --wait --wait-timeout 120 postgres16
+          sql() { docker compose --profile upgrade exec -T postgres16 psql -U ontologist -v ON_ERROR_STOP=1 -AtX "$@"; }
+          sql -d ontologist -c "CREATE EXTENSION vector; CREATE SCHEMA graphrag;
+            CREATE TABLE graphrag.chunks (id serial PRIMARY KEY, text text, embedding vector(3));
+            INSERT INTO graphrag.chunks (text, embedding) SELECT 'chunk ' || i, '[1,2,3]' FROM generate_series(1, 1000) i;"
+          sql -d ontologist -c "CREATE DATABASE ontologist_control"
+          sql -d ontologist_control -c "CREATE TABLE runs (id text PRIMARY KEY); INSERT INTO runs VALUES ('a'), ('b');"
+          docker compose --profile upgrade stop postgres16
+
+      - name: Upgrade
+        run: docker compose --profile upgrade run --rm pg-upgrade
+
+      - name: Postgres 17 has the data
+        run: |
+          sql() { docker compose exec -T postgres psql -U ontologist -AtX "$@"; }
+          test "$(sql -d ontologist -c 'SELECT count(*) FROM graphrag.chunks')" = 1000
+          test "$(sql -d ontologist -c "SELECT embedding FROM graphrag.chunks LIMIT 1")" = "[1,2,3]"
+          test "$(sql -d ontologist_control -c 'SELECT count(*) FROM runs')" = 2
+          sql -d ontologist -c 'SHOW server_version'
+
+      - name: A second upgrade refuses (17 already has data)
+        run: |
+          if docker compose --profile upgrade run --rm pg-upgrade; then
+            echo "a second upgrade should refuse"; exit 1
+          fi
+
+      - name: Clean up
+        if: always()
+        run: docker compose --profile upgrade down -v --remove-orphans || true

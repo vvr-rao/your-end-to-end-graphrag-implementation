@@ -101,6 +101,13 @@ Only `cli ingest` enforces a spending limit for the whole run. The older command
 have only the cap of their own step (`--max-cost-usd`, where it exists), which is
 checked after money is spent, and do not count GPU time.
 11. **Deploy** — `render-init` / `render-deploy --wait` / `render-status`.
+12. **Containers (optional)** — `docker compose up -d` runs ui (8080), chat (8000),
+    ingestion (8100) and Postgres 17 on 127.0.0.1; `docker compose up -d chat ui`
+    runs CHAT alone. `docker compose run --rm ingestion diagnose` checks the setup
+    (read-only; key names only). Backup / restore: `docker compose --profile tools
+    run --rm backup` / `... -e YEGI_RESTORE=<folder> restore`. A database from
+    before Postgres 17 is copied once with `docker compose --profile upgrade run
+    --rm pg-upgrade` (after `docker compose down`). README "Running in Docker".
 
 ## Handling a large corpus: representative-subset selection
 `prune-expand --select-subset` builds the ontology from a chosen sample instead

@@ -134,3 +134,8 @@ benchmarks/
 
 # hf_dataset.py pull: temporary download folder (removed after each pull)
 .hf_staging/
+
+# Container check in CI (docker/compose.ci.yml)
+.ci/
+# Backups made by `docker compose --profile tools run --rm backup`
+backups/

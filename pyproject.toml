@@ -40,9 +40,6 @@ dependencies = [
     "httpx>=0.28",
     "tenacity>=9.0",
     "structlog>=24.4",
-    # Background jobs
-    "arq>=0.26",
-    "redis>=5.2",
     # LLM providers (OpenAI for most tasks; Groq for chunk_classification only;
     # Anthropic for the optional Anthropic-only chat preset — embeddings stay OpenAI)
     "openai>=1.59",

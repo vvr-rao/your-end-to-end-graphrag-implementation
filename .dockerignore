@@ -1,0 +1,55 @@
+# Nothing private and nothing large goes into a Docker build. The images copy
+# what they need by name (backend/Dockerfile, frontend/Dockerfile); this list
+# keeps the rest out of the build context, so a local build cannot pick it up.
+
+# Keys and settings with real values
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+config/*.yaml
+config/*.yml
+!config/*.example.yaml
+config/*.bak*
+
+# Your documents, ontologies, outputs, caches and runs
+source_documents/
+source_ontologies/*
+!source_ontologies/core_ontologies/
+source_ontologies/core_ontologies/*
+!source_ontologies/core_ontologies/*.owl
+!source_ontologies/core_ontologies/*.rdf
+!source_ontologies/core_ontologies/*.ttl
+!source_ontologies/core_ontologies/viao_usage_guide_v2.txt
+**/*OCRe*
+**/*ocre*
+output_ontologies/
+uploads/
+backups/
+benchmarks/
+eval_questions/
+reference/
+archive/
+images/
+docs/
+.runs/
+.build/
+**/.cache/
+
+# Tests and development files
+backend/tests/
+**/__pycache__/
+**/*.pyc
+.venv/
+.git/
+.github/
+.claude/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+frontend/node_modules/
+frontend/dist/
+*.log
+Makefile
+.ci/

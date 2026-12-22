@@ -26,7 +26,7 @@ class FakeOpenAI:
     before a request is answered; it may kill the caller, or return a
     (status, body) to send instead of the reply. `open`: not answered yet."""
 
-    def __init__(self, *files: str) -> None:
+    def __init__(self, *files: str, host: str = "127.0.0.1", port: int = 0) -> None:
         self.entries = [e for f in files for e in json.loads((DATA / f).read_text(encoding="utf-8"))]
         self.requests: list[tuple[str, str]] = []
         self.open: list[tuple[str, str]] = []
@@ -59,7 +59,8 @@ class FakeOpenAI:
             def log_message(self, *_: Any) -> None:
                 pass
 
-        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        # host 0.0.0.0: also reachable from containers (the container check in CI)
+        self.server = ThreadingHTTPServer((host, port), Handler)
         self.url = f"http://127.0.0.1:{self.server.server_port}/v1"
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
 

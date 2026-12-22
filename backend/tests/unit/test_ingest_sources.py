@@ -323,3 +323,38 @@ def test_a_folder_mounted_again_is_accepted_only_with_the_same_files(tmp_path: P
     known.unlink()
     with pytest.raises(IngestError, match="missing"):
         inputs.accept_folder(docs, elsewhere)
+
+
+@needs_links
+def test_the_standalone_listing_reads_what_the_ingest_listing_allows(tmp_path: Path,
+                                                                      monkeypatch: pytest.MonkeyPatch) -> None:
+    """iter_documents (every command run by itself) enters linked folders that
+    lead inside the approved folders, skips the rest, and lists exactly the
+    readable files the listing of `cli ingest` finds."""
+    from backend.app.core.config import get_settings
+    from backend.app.services.ontology_io import iter_documents
+
+    monkeypatch.delenv("YEGI_DOCUMENT_LIST", raising=False)
+    docs = _corpus(tmp_path)
+    shared = tmp_path / "shared"
+    _files(shared, {"s1.txt": SENTENCE, "deep/s2.txt": SENTENCE, ".h.txt": "hidden"})
+    outside = tmp_path / "outside"
+    _files(outside, {"o.txt": "secret"})
+    (docs / "shared").symlink_to(shared, target_is_directory=True)
+    (docs / "elsewhere").symlink_to(outside, target_is_directory=True)
+    (docs / "o.txt").symlink_to(outside / "o.txt")
+    (docs / "sub" / "loop").symlink_to(docs, target_is_directory=True)
+    (docs / "inner").symlink_to(docs / "sub", target_is_directory=True)
+    config = tmp_path / "config.yaml"
+    config.write_text(f"ingestion:\n  source_roots: ['{shared.as_posix()}']\n", encoding="utf-8")
+    monkeypatch.setenv("APP_CONFIG_PATH", str(config))
+    get_settings.cache_clear()
+    try:
+        read = [p.relative_to(docs).as_posix() for p in iter_documents(docs)]
+    finally:
+        get_settings.cache_clear()
+    # sub/ is reached directly and through inner/: read once, under its own path.
+    assert read == ["a.txt", "shared/deep/s2.txt", "shared/s1.txt", "sub/b.txt", "sub/d.TXT"]
+    listed = inputs.listing(docs, inputs.roots_for(docs, [str(shared)]))
+    assert read == [r["path"] for r in listed if r["status"] == "eligible"]
+    assert {r["path"] for r in listed if r["status"] == "outside"} == {"elsewhere", "o.txt"}
