@@ -927,6 +927,10 @@ def test_a_corpus_larger_than_memory_completes(world: World) -> None:
         _large_pdf(world.documents / (t.stem + ".pdf"), t.read_text(encoding="utf-8"),
                    int(1.1 * group.memory_limit / len(texts)) + 1)
     assert sum(p.stat().st_size for p in world.documents.iterdir()) > group.memory_limit
+    # A real corpus is on disk before a run starts. The PDFs just written are
+    # still dirty pages of this group, which count as in use (they cannot be
+    # dropped until written), so the readiness check would see them.
+    os.sync()
     highest, done = [0], threading.Event()
 
     def watch() -> None:  # the working set the run is judged by, as the engine reads it
