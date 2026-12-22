@@ -21,12 +21,13 @@ _UNLIMITED = 1 << 60  # cgroup v1 writes a huge number for "no limit"
 class Container:
     """Limits from the control group. None means no limit is set there."""
     memory_limit: int | None  # bytes
-    memory_used: int | None  # bytes in use, without inactive file cache (as Docker and Kubernetes count)
+    memory_used: int | None  # bytes in use: usage without the file cache the kernel can free
     cpus: float | None
     oom_kills: int | None  # processes the kernel killed for memory in this group so far
     version: str  # 'v2' or 'v1'
     memory_file: Path | None = None  # where memory_used comes from, re-read while a run works
     events_file: Path | None = None
+    pressure_file: Path | None = None  # cgroup v2 only: how long work waited for memory
 
 
 def _read(path: Path) -> str | None:
@@ -65,20 +66,45 @@ def _groups(base: Path, own: str) -> list[Path]:
         here = here.parent
 
 
-def _working_set(usage: Path | None, cache_key: str) -> int | None:
-    """Memory in use minus inactive file cache, the working set Docker and
-    Kubernetes report. Not all file cache: it includes shared memory, which
-    cannot be freed, and recently used cache is freed only under pressure."""
+# memory.stat keys: all file cache, then the parts of it that cannot be freed
+# at once: shared memory, and pages waiting to be written or being written.
+_CACHE = {"v2": ("file", ("shmem", "file_dirty", "file_writeback")),
+          "v1": ("total_cache", ("total_shmem", "total_dirty", "total_writeback"))}
+
+
+def _working_set(usage: Path | None, version: str) -> int | None:
+    """Memory in use: usage minus the file cache the kernel can free before it
+    kills anything. Shared memory and pages waiting to be written, or being
+    written, count as in use."""
     if usage is None:
         return None
     used = _int(_read(usage))
     if used is None:
         return None
+    stat = {}
     for line in (_read(usage.parent / "memory.stat") or "").splitlines():
         key, _, value = line.partition(" ")
-        if key == cache_key and (n := _int(value)) is not None:
-            return max(0, used - n)
-    return used
+        stat[key] = _int(value)
+    cache, kept = _CACHE[version]
+    if stat.get(cache) is None:
+        return used
+    reclaimable = max(0, stat[cache] - sum(stat.get(k) or 0 for k in kept))
+    return max(0, used - reclaimable)
+
+
+def _avg10(path: Path | None) -> float | None:
+    """The 'some avg10' of a pressure file: the share (in %) of the last ten
+    seconds in which some work waited for memory."""
+    for line in (_read(path) or "").splitlines() if path else []:
+        if line.startswith("some "):
+            for field in line.split()[1:]:
+                key, _, value = field.partition("=")
+                if key == "avg10":
+                    try:
+                        return float(value)
+                    except ValueError:
+                        return None
+    return None
 
 
 def _oom_kills(events: Path) -> int | None:
@@ -104,8 +130,8 @@ def _v2(base: Path, own: str) -> Container | None:
             cpus = q / p
     memory_file = memory_file or next((g / "memory.current" for g in groups if (g / "memory.current").exists()), None)
     events_file = events_file or next((g / "memory.events" for g in groups if (g / "memory.events").exists()), None)
-    return Container(limit, _working_set(memory_file, "inactive_file"), cpus,
-                     _oom_kills(events_file) if events_file else None, "v2", memory_file, events_file)
+    return Container(limit, _working_set(memory_file, "v2"), cpus, _oom_kills(events_file) if events_file else None,
+                     "v2", memory_file, events_file, memory_file.parent / "memory.pressure" if memory_file else None)
 
 
 def _v1(base: Path, proc_cgroup: Path) -> Container | None:
@@ -124,8 +150,7 @@ def _v1(base: Path, proc_cgroup: Path) -> Container | None:
         q, p = _int(_read(g / "cpu.cfs_quota_us")), _int(_read(g / "cpu.cfs_period_us"))
         if q and q > 0 and p and (cpus is None or q / p < cpus):
             cpus = q / p
-    return Container(limit, _working_set(memory_file, "total_inactive_file"), cpus, _oom_kills(oom_file), "v1",
-                     memory_file, oom_file)
+    return Container(limit, _working_set(memory_file, "v1"), cpus, _oom_kills(oom_file), "v1", memory_file, oom_file)
 
 
 def container(base: Path = CGROUP, proc_cgroup: Path = PROC_SELF_CGROUP) -> Container | None:
@@ -138,7 +163,13 @@ def container(base: Path = CGROUP, proc_cgroup: Path = PROC_SELF_CGROUP) -> Cont
 
 def memory_used(group: Container) -> int | None:
     """The group's memory in use now, re-read (for watching a run)."""
-    return _working_set(group.memory_file, "inactive_file" if group.version == "v2" else "total_inactive_file")
+    return _working_set(group.memory_file, group.version)
+
+
+def stall(group: Container | None) -> float | None:
+    """cgroup v2's memory pressure now: % of the last ten seconds in which some
+    work of the group waited for memory. None where it cannot be read."""
+    return _avg10(group.pressure_file) if group is not None else None
 
 
 def oom_kills(group: Container) -> int | None:

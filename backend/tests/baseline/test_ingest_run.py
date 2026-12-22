@@ -814,6 +814,26 @@ def test_memory_nearly_full_stops_the_step_before_it_is_killed(short: Short) -> 
     assert short.ingest("resume") == 0, short.run()["problem"]
 
 
+def test_work_waiting_for_memory_halves_the_requests(short: Short) -> None:
+    """cgroup v2's memory pressure above `stall_avg10` counts as 80% full, even
+    when less memory is in use; the run goes on."""
+    from backend.app.ingestion import machine
+
+    short.configure(memory_pressure={"slow_at": 0.8, "pause_at": 0.9, "stall_avg10": 10})
+    config = yaml.safe_load((short.tmp / "config.yaml").read_text(encoding="utf-8"))
+    config["concurrency"]["class_proposal"] = 8
+    (short.tmp / "config.yaml").write_text(yaml.safe_dump(config), encoding="utf-8")
+    short.patch.setattr(machine, "memory_in_use", lambda g: (0.3, 1 << 30))
+    short.patch.setattr(machine, "stall", lambda g: 25.0)
+    assert short.begin(EXPAND) == 0, short.run()["problem"]
+    run = short.run()
+    assert yaml.safe_load((Path(run["folder"]) / "config.yaml").read_text(encoding="utf-8"))[
+        "concurrency"]["class_proposal"] == 4
+    warned = [e["message"] for e in short.control("SELECT * FROM events WHERE kind = 'warning'")]
+    assert any("waited for memory 25%" in w for w in warned), warned
+    assert run["state"]["memory_seen"] == {"share": 0.3, "stall": 25.0}
+
+
 def test_a_folder_on_another_drive_is_not_the_same_folder(short: Short) -> None:
     """An unplugged drive often leaves its empty mount folder, or another folder
     with the same name: neither is read as the corpus."""
@@ -922,10 +942,15 @@ def test_a_corpus_larger_than_memory_completes(world: World) -> None:
         watcher.join()
     assert not world.fake.unexpected, world.fake.unexpected[0]
     assert world.graph()["documents"] == 3 and machine.oom_kills(group) == group.oom_kills
+    run = world.run()
+    seen = run["state"].get("memory_seen") or {}
+    warned = [e["message"] for e in world.control("SELECT * FROM events WHERE kind = 'warning'") if "memory" in e["message"]]
     peak = machine._int(machine._read(group.memory_file.parent / "memory.peak")) if group.memory_file else None
     print(f"\nlimit {group.memory_limit >> 20} MB, corpus "
-          f"{sum(p.stat().st_size for p in world.documents.iterdir()) >> 20} MB, highest working set "
-          f"{highest[0] >> 20} MB ({highest[0] / group.memory_limit:.0%}), peak with all file cache "
+          f"{sum(p.stat().st_size for p in world.documents.iterdir()) >> 20} MB; the engine saw at most "
+          f"{seen.get('share', 0):.0%} in use and a stall of {seen.get('stall', 0):.1f}% (some avg10); "
+          f"memory warnings or pauses: {warned or 'none'}; sampled every 0.5 s from the test: "
+          f"{highest[0] >> 20} MB ({highest[0] / group.memory_limit:.0%}); peak with all file cache "
           f"{peak >> 20 if peak else 'unknown'} MB")
 
 

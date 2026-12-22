@@ -82,6 +82,10 @@ class Engine:
         pressure = self.settings.get("memory_pressure") or {}
         self.slow_at = float(pressure.get("slow_at", 0.8))  # later steps start with half the requests
         self.pause_at = float(pressure.get("pause_at", 0.9))  # the step is asked to stop, and the run pauses
+        # cgroup v2: % of the last ten seconds in which work waited for memory ("some avg10" of
+        # memory.pressure). Above it, the same as slow_at, whatever the share in use.
+        self.stall_at = float(pressure.get("stall_avg10", 10))
+        self.memory_seen = {"share": 0.0, "stall": 0.0}  # the highest the engine read in this session
         self.memory_full: float | None = None  # the share in use when the step was stopped for memory
         self.slowed = False
         self.kills_before: int | None = None
@@ -413,6 +417,9 @@ class Engine:
         if not self.lost:
             await self.control.close_open_charges(self.id)
             await self._warn_about_money()
+            seen = self.state.get("memory_seen") or {}
+            if any(v > seen.get(k, 0) for k, v in self.memory_seen.items()):
+                await self.remember(memory_seen={k: max(v, seen.get(k, 0)) for k, v in self.memory_seen.items()})
         return process.returncode
 
     async def _watch_memory(self, name: str) -> None:
@@ -422,6 +429,10 @@ class Engine:
         if now is None or self.memory_full is not None:
             return
         share, limit = now
+        stall = machine.stall(self.group)
+        self.memory_seen["share"] = max(self.memory_seen["share"], round(share, 3))
+        if stall is not None:
+            self.memory_seen["stall"] = max(self.memory_seen["stall"], stall)
         if share >= self.pause_at:
             self.memory_full = share
             if not self.slowed:
@@ -429,11 +440,12 @@ class Engine:
                 self._halve_concurrency()
             await self.control.event(self.id, "warning", f"memory is {share:.0%} full; the step is asked to stop "
                                                          "after the replies it is waiting for", stage=name)
-        elif share >= self.slow_at and not self.slowed:
+        elif (share >= self.slow_at or (stall is not None and stall > self.stall_at)) and not self.slowed:
             self.slowed = True
             self._halve_concurrency()
-            await self.control.event(self.id, "warning", f"memory is {share:.0%} full (of {limit / 2**20:,.0f} MB); "
-                                                         "the next steps make half as many requests at a time",
+            why = (f"memory is {share:.0%} full (of {limit / 2**20:,.0f} MB)" if share >= self.slow_at else
+                   f"work waited for memory {stall:.0f}% of the last ten seconds (memory is {share:.0%} full)")
+            await self.control.event(self.id, "warning", f"{why}; the next steps make half as many requests at a time",
                                      stage=name)
 
     def _killed(self) -> dict[str, Any]:

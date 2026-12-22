@@ -34,14 +34,19 @@ def _v2(tmp: Path, own: str = "/") -> tuple[Path, Path]:
 def test_cgroup_v2_limits_inside_a_container(tmp_path: Path) -> None:
     base, proc = _v2(tmp_path)
     _files(base, {"memory.max": str(1 << 30), "memory.current": str(600 << 20),
-                  "memory.stat": f"anon 1\nfile {100 << 20}\ninactive_file {60 << 20}\n", "cpu.max": "150000 100000",
+                  "memory.stat": f"anon 1\nfile {100 << 20}\ninactive_file {60 << 20}\nshmem {10 << 20}\n"
+                                 f"file_dirty {5 << 20}\nfile_writeback {5 << 20}\n",
+                  "memory.pressure": "some avg10=12.50 avg60=1.00 avg300=0.10 total=123\n"
+                                     "full avg10=3.00 avg60=0.50 avg300=0.00 total=45\n", "cpu.max": "150000 100000",
                   "memory.events": "low 0\nhigh 0\nmax 3\noom 1\noom_kill 2\n"})
     g = machine.container(base, proc)
     assert g is not None and g.version == "v2"
-    assert g.memory_limit == 1 << 30 and g.memory_used == 540 << 20  # inactive file cache is not counted
+    # Of 100 MB file cache, shared memory and pages to be written (20 MB) cannot be freed at once.
+    assert g.memory_limit == 1 << 30 and g.memory_used == 520 << 20
     assert g.cpus == 1.5 and g.oom_kills == 2
-    assert machine.limit_memory((16000, 32000), g) == (484, 1024)  # the container, not the 32 GB host
-    assert machine.memory_in_use(g) == (540 / 1024, 1 << 30)
+    assert machine.limit_memory((16000, 32000), g) == (504, 1024)  # the container, not the 32 GB host
+    assert machine.memory_in_use(g) == (520 / 1024, 1 << 30)
+    assert machine.stall(g) == 12.5
 
 
 def test_cgroup_v2_a_parent_limit_applies(tmp_path: Path) -> None:
@@ -58,6 +63,7 @@ def test_cgroup_v2_without_a_limit_keeps_the_host_figures(tmp_path: Path) -> Non
     _files(base, {"memory.max": "max", "memory.current": str(1 << 30), "memory.events": "oom_kill 0\n"})
     g = machine.container(base, proc)
     assert g is not None and g.memory_limit is None and g.oom_kills == 0
+    assert g.memory_used == 1 << 30 and machine.stall(g) is None  # no memory.stat, no memory.pressure
     assert machine.limit_memory((2000, 4000), g) == (2000, 4000)
 
 
@@ -67,14 +73,17 @@ def test_cgroup_v1_limits(tmp_path: Path) -> None:
     proc.write_text("5:memory:/docker/abc\n4:cpu,cpuacct:/docker/abc\n", encoding="ascii")
     _files(base, {"memory/docker/abc/memory.limit_in_bytes": str(2 << 30),
                   "memory/docker/abc/memory.usage_in_bytes": str(1 << 30),
-                  "memory/docker/abc/memory.stat": f"total_cache {256 << 20}\ntotal_inactive_file {100 << 20}\n",
+                  "memory/docker/abc/memory.stat": f"total_cache {256 << 20}\ntotal_inactive_file {100 << 20}\n"
+                                                            f"total_shmem {16 << 20}\ntotal_dirty {8 << 20}\n"
+                                                            f"total_writeback {8 << 20}\n",
                   "memory/docker/abc/memory.oom_control": "oom_kill_disable 0\nunder_oom 0\noom_kill 1\n",
                   "memory/memory.limit_in_bytes": str(1 << 62),  # the root: no limit
                   "cpu/docker/abc/cpu.cfs_quota_us": "200000", "cpu/docker/abc/cpu.cfs_period_us": "100000",
                   "cpu/cpu.cfs_quota_us": "-1", "cpu/cpu.cfs_period_us": "100000"})
     g = machine.container(base, proc)
     assert g is not None and g.version == "v1"
-    assert g.memory_limit == 2 << 30 and g.memory_used == 924 << 20 and g.cpus == 2.0 and g.oom_kills == 1
+    assert g.memory_limit == 2 << 30 and g.memory_used == 800 << 20 and g.cpus == 2.0 and g.oom_kills == 1
+    assert machine.stall(g) is None  # cgroup v1 has no memory.pressure
 
 
 def test_no_control_group_means_the_host(tmp_path: Path) -> None:

@@ -1241,11 +1241,14 @@ ingestion:
   # Shares of the memory limit (the container's, or this machine's). At
   # slow_at the next steps make half as many requests at a time; at pause_at
   # the step stops after the replies it waits for, and the run pauses before
-  # the system would kill it. Inactive file cache is not counted (as Docker
-  # and Kubernetes count memory).
+  # the system would kill it. In use = usage minus the file cache the kernel
+  # can free; shared memory and pages being written count as in use.
+  # stall_avg10: on cgroup v2, when work waited for memory more than this % of
+  # the last ten seconds ("some avg10" of memory.pressure), the same as slow_at.
   memory_pressure:
     slow_at: 0.8
     pause_at: 0.9
+    stall_avg10: 10
   # You are asked for the spending limit of each run, in USD. A value here is
   # suggested as the answer, and used when nobody can be asked (a script).
   # Every request reserves the most it can cost before it is sent, so a run stops
