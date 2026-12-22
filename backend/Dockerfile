@@ -26,21 +26,24 @@ WORKDIR /app
 
 # --- Python packages: built here, copied into the final images -------------
 # Owlready2 bundles the Pellet (AGPL) and HermiT reasoners, which YEGI never
-# calls. They are deleted in the SAME step that installs them, so no layer of
-# a published image contains them.
+# calls. Their files are deleted in the SAME step that installs them, so no
+# layer of a published image contains them. The folders stay, empty: Owlready2
+# lists the Pellet folder when it is imported.
 FROM python AS chat-packages
 COPY --from=uv /uv /usr/local/bin/uv
 COPY pyproject.toml uv.lock README.md ./
 RUN uv sync --frozen --no-dev --no-install-project \
  && rm -rf /opt/venv/lib/python3.*/site-packages/owlready2/pellet \
-           /opt/venv/lib/python3.*/site-packages/owlready2/hermit
+           /opt/venv/lib/python3.*/site-packages/owlready2/hermit \
+ && mkdir /opt/venv/lib/python3.12/site-packages/owlready2/pellet /opt/venv/lib/python3.12/site-packages/owlready2/hermit
 
 FROM python AS ingestion-packages
 COPY --from=uv /uv /usr/local/bin/uv
 COPY pyproject.toml uv.lock README.md ./
 RUN uv sync --frozen --no-dev --no-install-project --extra structured \
  && rm -rf /opt/venv/lib/python3.*/site-packages/owlready2/pellet \
-           /opt/venv/lib/python3.*/site-packages/owlready2/hermit
+           /opt/venv/lib/python3.*/site-packages/owlready2/hermit \
+ && mkdir /opt/venv/lib/python3.12/site-packages/owlready2/pellet /opt/venv/lib/python3.12/site-packages/owlready2/hermit
 
 # --- Files both images run ---------------------------------------------------
 FROM python AS app

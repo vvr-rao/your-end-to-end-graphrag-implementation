@@ -78,6 +78,8 @@ def test_reasoners_are_removed_in_the_step_that_installs_them() -> None:
         for step in re.findall(r"^RUN (.*?)(?=^\S|\Z)", body, flags=re.M | re.S):
             if "uv sync" in step:
                 assert "owlready2/pellet" in step and "owlready2/hermit" in step, name
+                # ... and left as empty folders: Owlready2 lists the Pellet folder when imported.
+                assert re.search(r"mkdir \S+owlready2/pellet", step), name
 
 
 def test_ontologies_are_copied_by_name_and_private_files_stay_out() -> None:
