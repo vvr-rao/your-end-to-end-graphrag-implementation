@@ -56,6 +56,7 @@ services:
       dockerfile: backend/Dockerfile
       target: chat
     image: yegi-chat:local
+    pull_policy: build    # built from this folder; not on any registry yet
     environment:
       <<: *databases
       YEGI_MIGRATE_EXTERNAL: ${YEGI_MIGRATE_EXTERNAL:-no}
@@ -68,6 +69,7 @@ services:
   chat:
     build: *chat-build
     image: yegi-chat:local
+    pull_policy: build    # built from this folder; not on any registry yet
     restart: unless-stopped
     environment:
       <<: [*databases, *chat-keys]
@@ -88,6 +90,7 @@ services:
       args:
         VITE_API_BASE_URL: http://localhost:${YEGI_CHAT_PORT:-8000}
     image: yegi-ui:local
+    pull_policy: build    # built from this folder; not on any registry yet
     restart: unless-stopped
     ports:
       - "127.0.0.1:${YEGI_UI_PORT:-8080}:8080"
@@ -100,6 +103,7 @@ services:
       dockerfile: backend/Dockerfile
       target: ingestion
     image: yegi-ingestion:local
+    pull_policy: build    # built from this folder; not on any registry yet
     restart: unless-stopped
     environment:
       <<: [*databases, *chat-keys]

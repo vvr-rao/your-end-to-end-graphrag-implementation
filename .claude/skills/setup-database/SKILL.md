@@ -65,7 +65,10 @@ old one. If it is there and the user has not upgraded yet, tell them, and ask
 before running (it stops the app's containers, copies every database, then
 compares row counts; it refuses if Postgres 17 already holds data, or if the
 Postgres 16 volume it found holds no user data). The upgrade prints the volume it
-read. If the old volume's name does not start with this project's name (made
+read. Before it, check `docker ps` for another Postgres container still running:
+one started from another folder or an older checkout is not stopped by
+`docker compose down`. Ask the user before stopping it with `docker stop <name>`;
+never remove it. If the old volume's name does not start with this project's name (made
 from another folder), the user sets `YEGI_PG16_VOLUME=<its full name>` in `.env`
 first:
 ```bash
