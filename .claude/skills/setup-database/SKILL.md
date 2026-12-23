@@ -52,12 +52,28 @@ Ensure a `.env` file exists (create it by copying `.env.example` if it's missing
 3. Go to Step 3.
 
 ## Step 2b — Local docker-compose database (automatic)
-Bring Postgres (pgvector/pgvector:pg16) up and wait until it's healthy:
+Bring Postgres 17 (pgvector) up and wait until it's healthy:
 ```bash
 uv run python scripts/db_up.py
 ```
-(Requires Docker Desktop running. The helper runs `docker compose up -d postgres`
-and polls the container health cross-platform.)
+(Requires Docker running. The helper runs `docker compose up -d --wait postgres`.)
+
+**A database made before the move to Postgres 17** (an older checkout ran
+Postgres 16): its data stays in the old volume, and Postgres 17 starts empty.
+Check with `docker volume ls`: a volume ending in `_ontologist_pg_data` is the
+old one. If it is there and the user has not upgraded yet, tell them, and ask
+before running (it stops the app's containers, copies every database, then
+compares row counts; it refuses if Postgres 17 already holds data, or if the
+Postgres 16 volume it found holds no user data). The upgrade prints the volume it
+read. If the old volume's name does not start with this project's name (made
+from another folder), the user sets `YEGI_PG16_VOLUME=<its full name>` in `.env`
+first:
+```bash
+docker compose down
+docker compose --profile upgrade run --rm pg-upgrade
+docker compose up -d postgres
+```
+Never delete the old volume yourself; the user does that when they no longer need it.
 Then tell the user to set this **exact, non-secret local** line in `.env` (they
 paste it — keep `.env` owned by them; you may display this value because it is a
 throwaway local credential):

@@ -52,7 +52,6 @@ class Settings(BaseSettings):
             "?ssl=require for *.supabase.co hosts."
         ),
     )
-    redis_url: str = Field("redis://localhost:6379/0")
 
     openai_api_key: str | None = None
     groq_api_key: str | None = None

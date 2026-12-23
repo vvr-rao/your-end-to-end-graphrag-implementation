@@ -1,43 +1,117 @@
+# syntax=docker/dockerfile:1
 # =============================================================================
-# Backend image — used by both the Render web (uvicorn) and worker (arq) services.
+# YEGI backend images, from one file:
+#   chat       FastAPI + REST + MCP. The LAST stage, so a plain `docker build`
+#              and Render (render.yaml, dockerfilePath) build it.
+#   ingestion  the ingestion engine, CLI, scripts and core ontologies
+#              (`docker build --target ingestion`, or docker-compose.yml).
+# Both run as a non-root user, pin their base images and tools, and carry
+# LICENSE, NOTICE and THIRD_PARTY_NOTICES. Only files named below are copied
+# (see .dockerignore).
 # =============================================================================
-FROM python:3.12-slim AS base
+ARG PYTHON_IMAGE=python:3.12.16-slim-bookworm
 
+FROM ghcr.io/astral-sh/uv:0.11.5 AS uv
+
+FROM ${PYTHON_IMAGE} AS python
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
+    PYTHONPATH=/app \
     UV_COMPILE_BYTECODE=1 \
     UV_LINK_MODE=copy \
-    PATH="/root/.local/bin:${PATH}"
-
-# Astral's install script uses curl to fetch the uv binary; python:3.12-slim
-# doesn't ship curl by default, so install it (+ ca-certificates for TLS).
-RUN apt-get update && \
-    apt-get install -y --no-install-recommends curl ca-certificates && \
-    rm -rf /var/lib/apt/lists/*
-
-# Install uv (single static binary)
-ADD https://astral.sh/uv/install.sh /tmp/uv-install.sh
-RUN sh /tmp/uv-install.sh && rm /tmp/uv-install.sh
-
+    UV_PYTHON_DOWNLOADS=never \
+    UV_PROJECT_ENVIRONMENT=/opt/venv
+RUN groupadd --system --gid 10001 yegi \
+ && useradd --system --uid 10001 --gid yegi --create-home --home-dir /home/yegi --shell /usr/sbin/nologin yegi
 WORKDIR /app
 
-# Resolve and install dependencies first for better layer caching.
-# README.md is required because pyproject.toml's [project].readme field
-# points at it -- hatchling validates the file exists when building the
-# project wheel in the final install step below.
+# --- Python packages: built here, copied into the final images -------------
+# Owlready2 bundles the Pellet (AGPL) and HermiT reasoners, which YEGI never
+# calls. Their files are deleted in the SAME step that installs them, so no
+# layer of a published image contains them. The folders stay, empty: Owlready2
+# lists the Pellet folder when it is imported.
+FROM python AS chat-packages
+COPY --from=uv /uv /usr/local/bin/uv
 COPY pyproject.toml uv.lock README.md ./
-RUN uv sync --frozen --no-dev --no-install-project
+RUN uv sync --frozen --no-dev --no-install-project \
+ && rm -rf /opt/venv/lib/python3.*/site-packages/owlready2/pellet \
+           /opt/venv/lib/python3.*/site-packages/owlready2/hermit \
+ && mkdir /opt/venv/lib/python3.12/site-packages/owlready2/pellet /opt/venv/lib/python3.12/site-packages/owlready2/hermit
 
-# Now copy app code
+FROM python AS ingestion-packages
+COPY --from=uv /uv /usr/local/bin/uv
+COPY pyproject.toml uv.lock README.md ./
+RUN uv sync --frozen --no-dev --no-install-project --extra structured \
+ && rm -rf /opt/venv/lib/python3.*/site-packages/owlready2/pellet \
+           /opt/venv/lib/python3.*/site-packages/owlready2/hermit \
+ && mkdir /opt/venv/lib/python3.12/site-packages/owlready2/pellet /opt/venv/lib/python3.12/site-packages/owlready2/hermit
+
+# --- Files both images run ---------------------------------------------------
+FROM python AS app
+ARG YEGI_COMMIT=""
+ENV PATH=/opt/venv/bin:${PATH} \
+    YEGI_COMMIT=${YEGI_COMMIT} \
+    GRAPHRAG_CACHE_ROOT=/data/cache
+COPY LICENSE NOTICE pyproject.toml alembic.ini ./
+COPY config/*.example.yaml ./config/
 COPY backend ./backend
-COPY config ./config
+RUN mkdir -p /data/cache && chown -R yegi:yegi /data
+LABEL org.opencontainers.image.licenses="Apache-2.0" \
+      org.opencontainers.image.source="https://github.com/vvr-rao/your-end-to-end-graphrag-implementation"
 
-# Final install with the project itself
-RUN uv sync --frozen --no-dev
+# --- THIRD_PARTY_NOTICES, from what each image contains ---------------------
+# Lists every Python and Debian package with version, license and source, the
+# option used for multi-licensed ones (docker/licenses/choices.json) and the
+# full LGPL and MPL texts. Fails the build on a GPL-only or AGPL package outside
+# the base system, an unrecorded choice, a reasoner file, or an LGPL/MPL
+# package that was modified or copied into YEGI's code.
+FROM app AS chat-notices
+COPY --from=chat-packages /opt/venv /opt/venv
+COPY docker/licenses /licenses
+RUN python /licenses/third_party_notices.py --image chat --out /THIRD_PARTY_NOTICES \
+      --site-packages /opt/venv/lib/python3.12/site-packages --dpkg /var/lib/dpkg/status --yegi-code /app
 
-# Render injects $PORT at runtime
+FROM app AS ingestion-notices
+COPY --from=ingestion-packages /opt/venv /opt/venv
+COPY scripts ./scripts
+COPY docker/licenses /licenses
+RUN python /licenses/third_party_notices.py --image ingestion --out /THIRD_PARTY_NOTICES \
+      --site-packages /opt/venv/lib/python3.12/site-packages --dpkg /var/lib/dpkg/status --yegi-code /app
+
+# --- INGESTION ----------------------------------------------------------------
+FROM app AS ingestion
+COPY --from=ingestion-packages /opt/venv /opt/venv
+COPY --from=ingestion-notices /THIRD_PARTY_NOTICES ./
+COPY scripts ./scripts
+# The core ontologies only, by name: never the whole source_ontologies folder,
+# which can hold local copies of ontologies that may not be redistributed.
+COPY source_ontologies/core_ontologies/viao_intelligence_artifact_ontology_v2.owl \
+     source_ontologies/core_ontologies/foaf.rdf \
+     source_ontologies/core_ontologies/org.ttl \
+     source_ontologies/core_ontologies/geography_ontology.owl \
+     source_ontologies/core_ontologies/geography_features_extension.owl \
+     source_ontologies/core_ontologies/time.ttl \
+     source_ontologies/core_ontologies/skos.rdf \
+     source_ontologies/core_ontologies/domain_concepts.owl \
+     source_ontologies/core_ontologies/viao_usage_guide_v2.txt \
+     ./source_ontologies/core_ontologies/
+RUN mkdir -p /app/output_ontologies /app/.runs /data/documents /data/staging \
+ && chown -R yegi:yegi /app/output_ontologies /app/.runs /data
+USER yegi
+ENV PORT=8100
+EXPOSE 8100
+HEALTHCHECK --interval=15s --timeout=5s --start-period=30s --retries=5 \
+  CMD ["python", "-c", "import os,urllib.request; urllib.request.urlopen('http://127.0.0.1:%s/health' % os.environ.get('PORT', '8100'), timeout=4)"]
+ENTRYPOINT ["python", "-m", "backend.app.ingestion.container"]
+
+# --- CHAT (last: the default target) -------------------------------------------
+FROM app AS chat
+COPY --from=chat-packages /opt/venv /opt/venv
+COPY --from=chat-notices /THIRD_PARTY_NOTICES ./
+USER yegi
+# Render sets PORT; docker-compose.yml uses 8000.
 ENV PORT=8000
 EXPOSE 8000
-
-# Default command runs the web service. The worker service overrides via render.yaml.
-CMD ["sh", "-c", "uv run uvicorn backend.app.main:app --host 0.0.0.0 --port ${PORT}"]
+HEALTHCHECK --interval=15s --timeout=5s --start-period=30s --retries=5 \
+  CMD ["python", "-c", "import os,urllib.request; urllib.request.urlopen('http://127.0.0.1:%s/health' % os.environ.get('PORT', '8000'), timeout=4)"]
+CMD ["sh", "-c", "exec uvicorn backend.app.main:app --host 0.0.0.0 --port ${PORT}"]

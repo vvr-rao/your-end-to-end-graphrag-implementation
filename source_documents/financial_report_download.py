@@ -234,7 +234,11 @@ def _html_to_pdf_bytes(html_text: str, base_url: str | None = None) -> bytes:
     fetcher then returns empty for those. Lazy-imported so the unit
     tests for slug/URL helpers don't pay weasyprint's startup cost.
     """
-    import weasyprint  # heavy: brings in cairo/pango via cffi
+    try:
+        import weasyprint  # heavy: brings in cairo/pango via cffi
+    except ImportError as exc:
+        raise RuntimeError("--allow-html needs WeasyPrint, an optional extra: "
+                           "uv sync --extra sec-pdf") from exc
 
     cleaned = _strip_ixbrl_for_render(html_text)
     with _PDF_RENDER_LOCK:

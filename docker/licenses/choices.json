@@ -1,0 +1,36 @@
+{
+  "_about": "The license YEGI uses for each package offered under more than one license (an OR, or several license classifiers). The image build fails on a multi-licensed package that is not listed here, or whose listed choice is not one of its options (docker/licenses/third_party_notices.py). `use` is an SPDX expression; `why` says why. A package whose metadata states no license is listed here too, after its license file was checked (`check` must appear in that file).",
+  "pyphen": {
+    "use": "MPL-1.1",
+    "why": "Offered under GPL-2.0-or-later, LGPL-2.1-or-later or MPL-1.1; MPL-1.1 keeps YEGI free of GPL terms."
+  },
+  "orjson": {
+    "use": "MPL-2.0 AND MIT",
+    "why": "MPL-2.0 AND (Apache-2.0 OR MIT): MPL-2.0 always applies; MIT is chosen for the rest."
+  },
+  "cryptography": {
+    "use": "Apache-2.0",
+    "why": "Apache-2.0 OR BSD-3-Clause: Apache-2.0, like YEGI."
+  },
+  "packaging": {
+    "use": "Apache-2.0",
+    "why": "Apache-2.0 OR BSD-2-Clause: Apache-2.0, like YEGI."
+  },
+  "sniffio": {
+    "use": "MIT",
+    "why": "MIT OR Apache-2.0: MIT."
+  },
+  "structlog": {
+    "use": "MIT",
+    "why": "MIT OR Apache-2.0: MIT."
+  },
+  "uvloop": {
+    "use": "MIT",
+    "why": "MIT OR Apache-2.0: MIT."
+  },
+  "tiktoken": {
+    "use": "MIT",
+    "why": "Its metadata states no license; its LICENSE file is the MIT license.",
+    "check": "Permission is hereby granted, free of charge"
+  }
+}

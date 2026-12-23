@@ -1,3 +1,11 @@
 # Test data compared byte for byte: no line-ending conversion on Windows.
 backend/tests/fixtures/baseline/** -text
 backend/tests/fixtures/baseline/**/*.json text eol=lf
+
+# Files that run inside Linux containers keep LF endings, also in a Windows checkout.
+Dockerfile text eol=lf
+**/Dockerfile text eol=lf
+*.sh text eol=lf
+docker/** text eol=lf
+docker-compose*.yml text eol=lf
+.dockerignore text eol=lf

@@ -578,6 +578,11 @@ def build_parser() -> argparse.ArgumentParser:
     from backend.app.ingestion.cli import add_parser as add_ingest
 
     add_ingest(sub)
+    sub.add_parser(
+        "diagnose",
+        help="Check this installation: system, memory, folders, settings files, which keys are set "
+             "(names only) and the databases. Read-only. In Docker: `docker compose run --rm ingestion diagnose`.",
+    ).set_defaults(func=lambda _a: __import__("backend.app.ingestion.diagnose", fromlist=["run"]).run())
 
     p_merge = sub.add_parser(
         "merge",

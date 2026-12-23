@@ -3,18 +3,18 @@
 #
 # Services:
 #   - backend  : FastAPI + MCP (Streamable HTTP) — single uvicorn process at /mcp + REST
-#   - worker   : arq background worker (Phase 1+; autoDeploy disabled until WorkerSettings lands)
 #   - frontend : static React + Vite UI
 #
 # Postgres is intentionally external (Supabase) — paste your connection string
-# into the `DATABASE_URL` env var of the backend + worker services. The app
+# into the `DATABASE_URL` env var of the backend service. The app
 # auto-normalizes the scheme to asyncpg and appends ?ssl=require for *.supabase.co.
 #
 # Plan = free everywhere. Free-tier limits to be aware of:
 #   - backend web sleeps after 15 min idle (first request after sleep: 30-60s).
 #   - no persistent disk (STORAGE_DIR is unused in Phase 3; uploads not supported).
-#   - Redis service is NOT declared (Render no longer offers free Redis; re-add
-#     when the arq worker actually ships and we move to a paid plan).
+#   - The backend builds the CHAT image: the last stage of backend/Dockerfile.
+#     INGESTION is never deployed here, and its routes do not exist in CHAT.
+#   - No worker and no Redis: nothing used them.
 #   - 750 hr/month per account; one always-on backend uses ~720 hr.
 # =============================================================================
 
@@ -25,7 +25,8 @@ services:
     plan: free
     region: oregon
     rootDir: .
-    dockerfilePath: ./backend/Dockerfile
+    dockerfilePath: ./backend/Dockerfile   # its last stage, `chat`
+    dockerContext: .
     healthCheckPath: /health
     envVars:
       - key: DATABASE_URL
@@ -34,6 +35,8 @@ services:
         sync: false
       - key: GROQ_API_KEY
         sync: false
+      - key: ANTHROPIC_API_KEY
+        sync: false                          # Anthropic mode
       # DeepInfra mode (render-init --llm-mode deepinfra sets both and drops
       # OPENAI_API_KEY): Q&A on serverless DeepSeek, Qwen query embeddings.
       - key: DEEPINFRA_API_KEY
@@ -45,34 +48,6 @@ services:
       - key: FRONTEND_ORIGIN
         sync: false                          # CSV of allowed origins; e.g.
                                              # "http://localhost:5173,https://<frontend>.onrender.com"
-      - key: LOG_LEVEL
-        value: INFO
-      - key: ENV
-        value: production
-
-  - type: worker
-    name: worker
-    runtime: docker
-    plan: free
-    region: oregon
-    rootDir: .
-    dockerfilePath: ./backend/Dockerfile
-    dockerCommand: uv run arq backend.app.jobs.worker.WorkerSettings
-    autoDeploy: false                        # enable once the worker module ships
-    envVars:
-      - key: DATABASE_URL
-        sync: false
-      - key: REDIS_URL
-        sync: false                          # set when Redis is provisioned
-      - key: OPENAI_API_KEY
-        sync: false
-      - key: GROQ_API_KEY
-        sync: false
-      - key: BEARER_TOKEN
-        fromService:
-          type: web
-          name: backend
-          envVarKey: BEARER_TOKEN
       - key: LOG_LEVEL
         value: INFO
       - key: ENV

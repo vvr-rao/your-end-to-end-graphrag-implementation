@@ -106,6 +106,7 @@ A `git clone` gets you everything in the repo — the skills, config templates, 
 |---|---|
 | Supabase / any hosted Postgres | No |
 | Local docker-compose Postgres | Yes |
+| Everything in containers (`docker compose up -d`, see [Running in Docker](#running-in-docker)) | Yes |
 
 If you plan to deploy to Render, use a hosted Postgres from the start — the deployed app can't reach a local Docker DB — so that path needs no Docker at all.
 
@@ -1397,7 +1398,8 @@ uv run python source_documents/websearch_download.py \
   --search "GraphRAG ontology techniques" --max 5
 
 # SEC EDGAR filings. Most US 10-Ks ship as iXBRL only — pass --allow-html
-# to fall back to the primary HTML 10-K body and convert to PDF via WeasyPrint.
+# to fall back to the primary HTML 10-K body and convert to PDF via WeasyPrint
+# (optional extra, once: uv sync --extra sec-pdf; not in the Docker images).
 uv run python source_documents/financial_report_download.py \
   --search "Apple Inc" --max 5 --allow-html --forms "10-K,20-F"
 ```
@@ -1663,6 +1665,56 @@ Supported edits: rename a class, change its descriptions or comments, move it un
 
 When you load a changed ontology into an existing database (`db-init`), unused classes that were deleted are removed. A deleted class that entities or tables still use needs your decision: `--removed-class ADDRESS=keep`, `=parent`, or `=<address of a parent>`.
 
+## Running in Docker
+
+Four services from `docker-compose.yml`, with plain `docker compose` commands that are the same in PowerShell, zsh and bash. Only Docker is needed on your computer: no Python, uv or Node.
+
+| Service | What | Port (127.0.0.1 only) |
+|---|---|---|
+| `ui` | the web app | 8080 |
+| `chat` | questions: REST and MCP | 8000 |
+| `ingestion` | builds the graph: the `ingest` engine, the CLI, the core ontologies | 8100 (`/health`, `/diagnose`) |
+| `postgres` | Postgres 17 with pgvector | 5432 |
+
+1. Copy `.env.example` to `.env` and set `BEARER_TOKEN` and your provider keys. Each service gets only the keys it needs: `chat` never receives GPU or data-source keys.
+2. Put your documents folder in `.env` as `YEGI_DOCUMENTS` (default `./source_documents`). It is attached read-only.
+3. Start: `docker compose up -d`. The first start builds the images, which needs several GB of disk and about 4 GB of memory.
+4. Check: `docker compose run --rm ingestion diagnose`. It shows the system, memory, attached folders, the settings files in use, which keys are set (names only) and the databases. It changes nothing.
+5. Open http://localhost:8080, and paste `BEARER_TOKEN` in Settings.
+
+| To | Command |
+|---|---|
+| Run CHAT only (and its database) | `docker compose up -d chat ui` |
+| Use an external database for CHAT | set `YEGI_DATABASE_URL` and `YEGI_CONVERSATIONS_DATABASE_URL` in `.env`, then `docker compose up -d --no-deps chat ui`. `migrate` never writes to an external database unless `YEGI_MIGRATE_EXTERNAL=yes` is set; it says so and skips. |
+| Run an ingestion command | `docker compose exec ingestion python -m backend.app.cli ingest start --documents /data/documents ...` |
+| Back up | `docker compose --profile tools run --rm backup` |
+| Restore | `docker compose stop chat ingestion`, then `docker compose --profile tools run --rm -e YEGI_RESTORE=<folder> restore` |
+| Stop (data kept) | `docker compose down` |
+
+- **Data** lives in named volumes: the database, the cache of summaries and tables, runs, and built ontologies. Recreated or updated containers keep it. `docker compose down -v` deletes it.
+- **Backup** writes `backups/yegi-<time>/`: every database, the volumes, the row counts and a manifest with SHA-256 sums. Keys are never included. Stop running ingestion first.
+- **Restore** first checks the sums, and that no database or volume it would fill already holds data. `-e YEGI_RESTORE_REPLACE=yes` replaces data that is there; back that up first. Afterwards it compares every table's row count with the backup.
+- **Images** run as a non-root user (id 10001), have health checks, pin their base images and tools, and carry `LICENSE`, `NOTICE` and `THIRD_PARTY_NOTICES` (in `/app`; in the UI image, `/usr/share/licenses/yegi/`).
+- **`THIRD_PARTY_NOTICES`** is written while each image is built, from what that image contains: every Python, Debian, Alpine and npm package with its version, license and source, the license used for packages offered under several (`docker/licenses/choices.json`; pyphen: MPL-1.1), and the full LGPL and MPL texts. The build fails on a GPL-only, AGPL, SSPL or BUSL package outside the operating system's own packages, on a multi-licensed package with no recorded choice, on any file of Owlready2's bundled reasoners, and if an LGPL or MPL package differs from what it installed or one of its files is copied into YEGI's code. The ingestion image copies the core ontologies by name, never the whole `source_ontologies` folder.
+- **Render** builds the `chat` image from `backend/Dockerfile`, the file's last stage. INGESTION is never deployed there.
+
+**Upgrading from Postgres 16.** Before this version, `docker compose` ran Postgres 16. Postgres 17 cannot read its data files, so it starts with an empty volume, and your data stays in the old volume until it is copied:
+
+1. `docker compose down`, so the old database is not running twice.
+2. `docker compose --profile upgrade run --rm pg-upgrade`. It says which volume it reads, copies every database by dump and restore, then compares the row count of every table. It refuses if Postgres 17 already holds data, and if Postgres 16 holds none (no database has a row apart from migration versions).
+3. `docker compose up -d`.
+
+The old volume is named after the compose project (by default the folder name) plus `_ontologist_pg_data`. Run from another folder, compose finds a new, empty volume and the upgrade refuses. Then find yours with `docker volume ls` and set `YEGI_PG16_VOLUME=<its full name>` in `.env`.
+
+The old volume is kept. Delete it yourself when you no longer need it: `docker volume rm <the name the upgrade printed>`.
+
+**On each system**
+
+- **Windows:** Docker Desktop with WSL 2. Write folders with forward slashes in `.env` (`YEGI_DOCUMENTS=C:/Users/me/docs`). Docker Desktop may ask to share the drive.
+- **macOS:** Docker Desktop, on Apple silicon or Intel. A folder outside your home folder must be added in Settings → Resources → File sharing.
+- **Linux:** Docker Engine. The containers run as user 10001. Your documents need to be readable by others (`chmod -R o+rX`), or set the folder's group.
+- **Chromebook:** Docker Engine in the Linux environment. Share the documents folder with Linux first (Files → right-click → Share with Linux), then use its path under `/mnt/chromeos/...`. With about 3 GB of memory, start only CHAT: `docker compose up -d chat ui`.
+
 ## Layout
 
 ```
@@ -1672,12 +1724,13 @@ backend/
     core/        # config, db, logging
     db/          # SQLAlchemy models + Alembic migrations
     helpers/     # ontology parsing + pruning helpers
-    jobs/        # arq workers (scaffold; not currently used)
     ontology/    # OWL export, IRI utilities
     services/    # ontology I/O, persistence, embeddings, LLM router, retrieval, render client
     cli/         # all subcommands listed above
-  Dockerfile     # uv-based image used by the Render web service
-frontend/        # Vite + React + TS + Tailwind UI
+  Dockerfile     # images: `chat` (last stage; Render builds it) and `ingestion`
+frontend/        # Vite + React + TS + Tailwind UI (+ Dockerfile, nginx.conf for the `ui` image)
+docker/          # backup, restore and Postgres-upgrade scripts run by docker compose
+docker-compose.yml   # ui, chat, ingestion, postgres; tools and upgrade profiles
 config/          # *.example.yaml tracked; *.yaml gitignored
 source_ontologies/   # drop .owl / .rdf / .ttl source files here (subfolders gitignored)
 source_documents/    # drop PDFs / TXTs here (everything except notes.md gitignored)

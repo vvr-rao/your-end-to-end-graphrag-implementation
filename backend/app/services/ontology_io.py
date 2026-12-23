@@ -642,9 +642,10 @@ def _approved_roots(documents_dir: Path) -> list[Path]:
 def iter_documents(documents_dir: Path) -> Iterator[Path]:
     """The .pdf and .txt files of a documents folder, which every step reads.
 
-    Hidden files and folders are skipped, and a file is read only where it
-    really is inside the documents folder or a folder in
-    `ingestion.source_roots`: a link to anywhere else is skipped (and named).
+    Hidden files and folders are skipped. Links are followed, into folders
+    too, when they lead inside the documents folder or a folder in
+    `ingestion.source_roots`; a link to anywhere else is skipped (and named),
+    as in the listing of `cli ingest` (backend/app/ingestion/inputs.py).
     A run of `cli ingest` gives the exact list (`YEGI_DOCUMENT_LIST`).
     """
     if not documents_dir.exists():
@@ -664,16 +665,36 @@ def iter_documents(documents_dir: Path) -> Iterator[Path]:
                 yield f
         return
     roots = _approved_roots(documents_dir)
-    for f in sorted(documents_dir.rglob("*")):
-        relative = f.relative_to(documents_dir)
-        if any(part.startswith(".") for part in relative.parts) or f.suffix.lower() not in (".pdf", ".txt"):
-            continue
-        if not _inside(f, roots):
-            print(f"[documents] {relative.as_posix()} is a link to a place outside the approved folders; not read "
-                  "(add that folder to ingestion.source_roots to allow it)")
-            continue
-        if f.is_file():
-            yield f
+    found: list[Path] = []
+    seen: set[str] = set()  # folders walked, by real path: a link loop is walked once
+
+    def walk(folder: Path) -> None:
+        real = os.path.realpath(folder)
+        if real in seen:
+            return
+        seen.add(real)
+        try:
+            # Real entries before links: a folder reached both ways keeps its own path.
+            entries = sorted(os.scandir(folder), key=lambda e: (e.is_symlink(), e.name))
+        except OSError as exc:
+            print(f"[documents] {folder} cannot be read: {exc.strerror or exc}")
+            return
+        for entry in entries:
+            path = Path(entry.path)
+            if entry.name.startswith("."):
+                continue
+            if entry.is_symlink() and not _inside(path, roots):
+                if entry.is_dir() or path.suffix.lower() in (".pdf", ".txt"):
+                    print(f"[documents] {path.relative_to(documents_dir).as_posix()} is a link to a place outside the "
+                          "approved folders; not read (add that folder to ingestion.source_roots to allow it)")
+                continue
+            if entry.is_dir():  # a linked folder too, when it leads inside the approved folders
+                walk(path)
+            elif entry.is_file() and path.suffix.lower() in (".pdf", ".txt"):
+                found.append(path)
+
+    walk(documents_dir)
+    yield from sorted(found, key=lambda p: p.relative_to(documents_dir).as_posix())
 
 
 def copy_to_version(src: Path, dst_dir: Path) -> Path:

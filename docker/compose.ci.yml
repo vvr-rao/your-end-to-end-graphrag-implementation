@@ -1,0 +1,22 @@
+# CI only (.github/workflows/containers.yml), on top of docker-compose.yml:
+# the containers talk to the fake OpenAI server on the host (no paid calls),
+# INGESTION sees the test helpers, and CHAT gets Render's 512 MB, so a CHAT
+# that needs more is killed and the check fails.
+services:
+  chat:
+    mem_limit: 512m
+    memswap_limit: 512m
+    environment:
+      OPENAI_BASE_URL: http://host.docker.internal:18080/v1
+      MODELS_CONFIG_PATH: /ci/models.yaml
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    volumes:
+      - ./.ci:/ci:ro
+  ingestion:
+    environment:
+      OPENAI_BASE_URL: http://host.docker.internal:18080/v1
+      MODELS_CONFIG_PATH: /ci/models.yaml
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    volumes:
+      - ./.ci:/ci:ro
+      - ./backend/tests:/app/backend/tests:ro
