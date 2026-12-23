@@ -1678,7 +1678,7 @@ Four services from `docker-compose.yml`, with plain `docker compose` commands th
 
 1. Copy `.env.example` to `.env` and set `BEARER_TOKEN` and your provider keys. Each service gets only the keys it needs: `chat` never receives GPU or data-source keys.
 2. Put your documents folder in `.env` as `YEGI_DOCUMENTS` (default `./source_documents`). It is attached read-only.
-3. Start: `docker compose up -d`. The first start builds the images, which needs several GB of disk and about 4 GB of memory.
+3. Start: `docker compose up -d`. The images are built on your computer from this folder; they are not on any registry yet, so `up` never tries to download them. The first build needs several GB of disk and about 4 GB of memory; later starts reuse the build cache and only rebuild what changed.
 4. Check: `docker compose run --rm ingestion diagnose`. It shows the system, memory, attached folders, the settings files in use, which keys are set (names only) and the databases. It changes nothing.
 5. Open http://localhost:8080, and paste `BEARER_TOKEN` in Settings.
 
@@ -1700,7 +1700,7 @@ Four services from `docker-compose.yml`, with plain `docker compose` commands th
 
 **Upgrading from Postgres 16.** Before this version, `docker compose` ran Postgres 16. Postgres 17 cannot read its data files, so it starts with an empty volume, and your data stays in the old volume until it is copied:
 
-1. `docker compose down`, so the old database is not running twice.
+1. `docker compose down`, so the old database is not running twice. Then check `docker ps` for any other Postgres container still running, for example one started from another folder or an older checkout (it is not part of this folder's compose project, so `down` leaves it running). Stop it with `docker stop <name>`; don't remove it.
 2. `docker compose --profile upgrade run --rm pg-upgrade`. It says which volume it reads, copies every database by dump and restore, then compares the row count of every table. It refuses if Postgres 17 already holds data, and if Postgres 16 holds none (no database has a row apart from migration versions).
 3. `docker compose up -d`.
 

@@ -227,3 +227,13 @@ def test_weasyprint_is_an_optional_extra_outside_the_images() -> None:
     assert any(d.lower().startswith("weasyprint") for d in project["optional-dependencies"]["sec-pdf"])
     dockerfile = (ROOT / "backend" / "Dockerfile").read_text(encoding="utf-8")
     assert "sec-pdf" not in dockerfile and "--all-extras" not in dockerfile
+
+
+def test_local_images_are_built_never_pulled() -> None:
+    """The images are not on any registry yet: `up` must build them, not try a pull."""
+    compose = yaml.safe_load((ROOT / "docker-compose.yml").read_text(encoding="utf-8"))
+    built = {name: s for name, s in compose["services"].items() if "build" in s}
+    assert set(built) >= {"migrate", "chat", "ui", "ingestion"}
+    for name, service in built.items():
+        assert service["image"].endswith(":local"), name
+        assert service.get("pull_policy") == "build", name
