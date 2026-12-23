@@ -173,3 +173,57 @@ def test_diagnose_names_keys_but_never_shows_them(monkeypatch: pytest.MonkeyPatc
     for hidden in (secret, "token-that-stays-hidden", "pw-hidden"):
         assert hidden not in text
     assert diagnose._where("postgresql+asyncpg://u:pw-hidden@db.example:5433/graph") == "db.example:5433/graph"
+
+
+# --- migrate only on the compose postgres -------------------------------------
+
+@pytest.mark.parametrize("env, runs", [
+    ({"DATABASE_URL": "postgresql://ontologist:x@postgres:5432/ontologist"}, True),
+    ({"DATABASE_URL": "postgresql+asyncpg://u:p@POSTGRES/db"}, True),
+    ({"DATABASE_URL": "postgresql://u:p@aws-1-eu.pooler.supabase.com:5432/postgres"}, False),
+    ({"DATABASE_URL": "postgresql://u:p@host.docker.internal:5432/db"}, False),
+    ({"DATABASE_URL": "postgresql://u:p@postgres.example.org/db"}, False),
+    ({"DATABASE_URL": "postgresql://u:p@db.example.org/db", "YEGI_MIGRATE_EXTERNAL": "yes"}, True),
+    ({"DATABASE_URL": "postgresql://u:p@db.example.org/db", "YEGI_MIGRATE_EXTERNAL": "no"}, False),
+    ({"DATABASE_URL": "not a url"}, False),
+    ({}, False),
+])
+def test_migrate_writes_only_to_the_compose_postgres(env, runs) -> None:
+    from backend.app.db import compose_migrate
+    run, message = compose_migrate.plan(env)
+    assert run is runs
+    if not runs:
+        assert "skipped" in message and "YEGI_MIGRATE_EXTERNAL=yes" in message
+        assert "p@" not in message and ":x@" not in message  # never the password
+
+
+def test_migrate_skip_runs_nothing(monkeypatch, capsys) -> None:
+    from backend.app.db import compose_migrate
+    calls = []
+    monkeypatch.setattr(compose_migrate.subprocess, "call", lambda *a, **k: calls.append(a) or 0)
+    monkeypatch.setenv("DATABASE_URL", "postgresql://u:secret@db.example.org/db")
+    monkeypatch.delenv("YEGI_MIGRATE_EXTERNAL", raising=False)
+    assert compose_migrate.main() == 0 and calls == []
+    out = capsys.readouterr().out
+    assert "db.example.org" in out and "skipped" in out and "secret" not in out
+    monkeypatch.setenv("DATABASE_URL", "postgresql://u:secret@postgres:5432/ontologist")
+    assert compose_migrate.main() == 0
+    assert [c[0][-1] for c in calls] == ["db-migrate", "setup"]
+
+
+def test_compose_migrate_service_uses_the_guard() -> None:
+    compose = yaml.safe_load((ROOT / "docker-compose.yml").read_text(encoding="utf-8"))
+    migrate = compose["services"]["migrate"]
+    assert migrate["command"] == ["python", "-m", "backend.app.db.compose_migrate"]
+    assert migrate["environment"]["YEGI_MIGRATE_EXTERNAL"] == "${YEGI_MIGRATE_EXTERNAL:-no}"
+
+
+# --- weasyprint stays out of the images ---------------------------------------
+
+def test_weasyprint_is_an_optional_extra_outside_the_images() -> None:
+    import tomllib
+    project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
+    assert not any(d.lower().startswith("weasyprint") for d in project["dependencies"])
+    assert any(d.lower().startswith("weasyprint") for d in project["optional-dependencies"]["sec-pdf"])
+    dockerfile = (ROOT / "backend" / "Dockerfile").read_text(encoding="utf-8")
+    assert "sec-pdf" not in dockerfile and "--all-extras" not in dockerfile

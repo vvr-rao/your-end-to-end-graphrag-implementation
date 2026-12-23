@@ -1398,7 +1398,8 @@ uv run python source_documents/websearch_download.py \
   --search "GraphRAG ontology techniques" --max 5
 
 # SEC EDGAR filings. Most US 10-Ks ship as iXBRL only — pass --allow-html
-# to fall back to the primary HTML 10-K body and convert to PDF via WeasyPrint.
+# to fall back to the primary HTML 10-K body and convert to PDF via WeasyPrint
+# (optional extra, once: uv sync --extra sec-pdf; not in the Docker images).
 uv run python source_documents/financial_report_download.py \
   --search "Apple Inc" --max 5 --allow-html --forms "10-K,20-F"
 ```
@@ -1684,7 +1685,7 @@ Four services from `docker-compose.yml`, with plain `docker compose` commands th
 | To | Command |
 |---|---|
 | Run CHAT only (and its database) | `docker compose up -d chat ui` |
-| Use an external database for CHAT | set `YEGI_DATABASE_URL` and `YEGI_CONVERSATIONS_DATABASE_URL` in `.env`, then `docker compose up -d --no-deps chat ui` |
+| Use an external database for CHAT | set `YEGI_DATABASE_URL` and `YEGI_CONVERSATIONS_DATABASE_URL` in `.env`, then `docker compose up -d --no-deps chat ui`. `migrate` never writes to an external database unless `YEGI_MIGRATE_EXTERNAL=yes` is set; it says so and skips. |
 | Run an ingestion command | `docker compose exec ingestion python -m backend.app.cli ingest start --documents /data/documents ...` |
 | Back up | `docker compose --profile tools run --rm backup` |
 | Restore | `docker compose stop chat ingestion`, then `docker compose --profile tools run --rm -e YEGI_RESTORE=<folder> restore` |
@@ -1700,10 +1701,12 @@ Four services from `docker-compose.yml`, with plain `docker compose` commands th
 **Upgrading from Postgres 16.** Before this version, `docker compose` ran Postgres 16. Postgres 17 cannot read its data files, so it starts with an empty volume, and your data stays in the old volume until it is copied:
 
 1. `docker compose down`, so the old database is not running twice.
-2. `docker compose --profile upgrade run --rm pg-upgrade`. It copies every database by dump and restore, then compares the row count of every table. It refuses if Postgres 17 already holds data.
+2. `docker compose --profile upgrade run --rm pg-upgrade`. It says which volume it reads, copies every database by dump and restore, then compares the row count of every table. It refuses if Postgres 17 already holds data, and if Postgres 16 holds none (no database has a row apart from migration versions).
 3. `docker compose up -d`.
 
-The old volume is kept. Delete it yourself when you no longer need it: `docker volume ls`, then `docker volume rm <name>_ontologist_pg_data`.
+The old volume is named after the compose project (by default the folder name) plus `_ontologist_pg_data`. Run from another folder, compose finds a new, empty volume and the upgrade refuses. Then find yours with `docker volume ls` and set `YEGI_PG16_VOLUME=<its full name>` in `.env`.
+
+The old volume is kept. Delete it yourself when you no longer need it: `docker volume rm <the name the upgrade printed>`.
 
 **On each system**
 

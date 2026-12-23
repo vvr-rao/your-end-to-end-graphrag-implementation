@@ -13,6 +13,8 @@ import importlib
 import sys
 from pathlib import Path
 
+import pytest
+
 REPO_ROOT = Path(__file__).resolve().parents[3]
 SOURCE_DOCS = REPO_ROOT / "source_documents"
 if str(SOURCE_DOCS) not in sys.path:
@@ -267,6 +269,7 @@ def test_edgar_html_to_pdf_returns_pdf_bytes() -> None:
         "<body><h1>Test Heading</h1><p>Hello world.</p>"
         "<p>This is a second paragraph.</p></body></html>"
     )
+    pytest.importorskip("weasyprint", reason="optional extra: uv sync --extra sec-pdf")
     pdf = edgar_mod._html_to_pdf_bytes(html)
     assert isinstance(pdf, bytes)
     assert pdf.startswith(b"%PDF-"), pdf[:16]

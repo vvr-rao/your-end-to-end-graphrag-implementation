@@ -63,7 +63,11 @@ Postgres 16): its data stays in the old volume, and Postgres 17 starts empty.
 Check with `docker volume ls`: a volume ending in `_ontologist_pg_data` is the
 old one. If it is there and the user has not upgraded yet, tell them, and ask
 before running (it stops the app's containers, copies every database, then
-compares row counts; it refuses if Postgres 17 already holds data):
+compares row counts; it refuses if Postgres 17 already holds data, or if the
+Postgres 16 volume it found holds no user data). The upgrade prints the volume it
+read. If the old volume's name does not start with this project's name (made
+from another folder), the user sets `YEGI_PG16_VOLUME=<its full name>` in `.env`
+first:
 ```bash
 docker compose down
 docker compose --profile upgrade run --rm pg-upgrade

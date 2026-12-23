@@ -179,6 +179,25 @@ jobs:
           mkdir -p backups
           printf 'BEARER_TOKEN=ci-container-token\n' > .env
 
+      - name: An empty Postgres 16 is refused (run as another project, so another, new volume)
+        run: |
+          other() { docker compose -p yegi-other --profile upgrade "$@"; }
+          other up -d --wait --wait-timeout 120 postgres16
+          # Only migration version rows: still no user data.
+          other exec -T postgres16 psql -U ontologist -d ontologist -v ON_ERROR_STOP=1 -c \
+            "CREATE TABLE alembic_version (version_num text); INSERT INTO alembic_version VALUES ('0016');"
+          other stop postgres16
+          if other run --rm pg-upgrade > other.log 2>&1; then
+            cat other.log; echo "an upgrade from an empty Postgres 16 should refuse"; exit 1
+          fi
+          cat other.log
+          grep -q "Reading Postgres 16 from the volume yegi-other_ontologist_pg_data" other.log
+          grep -q "holds no user data" other.log
+          # Nothing was copied: Postgres 17 has no alembic_version table.
+          test "$(other exec -T postgres psql -U ontologist -d ontologist -AtX -c \
+            "SELECT to_regclass('public.alembic_version') IS NULL")" = t
+          other down -v --remove-orphans
+
       - name: A Postgres 16 database with data, as before M6
         run: |
           docker compose --profile upgrade up -d --wait --wait-timeout 120 postgres16
@@ -191,7 +210,9 @@ jobs:
           docker compose --profile upgrade stop postgres16
 
       - name: Upgrade
-        run: docker compose --profile upgrade run --rm pg-upgrade
+        run: |
+          docker compose --profile upgrade run --rm pg-upgrade | tee upgrade.log
+          grep -q "Reading Postgres 16 from the volume $(basename "$PWD")_ontologist_pg_data" upgrade.log
 
       - name: Postgres 17 has the data
         run: |
@@ -209,4 +230,6 @@ jobs:
 
       - name: Clean up
         if: always()
-        run: docker compose --profile upgrade down -v --remove-orphans || true
+        run: |
+          docker compose --profile upgrade down -v --remove-orphans || true
+          docker compose -p yegi-other --profile upgrade down -v --remove-orphans || true

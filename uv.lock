@@ -3874,7 +3874,6 @@ dependencies = [
     { name = "tenacity" },
     { name = "tiktoken" },
     { name = "uvicorn", extra = ["standard"] },
-    { name = "weasyprint" },
 ]
 
 [package.optional-dependencies]
@@ -3892,6 +3891,9 @@ hf = [
 ]
 modal = [
     { name = "modal" },
+]
+sec-pdf = [
+    { name = "weasyprint" },
 ]
 structured = [
     { name = "openpyxl" },
@@ -3954,9 +3956,9 @@ requires-dist = [
     { name = "tenacity", specifier = ">=9.0" },
     { name = "tiktoken", specifier = ">=0.8" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.32" },
-    { name = "weasyprint", specifier = ">=60" },
+    { name = "weasyprint", marker = "extra == 'sec-pdf'", specifier = ">=60" },
 ]
-provides-extras = ["structured", "hf", "modal", "dev"]
+provides-extras = ["structured", "sec-pdf", "hf", "modal", "dev"]
 
 [package.metadata.requires-dev]
 dev = [

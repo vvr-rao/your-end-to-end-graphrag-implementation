@@ -48,6 +48,8 @@ services:
 
   # One-shot: brings the database schema up to date, then gives conversations
   # their own database. Safe to repeat; CHAT and INGESTION start after it.
+  # Only on the compose postgres: with YEGI_DATABASE_URL pointing elsewhere it
+  # writes nothing unless YEGI_MIGRATE_EXTERNAL=yes.
   migrate:
     build: &chat-build
       context: .
@@ -56,7 +58,8 @@ services:
     image: yegi-chat:local
     environment:
       <<: *databases
-    command: ["sh", "-c", "python -m backend.app.cli db-migrate && python -m backend.app.cli conversation setup"]
+      YEGI_MIGRATE_EXTERNAL: ${YEGI_MIGRATE_EXTERNAL:-no}
+    command: ["python", "-m", "backend.app.db.compose_migrate"]
     depends_on:
       postgres:
         condition: service_healthy
@@ -192,6 +195,7 @@ services:
       PGUSER: ontologist
       PGPASSWORD: ${POSTGRES_PASSWORD:-ontologist}
       OLD_HOST: postgres16
+      OLD_VOLUME: ${YEGI_PG16_VOLUME:-${COMPOSE_PROJECT_NAME}_ontologist_pg_data}
       NEW_HOST: postgres
     volumes:
       - ./docker:/yegi:ro
@@ -209,5 +213,9 @@ volumes:
   yegi_runs:
   yegi_ontologies:
   yegi_staging:
-  # Postgres 16's data from before M6; read only by the upgrade.
+  # Postgres 16's data from before M6; read only by the upgrade. Its name
+  # starts with the compose project (the folder name, or COMPOSE_PROJECT_NAME);
+  # set YEGI_PG16_VOLUME to the full name (see `docker volume ls`) when that
+  # differs from the folder you run from now.
   ontologist_pg_data:
+    name: ${YEGI_PG16_VOLUME:-${COMPOSE_PROJECT_NAME}_ontologist_pg_data}

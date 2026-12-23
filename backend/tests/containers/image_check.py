@@ -28,6 +28,7 @@ OCRE_ADDRESS = b"purl.org/net/OCRe"
 REASONERS = ("owlready2/pellet/", "owlready2/hermit/")
 NEVER = (re.compile(r"(^|/)\.env($|\.)"), re.compile(r"^app/backend/tests/"), re.compile(r"^app/source_documents/"),
          re.compile(r"^app/config/(config|models)\.yaml$"))
+NEVER_PACKAGES = {"weasyprint"}  # optional extra (sec-pdf) for the SEC downloader only
 REFUSED = re.compile(r"AGPL|Affero|SSPL|Server Side Public|BUSL|Business Source|Commons Clause", re.I)
 GPL = re.compile(r"\bGPL|General Public License", re.I)
 LESSER = re.compile(r"LGPL|Lesser|Library General|MPL|Mozilla|MIT|BSD|Apache|ISC|PSF|Python Software", re.I)
@@ -126,6 +127,8 @@ def check(image: str) -> dict:
         subprocess.run(["docker", "rm", container], capture_output=True)
     problems += [f"{n} missing" for n, ok in found.items() if not ok]
     for p in python_packages:
+        if re.sub(r"[-_.]+", "-", p["name"]).lower() in NEVER_PACKAGES:
+            problems.append(f"must not be in an image: Python package {p['name']}")
         lic = p["license"]
         if REFUSED.search(lic) or (GPL.search(lic) and not LESSER.search(lic)):
             problems.append(f"license not allowed: {p['name']} {p['version']} ({lic})")

@@ -18,6 +18,16 @@ if [ "$old_version" -ge 170000 ] || [ "$new_version" -lt 170000 ]; then
 fi
 
 dbs=$(databases "$old")
+volume=${OLD_VOLUME:-the Postgres 16 volume}
+echo "Reading Postgres 16 from the volume $volume."
+old_rows=0
+for db in $dbs; do old_rows=$((old_rows + $(user_rows "$old" "$db"))); done
+if [ "$old_rows" = 0 ]; then
+  echo "Nothing copied: Postgres 16 in the volume $volume holds no user data (databases: ${dbs//$'\n'/, })." >&2
+  echo "If your data is in another volume (docker volume ls: look for one ending in _ontologist_pg_data)," >&2
+  echo "set YEGI_PG16_VOLUME=<its full name> in .env, or run from the folder that created it, and try again." >&2
+  exit 1
+fi
 refuse=()
 for db in $dbs; do
   if exists "$new" "$db" && [ "$(user_rows "$new" "$db")" != 0 ]; then refuse+=("$db"); fi
@@ -44,4 +54,4 @@ if ! diff /tmp/old.tsv /tmp/new.tsv > /tmp/diff.txt; then
   exit 1
 fi
 echo "Done: row counts match in every table ($(wc -l < /tmp/new.tsv) tables)."
-echo "Postgres 16's volume is kept. When you no longer need it: docker volume ls, then docker volume rm <name>_ontologist_pg_data"
+echo "Postgres 16's volume $volume is kept. When you no longer need it: docker volume rm $volume"
