@@ -41,7 +41,9 @@ RUN uv sync --frozen --no-dev --no-install-project \
 FROM python AS ingestion-packages
 COPY --from=uv /uv /usr/local/bin/uv
 COPY pyproject.toml uv.lock README.md ./
-RUN uv sync --frozen --no-dev --no-install-project --extra structured \
+# The modal extra (Apache-2.0, its dependencies MIT/BSD/Apache/PSF): GPU rentals
+# on Modal and the DeepInfra watchdog (scripts/modal_watchdog.py) run from here.
+RUN uv sync --frozen --no-dev --no-install-project --extra structured --extra modal \
  && rm -rf /opt/venv/lib/python3.*/site-packages/owlready2/pellet \
            /opt/venv/lib/python3.*/site-packages/owlready2/hermit \
  && mkdir /opt/venv/lib/python3.12/site-packages/owlready2/pellet /opt/venv/lib/python3.12/site-packages/owlready2/hermit
@@ -95,8 +97,9 @@ COPY source_ontologies/core_ontologies/viao_intelligence_artifact_ontology_v2.ow
      source_ontologies/core_ontologies/domain_concepts.owl \
      source_ontologies/core_ontologies/viao_usage_guide_v2.txt \
      ./source_ontologies/core_ontologies/
-RUN mkdir -p /app/output_ontologies /app/.runs /data/documents /data/staging \
- && chown -R yegi:yegi /app/output_ontologies /app/.runs /data
+# Writable by the app's user: a new volume mounted on one starts with its owner.
+RUN mkdir -p /app/output_ontologies /app/.runs /app/.build /data/documents /data/staging \
+ && chown -R yegi:yegi /app/output_ontologies /app/.runs /app/.build /data
 USER yegi
 ENV PORT=8100
 EXPOSE 8100

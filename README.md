@@ -945,7 +945,7 @@ uv run python -m backend.app.cli ingest start --documents path/to/docs --structu
 
 - **Rules of `--choose-for-me`:** up to 50 documents and 2 million tokens, the ontology is expanded from all documents; above either, from a chosen subset. Classes are never removed unless you choose `--ontology-mode prune-expand`. The limits are in `choose_for_me` in `config.yaml`.
 - **Reviews:** a run waits for you after merging and after expanding the ontology. `--accept-ontologies` skips that with `--choose-for-me`.
-- **Test run:** a corpus of more than five documents is first tried with five, in a separate database. Their replies are used again in the full run.
+- **Test run:** a corpus of more than five documents (or with more than one table) is first tried with five. When those are at least half the corpus (`ingestion.test_in_working_copy_from`, 0.5), the test runs in the run's working copy and the full run continues from it, so their work is not paid for again; otherwise it runs in a separate database, which is removed afterwards.
 - **Estimate:** the plan shows what the run will probably cost, with a low and a high figure for each step. It comes from the token counts of earlier builds and the prices of the models you chose, and your own finished runs correct it. Nothing is sent to a provider for it.
 - **Spending limit:** only `cli ingest` enforces one for the whole run. The older commands (`prune-expand`, `extract-entities`, `generate-artifacts`, ...), run by themselves, have only the cap of their own step, where they have one; it is checked after money is spent and does not count embeddings or PDF table reading. In a run, every paid request, including retries, embeddings, PDF tables and test questions, reserves the most it can cost before it is sent. A run therefore pauses before its limit, and near the limit it works more slowly, because fewer requests fit at a time. You are asked for it after the estimate, with and without `--choose-for-me`, or give it with `--max-cost-usd`. `ingestion.max_cost_usd` in `config.yaml` is the suggested answer, and is used when a script starts the run. `--no-cost-limit` runs without one (not with `--choose-for-me`). `ingestion.stage_limits_usd` limits single steps.
 - **Requests without a complete reply** (none came, or it broke off): the provider may have billed them, so their reservation stays held. `ingest resolve` lists them; check your usage at the provider, then add `--charged` or `--not-charged`. Requests to a rented GPU are paid for by its hours, so they are never listed.
@@ -957,8 +957,8 @@ uv run python -m backend.app.cli ingest start --documents path/to/docs --structu
 - **A rented GPU (DeepInfra mode):** the run rents it itself, and only after you approve that rental. CHOOSE FOR ME, a preset or credit at the provider is not an approval. When a step needs it, the run stops and shows the provider, GPU, rate per hour, start-up time, expected and longest time, the most it can cost and how it is shut down; `ingest approve` (with `--gpu-hours` for a different longest time) rents it. The most it can cost, shutdown included, is reserved from the spending limit before it is created, and the cost of its time is settled after the provider confirms it is gone.
   - It is recorded under a tag `yegi-<installation>-<run>-<rental>` with a fixed deadline before it is created, so a crash at any moment leaves something the next session finds and stops. It is released after the last step that needs it, and on pause, cancel, failure, a budget stop and at its deadline. If a provider does not confirm the stop, the run says so, shows how to stop it by hand, and the rental stays marked running. Resuming never rents again without a new approval.
   - During a review the GPU waits `ingestion.gpu.review_idle_seconds` (300; 0 = release at once), then is released.
-  - **Modal** stops itself at the deadline, also when this computer is off. Needs `MODAL_TOKEN_ID` / `MODAL_TOKEN_SECRET` in `.env` and `uv run --with "modal>=1.0"`.
-  - **DeepInfra** has no expiry of its own, so it is rented only while the watchdog runs: a small scheduled Modal function that deletes this installation's deployments past their deadline, whose run stopped answering, or that no run recorded, and touches nothing else. Deploy it once with `uv run --with "modal>=1.0" python scripts/modal_watchdog.py deploy`; `... status` shows its last check.
+  - **Modal** stops itself at the deadline, also when this computer is off. Needs `MODAL_TOKEN_ID` / `MODAL_TOKEN_SECRET` in `.env`; the ingestion image includes Modal's client (from source: `uv run --with "modal>=1.0"`).
+  - **DeepInfra** has no expiry of its own, so it is rented only while the watchdog runs: a small scheduled Modal function that deletes this installation's deployments past their deadline, whose run stopped answering, or that no run recorded, and touches nothing else. Deploy it once with `docker compose run --rm ingestion python scripts/modal_watchdog.py deploy` (from source: `uv run --with "modal>=1.0" python scripts/modal_watchdog.py deploy`); `... status` shows its last check.
     - **Your DeepInfra key is copied to Modal.** The watchdog runs on Modal, not on your computer, so it needs the key there to delete deployments. You put the key in `.env` only; `deploy` reads it from there and stores it in your Modal account as the secret `yegi-deepinfra`, replacing an older copy (deploy again after changing the key). The script does the copying: the key is never printed, logged, written to a file or put on a command line, and error messages are shown with it blanked out, so neither you nor an AI assistant running the command sees it. To give the watchdog a key of its own, which you can revoke without touching your main one, set `DEEPINFRA_WATCHDOG_API_KEY` in `.env`; it is copied instead. `deploy --keep-secret` leaves the Modal secret as it is (for one you made in the Modal dashboard yourself).
     - Without the watchdog, `ingest approve --unprotected` rents one anyway for that rental only (a power or network failure can then leave it billing); `ingestion.gpu.hard_cap: true` forbids that. An unprotected GPU is released as soon as a review starts.
   - If DeepInfra has no capacity or refuses, the run asks to approve the next provider (Modal). Dedicated tasks never move to serverless models, except `alias_judge`.
@@ -1256,10 +1256,12 @@ After ~5-8 min the backend reaches `live`. Open the printed frontend URL → /se
 Check the live backend (the bearer token is read from `.env`, never printed). `--list-only` makes no model calls; the full run asks one document question and one data-table question over REST and over MCP:
 
 ```bash
-uv run python scripts/deploy_smoke.py --backend https://<backend>.onrender.com --list-only
-uv run python scripts/deploy_smoke.py --backend https://<backend>.onrender.com \
+docker compose run --rm ingestion python scripts/deploy_smoke.py --backend https://<backend>.onrender.com --list-only
+docker compose run --rm ingestion python scripts/deploy_smoke.py --backend https://<backend>.onrender.com \
   --doc-question "<a question the documents answer>" --table-question "<a question the tables answer>"
 ```
+
+From source, without Docker: `uv run python scripts/deploy_smoke.py ...` with the same options.
 
 The deployed backend never migrates the database: run `db-migrate` against it first if it was built with older code (`db-status` shows the revision). If a migration is missing, the backend logs `DATABASE CHECK` at startup, `/health` reports `"database": "behind"`, and questions are still answered; an answer that could not be saved comes with `"saved": false` and the reason.
 
@@ -1686,22 +1688,33 @@ Four services from `docker-compose.yml`, with plain `docker compose` commands th
 |---|---|
 | Run CHAT only (and its database) | `docker compose up -d chat ui` |
 | Use an external database for CHAT | set `YEGI_DATABASE_URL` and `YEGI_CONVERSATIONS_DATABASE_URL` in `.env`, then `docker compose up -d --no-deps chat ui`. `migrate` never writes to an external database unless `YEGI_MIGRATE_EXTERNAL=yes` is set; it says so and skips. |
-| Run an ingestion command | `docker compose exec ingestion python -m backend.app.cli ingest start --documents /data/documents ...` |
+| Run an ingestion command | `docker compose run --rm ingestion ingest start --documents /data/documents ...` (any CLI command: `graph-stats`, `eval-corpus`, `db-size`, ...) |
+| Run a helper script | `docker compose run --rm ingestion python scripts/<script>.py ...`: the image has the scripts and their packages, so nothing is installed on your computer. Examples below. |
 | Back up | `docker compose --profile tools run --rm backup` |
 | Restore | `docker compose stop chat ingestion`, then `docker compose --profile tools run --rm -e YEGI_RESTORE=<folder> restore` |
 | Stop (data kept) | `docker compose down` |
 
-- **Data** lives in named volumes: the database, the cache of summaries and tables, runs, and built ontologies. Recreated or updated containers keep it. `docker compose down -v` deletes it.
+- **Data** lives in named volumes: the database, the cache of summaries and tables, runs, built ontologies, and reports (`/app/.build`: graph statistics, evaluations, GPU records). Recreated or updated containers keep it, so `graph-stats` still prints the change since the last report (`+0` after a step that should have added something is a failure). `docker compose down -v` deletes it.
+- **The UI and CHAT:** CHAT always lets the bundled UI call it (http://localhost:8080 and http://127.0.0.1:8080, or the port in `YEGI_UI_PORT`). Leave `FRONTEND_ORIGIN` unset unless another web page needs to call CHAT; `diagnose` warns if the UI's address is not allowed (the browser shows only "Failed to fetch").
 - **Backup** writes `backups/yegi-<time>/`: every database, the volumes, the row counts and a manifest with SHA-256 sums. Keys are never included. Stop running ingestion first.
 - **Restore** first checks the sums, and that no database or volume it would fill already holds data. `-e YEGI_RESTORE_REPLACE=yes` replaces data that is there; back that up first. Afterwards it compares every table's row count with the backup.
 - **Images** run as a non-root user (id 10001), have health checks, pin their base images and tools, and carry `LICENSE`, `NOTICE` and `THIRD_PARTY_NOTICES` (in `/app`; in the UI image, `/usr/share/licenses/yegi/`).
 - **`THIRD_PARTY_NOTICES`** is written while each image is built, from what that image contains: every Python, Debian, Alpine and npm package with its version, license and source, the license used for packages offered under several (`docker/licenses/choices.json`; pyphen: MPL-1.1), and the full LGPL and MPL texts. The build fails on a GPL-only, AGPL, SSPL or BUSL package outside the operating system's own packages, on a multi-licensed package with no recorded choice, on any file of Owlready2's bundled reasoners, and if an LGPL or MPL package differs from what it installed or one of its files is copied into YEGI's code. The ingestion image copies the core ontologies by name, never the whole `source_ontologies` folder.
 - **Render** builds the `chat` image from `backend/Dockerfile`, the file's last stage. INGESTION is never deployed there.
+- **GPUs:** the ingestion image includes Modal's client (Apache-2.0), so Modal rentals and the DeepInfra watchdog work from the container with `MODAL_TOKEN_ID` / `MODAL_TOKEN_SECRET` in `.env`.
+
+**Helper scripts in the container** (`docker compose run --rm ingestion python scripts/...`):
+
+| Script | Command |
+|---|---|
+| Check a deployment | `docker compose run --rm ingestion python scripts/deploy_smoke.py --backend https://<backend>.onrender.com --list-only` |
+| Size concurrency from your rate limits | `docker compose run --rm ingestion python scripts/tpm_check.py /data/documents` |
+| Deploy the GPU watchdog | `docker compose run --rm ingestion python scripts/modal_watchdog.py deploy`; `... status` shows its last check |
 
 **Upgrading from Postgres 16.** Before this version, `docker compose` ran Postgres 16. Postgres 17 cannot read its data files, so it starts with an empty volume, and your data stays in the old volume until it is copied:
 
-1. `docker compose down`, so the old database is not running twice. Then check `docker ps` for any other Postgres container still running, for example one started from another folder or an older checkout (it is not part of this folder's compose project, so `down` leaves it running). Stop it with `docker stop <name>`; don't remove it.
-2. `docker compose --profile upgrade run --rm pg-upgrade`. It says which volume it reads, copies every database by dump and restore, then compares the row count of every table. It refuses if Postgres 17 already holds data, and if Postgres 16 holds none (no database has a row apart from migration versions).
+1. `docker compose down`. Then check `docker ps` for any other Postgres container still running, for example one started from another folder or an older checkout (it is not part of this folder's compose project, so `down` leaves it running). Stop it with `docker stop <name>`; don't remove it. The upgrade refuses a volume another Postgres is using.
+2. `docker compose --profile upgrade run --rm pg-upgrade`. It says which volume it reads, starts Postgres 16 on that volume inside its own container (reachable by nothing else), copies every database by dump and restore, then compares the row count of every table. It stops Postgres 16 when it ends, also when it refuses, and the container is removed. It refuses if Postgres 17 already holds data, and if Postgres 16 holds none (no Postgres data in the volume, or no database with a row apart from migration versions).
 3. `docker compose up -d`.
 
 The old volume is named after the compose project (by default the folder name) plus `_ontologist_pg_data`. Run from another folder, compose finds a new, empty volume and the upgrade refuses. Then find yours with `docker volume ls` and set `YEGI_PG16_VOLUME=<its full name>` in `.env`.

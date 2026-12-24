@@ -2,7 +2,7 @@
 # docker compose --profile tools run --rm backup
 #
 # Every database on the compose Postgres (graph, control, conversations and
-# any copies a run keeps), the data volumes (cache, runs, ontologies) and a
+# any copies a run keeps), the data volumes (cache, runs, ontologies, build reports) and a
 # manifest with SHA-256 sums, in ./backups/yegi-<time>/. Keys (.env) are never
 # included. Stop running ingestion first, so the databases agree.
 set -euo pipefail
@@ -21,7 +21,7 @@ for db in $dbs; do
   counts "$host" "$db" >> "$out/counts.tsv"
   echo "  database $db: $(du -h "$out/databases/$db.dump" | cut -f1)"
 done
-for v in cache runs ontologies; do
+for v in cache runs ontologies build; do
   if [ -d "/volumes/$v" ] && [ -n "$(ls -A "/volumes/$v")" ]; then
     tar -C "/volumes/$v" -czf "$out/volumes/$v.tar.gz" .
     echo "  volume $v: $(du -h "$out/volumes/$v.tar.gz" | cut -f1)"

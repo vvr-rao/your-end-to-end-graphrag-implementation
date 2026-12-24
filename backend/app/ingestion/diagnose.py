@@ -166,6 +166,24 @@ async def _databases(r: Report) -> None:
     await _database(r, "control database", control, required=False)
 
 
+def _origins(r: Report) -> None:
+    """Whether CHAT lets the bundled UI call it (CORS). A browser shows a refused
+    origin only as "Failed to fetch"."""
+    s = get_settings()
+    port = os.environ.get("YEGI_UI_PORT")
+    if not port:
+        return  # not in compose: no bundled UI to check
+    ui = f"http://localhost:{port}"
+    allowed = s.frontend_origins
+    own = [o.strip() for o in s.frontend_origin.split(",") if o.strip()]
+    if ui in allowed:
+        note = "" if ui in own else " (FRONTEND_ORIGIN does not list it; compose adds the UI's own address)"
+        r.add(OK, "UI may call CHAT", ui + note)
+    else:
+        r.add(WARN, "UI may call CHAT", f"no: CHAT allows only {', '.join(allowed) or 'nothing'}, so the UI at {ui} "
+                                        "gets \"Failed to fetch\". Add it to FRONTEND_ORIGIN in .env, or remove that line.")
+
+
 def collect() -> Report:
     r = Report()
     _machine(r)
@@ -174,6 +192,7 @@ def collect() -> Report:
     except Exception as exc:  # a missing DATABASE_URL or BEARER_TOKEN: settings cannot load
         r.add(FAIL, "settings", f"cannot be loaded: {str(exc).splitlines()[0][:200]}")
         return r
+    _origins(r)
     _folders(r)
     asyncio.run(_databases(r))
     return r

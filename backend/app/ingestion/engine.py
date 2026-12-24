@@ -99,8 +99,16 @@ class Engine:
         return databases.with_name(self.live, self.names["work"]) if self.copies else self.live
 
     @property
+    def test_in_work(self) -> bool:
+        """The test runs in the working copy (it covers most of the documents), so
+        the full run continues from it instead of doing the test's work again."""
+        return bool(self.plan.get("test_in_working_copy"))
+
+    @property
     def test_dsn(self) -> str:
-        return databases.with_name(self.live, self.names["smoke"]) if self.copies else self.live
+        if not self.copies:
+            return self.live
+        return self.work_dsn if self.test_in_work else databases.with_name(self.live, self.names["smoke"])
 
     async def remember(self, **state: Any) -> None:
         self.state |= state
@@ -588,7 +596,7 @@ class Engine:
             "copied": True, "live_before": before, **({"copy_rate": took / (size / 1e9)} if size > 10**8 else {})})
 
     async def _copy_for_test(self) -> Check:
-        if self.copies:
+        if self.copies and not self.test_in_work:
             async with databases.admin(self.live) as con:
                 await databases.drop(con, self.names["smoke"])
                 await con.execute(databases.text(f"CREATE DATABASE {databases.quoted(self.names['smoke'])} TEMPLATE "
@@ -597,7 +605,9 @@ class Engine:
             fresh = await new_documents(con, self.plan["files"], Path(self.plan["documents"])) if self.plan[
                 "documents"] else []
         chosen = fresh[:self.plan["test_documents"]]
-        return Check(True, f"the test uses {len(chosen)} documents", state={"test_documents": chosen})
+        where = ("in the working copy: the full run continues from it, so its work is not paid for again"
+                 if self.copies and self.test_in_work else "in a separate copy")
+        return Check(True, f"the test uses {len(chosen)} documents, {where}", state={"test_documents": chosen})
 
     async def _check_graph(self) -> Check:
         if problems := await databases.broken(self.work_dsn):

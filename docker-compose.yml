@@ -22,6 +22,13 @@ x-chat-keys: &chat-keys
   DEEPINFRA_API_KEY: ${DEEPINFRA_API_KEY:-}
   LANGSMITH_API_KEY: ${LANGSMITH_API_KEY:-}
 
+# CORS: CHAT always allows the bundled UI's own address (YEGI_UI_ORIGINS), plus
+# FRONTEND_ORIGIN from .env if set. INGESTION gets the same, for `diagnose`.
+x-ui-origins: &ui-origins
+  FRONTEND_ORIGIN: ${FRONTEND_ORIGIN:-}
+  YEGI_UI_ORIGINS: http://localhost:${YEGI_UI_PORT:-8080},http://127.0.0.1:${YEGI_UI_PORT:-8080}
+  YEGI_UI_PORT: ${YEGI_UI_PORT:-8080}
+
 x-databases: &databases
   DATABASE_URL: ${YEGI_DATABASE_URL:-postgresql://ontologist:${POSTGRES_PASSWORD:-ontologist}@postgres:5432/ontologist}
   CONVERSATIONS_DATABASE_URL: ${YEGI_CONVERSATIONS_DATABASE_URL:-postgresql://ontologist:${POSTGRES_PASSWORD:-ontologist}@postgres:5432/yegi_conversations}
@@ -72,8 +79,7 @@ services:
     pull_policy: build    # built from this folder; not on any registry yet
     restart: unless-stopped
     environment:
-      <<: [*databases, *chat-keys]
-      FRONTEND_ORIGIN: ${FRONTEND_ORIGIN:-http://localhost:${YEGI_UI_PORT:-8080},http://127.0.0.1:${YEGI_UI_PORT:-8080}}
+      <<: [*databases, *chat-keys, *ui-origins]
       ENV: ${ENV:-local}
     ports:
       - "127.0.0.1:${YEGI_CHAT_PORT:-8000}:8000"
@@ -106,7 +112,7 @@ services:
     pull_policy: build    # built from this folder; not on any registry yet
     restart: unless-stopped
     environment:
-      <<: [*databases, *chat-keys]
+      <<: [*databases, *chat-keys, *ui-origins]
       DEEPINFRA_FLASH_MODEL: ${DEEPINFRA_FLASH_MODEL:-}
       DEEPINFRA_WATCHDOG_API_KEY: ${DEEPINFRA_WATCHDOG_API_KEY:-}
       MODAL_TOKEN_ID: ${MODAL_TOKEN_ID:-}
@@ -126,6 +132,9 @@ services:
       - ${YEGI_CACHE:-yegi_cache}:/data/cache
       - ${YEGI_RUNS:-yegi_runs}:/app/.runs
       - ${YEGI_ONTOLOGIES:-yegi_ontologies}:/app/output_ontologies
+      # Reports and their snapshots (graph-stats compares with the last one, so
+      # "+0" after a build means it added nothing), evaluations, GPU ledgers.
+      - ${YEGI_BUILD:-yegi_build}:/app/.build
       - yegi_staging:/data/staging
     depends_on:
       migrate:
@@ -146,6 +155,7 @@ services:
       - yegi_cache:/volumes/cache:ro
       - yegi_runs:/volumes/runs:ro
       - yegi_ontologies:/volumes/ontologies:ro
+      - yegi_build:/volumes/build:ro
     depends_on:
       postgres:
         condition: service_healthy
@@ -167,47 +177,32 @@ services:
       - yegi_cache:/volumes/cache
       - yegi_runs:/volumes/runs
       - yegi_ontologies:/volumes/ontologies
+      - yegi_build:/volumes/build
     depends_on:
       postgres:
         condition: service_healthy
     restart: "no"
 
   # --- upgrade: Postgres 16 (the old `postgres` service) -> 17 ----------------
-  # Stop everything first (`docker compose down`): the old database must not be
-  # running twice. The old volume is only read, and kept until you delete it.
-  postgres16:
-    profiles: [upgrade]
-    image: pgvector/pgvector:0.8.7-pg16-bookworm
-    environment:
-      POSTGRES_USER: ontologist
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-ontologist}
-      POSTGRES_DB: ontologist
-    volumes:
-      - ontologist_pg_data:/var/lib/postgresql/data
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ontologist -d ontologist"]
-      interval: 5s
-      timeout: 5s
-      retries: 20
-    restart: "no"
-
+  # `docker compose --profile upgrade run --rm pg-upgrade`. Postgres 16 runs only
+  # inside this container (the 16 image: its server, pg_dump and psql), on a local
+  # socket, and is stopped when the copy ends or refuses. Stop anything else
+  # using the old volume first (`docker ps`). The old volume is kept.
   pg-upgrade:
     profiles: [upgrade]
-    image: pgvector/pgvector:0.8.7-pg17-bookworm
+    image: pgvector/pgvector:0.8.7-pg16-bookworm
     entrypoint: ["bash", "/yegi/pg-upgrade.sh"]
     environment:
       PGUSER: ontologist
       PGPASSWORD: ${POSTGRES_PASSWORD:-ontologist}
-      OLD_HOST: postgres16
       OLD_VOLUME: ${YEGI_PG16_VOLUME:-${COMPOSE_PROJECT_NAME}_ontologist_pg_data}
       NEW_HOST: postgres
     volumes:
       - ./docker:/yegi:ro
       - ${YEGI_BACKUPS:-./backups}:/backups
+      - ontologist_pg_data:/var/lib/postgresql/data
     depends_on:
       postgres:
-        condition: service_healthy
-      postgres16:
         condition: service_healthy
     restart: "no"
 
@@ -216,6 +211,7 @@ volumes:
   yegi_cache:
   yegi_runs:
   yegi_ontologies:
+  yegi_build:
   yegi_staging:
   # Postgres 16's data from before M6; read only by the upgrade. Its name
   # starts with the compose project (the folder name, or COMPOSE_PROJECT_NAME);
