@@ -100,6 +100,7 @@ async function mock(page: Page, over: Partial<Mock> = {}): Promise<Mock> {
       files: { pdf: 2, txt: 1, tables: 1, other: 0 },
     }),
     "GET /runs": () => [],
+    "GET /testsets": () => ({ root: "/app/eval_questions/testsets", testsets: [] }),
   });
   return m;
 }
@@ -378,22 +379,157 @@ test("closing the browser changes nothing: the run is found again", async ({ pag
   await expect(again.getByText("Review the expanded ontology.")).toBeVisible();
 });
 
-test("documents can be removed; the file itself is not touched", async ({ page }) => {
+const DOCUMENTS = {
+  documents: [
+    { iri: "doc:1", title: "Annual report", status: "ACTIVE", version: 1, created_at: "2026-12-24T00:00:00Z", chunks: 12 },
+    { iri: "doc:2", title: "Old note", status: "DELETED", version: 1, created_at: "2026-12-20T00:00:00Z", chunks: 3 },
+  ],
+  not_read: [{ path: "scan.pdf", status: "unreadable", reason: "no text layer" }],
+  last_run: "r1",
+  last_run_folders: { documents: "reports", tables: null },
+  run_unfinished: null,
+};
+
+const impact = (hard: boolean) => ({
+  iri: "doc:1", title: "Annual report", status: "ACTIVE", mode: hard ? "HARD" : "SOFT", chunks: 12,
+  artifacts_only_here: 4, artifacts_shared: 2, tables: 0, entities_only_here: 3, entities_shared: 5,
+  relationships_only_here: 1, relationships_shared: 2,
+  effects: hard
+    ? ["12 passages are deleted.", "It cannot be restored: adding the file again processes it again (paid)."]
+    : ["12 passages are no longer used in answers.", "Restore brings everything back, at no cost."],
+});
+
+test("a deletion shows what it changes first; the file itself is not touched", async ({ page }) => {
   const m = await mock(page);
-  m.ingest["GET /documents"] = () => ({
-    documents: [{ iri: "doc:1", title: "Annual report", status: "ACTIVE", version: 1, created_at: "2026-12-24T00:00:00Z", chunks: 12 }],
-    not_read: [{ path: "scan.pdf", status: "unreadable", reason: "no text layer" }],
-    last_run: "r1",
-    run_unfinished: null,
-  });
+  m.ingest["GET /documents"] = () => DOCUMENTS;
+  m.ingest["GET /documents/{iri}/impact"] = (_r, url) => impact(url.searchParams.get("hard") === "true");
   m.ingest["DELETE /documents/{iri}"] = () => ({ output: "ok" });
   await withToken(page);
   await page.goto("/ingest/documents");
   await expect(page.getByText("scan.pdf — unreadable: no text layer")).toBeVisible();
-  page.once("dialog", (d) => {
-    expect(d.message()).toContain("The file itself is not touched.");
-    d.accept();
+  const row = page.locator("tr", { hasText: "Annual report" });
+  await row.getByRole("button", { name: "Delete" }).click();
+  const preview = page.getByRole("region", { name: "What the deletion changes" });
+  await expect(preview.getByText("It cannot be restored: adding the file again processes it again (paid).")).toBeVisible();
+  await expect(preview.getByText("The file itself is not touched.")).toBeVisible();
+  expect(m.calls.some((c) => c.method === "DELETE")).toBe(false); // nothing deleted by looking
+  await preview.getByRole("button", { name: "Keep it" }).click();
+  await expect(preview).toBeHidden();
+  await row.getByRole("button", { name: "Remove" }).click();
+  await expect(preview.getByText("Restore brings everything back, at no cost.")).toBeVisible();
+  await preview.getByRole("button", { name: "Remove" }).click();
+  await expect(page.getByText("Removed Annual report.")).toBeVisible();
+  expect(m.calls.filter((c) => c.method === "DELETE").map((c) => c.path)).toEqual(["/documents/doc%3A1"]);
+});
+
+test("a removed document is restored, and failed ones are reprocessed in a new run", async ({ page }) => {
+  const m = await mock(page);
+  m.ingest["GET /documents"] = () => DOCUMENTS;
+  m.ingest["POST /documents/{iri}/restore"] = () => ({ title: "Old note", action: "restored" });
+  await withToken(page);
+  await page.goto("/ingest/documents");
+  await page.locator("tr", { hasText: "Old note" }).getByRole("button", { name: "Restore" }).click();
+  await expect(page.getByText("Restored Old note.")).toBeVisible();
+  expect(m.calls.find((c) => c.method === "POST")?.path).toBe("/documents/doc%3A2/restore");
+  await page.getByRole("link", { name: "Reprocess failed" }).click();
+  await expect(page).toHaveURL(/\/ingest\/new\?documents=reports/);
+  m.ingest["POST /plan"] = () => ({ plan: { files_count: 1 }, stages: [], decisions: [], estimate_lines: [], warnings: [], readiness: [], not_used: [] });
+  await page.getByRole("button", { name: "Make the plan" }).click();
+  const plan = m.calls.find((c) => c.path === "/plan")!.body as Record<string, unknown>;
+  expect(plan).toMatchObject({ documents: "reports", tables: null }); // the last run's folder
+});
+
+test("a test set is chosen for the run, and its results are shown on the run's page", async ({ page }) => {
+  const m = await mock(page);
+  m.ingest["GET /testsets"] = () => ({
+    root: "/data/documents",
+    testsets: [{ path: "sets/drugs.json", name: "drugs", questions: 2, with_gold_documents: 2, with_answers: 1, use_structured_data: false }],
   });
-  await page.getByRole("button", { name: "Remove" }).click();
-  expect(m.calls.find((c) => c.method === "DELETE")?.path).toBe("/documents/doc%3A1");
+  m.ingest["POST /plan"] = () => ({ plan: { files_count: 3 }, stages: ["eval-questions"], decisions: [], estimate_lines: [], warnings: [], readiness: [], not_used: [] });
+  await withToken(page);
+  await page.goto("/ingest/new");
+  await page.getByRole("button", { name: "reports" }).first().click();
+  await page.getByLabel("Test set").selectOption("sets/drugs.json");
+  await page.getByRole("button", { name: "Make the plan" }).click();
+  expect((m.calls.find((c) => c.path === "/plan")!.body as Record<string, unknown>).testset).toBe("sets/drugs.json");
+
+  const done = {
+    ...RUN, status: "completed", problem: null, plan: { testset: "/data/documents/sets/drugs.json" },
+    stages: [{ name: "eval-questions", status: "completed", attempts: 1, result: null, problem: null, started_at: null, finished_at: null }],
+  };
+  m.ingest["GET /runs/{id}"] = () => done;
+  m.ingest["GET /runs/{id}/evaluation"] = () => ({
+    testset: "drugs.json",
+    summary: { questions: 2, k: 10, cost_usd: 0.04, retrieval: { "recall@10": 0.5 }, answers: { answer_in_reply: 1 } },
+    questions: [
+      { id: "q1", question: "What does zelorin cause?", answer: "Headache [1].", recall: 1, gold_missed: [], answer_in_reply: 1, answer_found: 1, cost_usd: 0.02, seconds: 3 },
+      { id: "q2", question: "Who makes zelorin?", answer: "Not in the documents.", recall: 0, gold_missed: ["b.txt"], answer_in_reply: null, answer_found: null, cost_usd: 0.02, seconds: 2 },
+    ],
+  });
+  await page.goto(`/ingest/runs/${RUN.id}`);
+  const results = page.getByRole("region", { name: "Evaluation" });
+  await expect(results.getByText("Evaluation: drugs.json")).toBeVisible();
+  await expect(results.getByText("50%")).toBeVisible();
+  await results.getByText("Each question").click();
+  await expect(results.getByText("Headache [1].")).toBeVisible();
+});
+
+test("the subset review lists the chosen documents and the saving", async ({ page }) => {
+  const m = await runPage(page, { ...RUN, problem: { kind: "review", stage: "review-subset", message: "Review the subset." } });
+  m.ingest["GET /runs/{id}/review"] = () => ({
+    kind: "subset", documents: 6, outlier_sigma: 2,
+    chosen: [{ path: "d0.txt", type: "label", reasons: ["cluster-representative"] }, { path: "d5.txt", type: "paper", reasons: ["outlier"] }],
+    left_out: [{ path: "d1.txt", type: "label", distance_to_nearest_chosen: 0.1 }],
+    by_reason: { "cluster-representative": 1, outlier: 1 },
+    clustering: { verdict: "weak", meaning: "groups overlap", advice: "Try a lower cutoff." },
+    saving: { ontology_all_documents_usd: 4, ontology_chosen_usd: 1.5, saves_usd: 2.5, chosen_share_of_tokens: 0.375, time: "not estimated" },
+  });
+  await page.reload();
+  const subset = page.getByRole("region", { name: "The chosen subset" });
+  await expect(subset.getByText(/2 of 6 documents are chosen/)).toBeVisible();
+  await expect(subset.getByText(/so about \$2\.50 less/)).toBeVisible();
+  await expect(subset.getByRole("cell", { name: "unlike the others (outlier)" })).toBeVisible(); // the reason per document
+  expect(actions(m)).toHaveLength(0);
+});
+
+test("the test review shows its cost and the rest of the run estimated again", async ({ page }) => {
+  const m = await runPage(page, { ...RUN, problem: { kind: "review", stage: "review-test", message: "Check the test." } });
+  m.ingest["GET /runs/{id}/review"] = () => ({
+    kind: "test", documents: ["a.pdf", "b.txt"], test_spent_usd: 2.5, test_estimate_usd: 1.5, rest_estimate_usd: 17,
+    rest_revised_usd: 27, scaled_steps: [{ step: "extract-entities", factor: 2 }], spent_usd: 2.5,
+    projected_total_usd: 29.5, limit_usd: 20, unknown_prices: [],
+  });
+  await page.reload();
+  const test_ = page.getByRole("region", { name: "The test run" });
+  await expect(test_.getByText(/cost \$2\.50 \(estimated \$1\.50\)/)).toBeVisible();
+  await expect(test_.getByText(/about \$27\.00 \(before the test: \$17\.00\)/)).toBeVisible();
+  await expect(test_.getByText(/more than the limit/)).toBeVisible();
+});
+
+test("GUIDED choices explain what each option buys and costs", async ({ page }) => {
+  await mock(page);
+  await withToken(page);
+  await page.goto("/ingest/new");
+  await expect(page.getByText("More: what each option buys and costs")).toHaveCount(0); // CHOOSE FOR ME asks nothing
+  await page.getByRole("radio", { name: "GUIDED" }).click();
+  const more = page.getByText("More: what each option buys and costs");
+  await expect(more).toHaveCount(4); // ontology, documents for new classes, PDF tables, financial
+  await more.first().click();
+  await expect(page.getByRole("cell", { name: "Expand-only" })).toBeVisible();
+  await expect(page.getByText(/From the .*run-prune-expand/).first()).toBeVisible();
+});
+
+test("costs show the tokens per step and model, with the cached part", async ({ page }) => {
+  await runPage(page, {
+    ...RUN,
+    costs: [
+      { stage: "expand-ontology", model: "gpt-x", calls: 4, usd: 0.42, unknown: false, input_tokens: 12000, output_tokens: 3000, cached_tokens: 8000, cached_unknown: false },
+      { stage: "summarize", model: "gpt-y", calls: 1, usd: 0.01, unknown: false, input_tokens: 100, output_tokens: 10, cached_tokens: null, cached_unknown: true },
+    ],
+  });
+  await page.getByText("By step and model").click();
+  const table = page.getByRole("table", { name: "Costs and tokens by step and model" });
+  await expect(table.getByText("12,000")).toBeVisible();
+  await expect(table.getByText("8,000")).toBeVisible();
+  await expect(table.getByText("not recorded")).toBeVisible();
 });

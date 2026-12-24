@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { AlertTriangle, CheckCircle2 } from "lucide-react";
 import { errorText, ingestion } from "../../api/client";
 import type { Decision, Mode, PlanAnswer, RunOptions } from "../../api/ingestTypes";
 import { FolderPicker } from "../../components/FolderPicker";
 import { LoadingSpinner } from "../../components/LoadingSpinner";
+import { GUIDANCE, type Guidance } from "./guidance";
 
 const SOURCE: Record<string, string> = { "this run": "this run", settings: "Settings", rule: "automatic" };
 const LABEL: Record<string, string> = {
@@ -24,12 +25,17 @@ export function NewRunPage() {
   const settings = useQuery({ queryKey: ["ingestion-settings"], queryFn: ingestion.settings, retry: false });
   const ontologies = useQuery({ queryKey: ["ontologies"], queryFn: ingestion.ontologies, retry: false });
   const info = useQuery({ queryKey: ["ingestion-info"], queryFn: ingestion.info, retry: false });
+  const testsets = useQuery({ queryKey: ["testsets"], queryFn: ingestion.testsets, retry: false });
+  // "Reprocess failed" on the Documents page opens this page on the last run's folders.
+  const [params] = useSearchParams();
+  const again = { documents: params.get("documents"), tables: params.get("tables") };
 
   const [mode, setMode] = useState<Mode>("choose-for-me");
-  const [useDocs, setUseDocs] = useState(true);
-  const [docs, setDocs] = useState<string | null>("");
-  const [useTables, setUseTables] = useState(false);
-  const [tables, setTables] = useState<string | null>("");
+  const [useDocs, setUseDocs] = useState(again.tables === null || again.documents !== null);
+  const [docs, setDocs] = useState<string | null>(again.documents ?? "");
+  const [useTables, setUseTables] = useState(again.tables !== null);
+  const [tables, setTables] = useState<string | null>(again.tables ?? "");
+  const [testset, setTestset] = useState<string>("");
   const [ontology, setOntology] = useState<"kept" | "core" | "folder" | "current">("core");
   const [folder, setFolder] = useState<string>("");
   const [keptConfirmed, setKeptConfirmed] = useState(false);
@@ -60,6 +66,7 @@ export function NewRunPage() {
     tables: useTables ? tables ?? "" : null,
     ontology: ontology === "kept" ? "folder" : ontology,
     ontology_folder: ontology === "kept" ? kept?.folder : ontology === "folder" ? folder : null,
+    testset: testset || null,
     ...choices,
   };
   // Any change makes the plan out of date: it is made again before a start.
@@ -148,6 +155,27 @@ export function NewRunPage() {
         )}
       </section>
 
+      <section className="card space-y-2">
+        <h2 className="font-semibold">Evaluate the finished graph (optional)</h2>
+        <label className="block space-y-1">
+          <span className="text-sm">Test set</span>
+          <select className="input" value={testset} onChange={(e) => setTestset(e.target.value)} aria-label="Test set">
+            <option value="">(none)</option>
+            {(testsets.data?.testsets ?? []).map((t) => (
+              <option key={t.path} value={t.path}>
+                {t.name} — {t.questions} questions ({t.path})
+              </option>
+            ))}
+          </select>
+        </label>
+        <p className="text-xs text-stone-500">
+          A test set is a JSON file of questions, with the documents and text that should answer them, in{" "}
+          <code>{testsets.data?.root ?? "the test sets folder"}</code>. After the build each question is asked once and
+          answered (paid, counted in the estimate); the results are shown on the run's page.
+          {testsets.data && testsets.data.testsets.length === 0 && " No test set was found there."}
+        </p>
+      </section>
+
       <section className="card space-y-3">
         <h2 className="font-semibold">Ontology to start from</h2>
         {kept && (
@@ -209,6 +237,7 @@ export function NewRunPage() {
               ["prune-expand", "prune-expand: also remove classes the documents do not use"],
             ]}
             onChange={(v) => setChoices({ ...choices, ontology_mode: (v || null) as RunOptions["ontology_mode"] })}
+            more={GUIDANCE.ontology_mode}
           />
           <Choice
             label="Documents new classes come from"
@@ -219,6 +248,7 @@ export function NewRunPage() {
               ["subset", "a chosen, representative part (cheaper)"],
             ]}
             onChange={(v) => setChoices({ ...choices, corpus: (v || null) as RunOptions["corpus"] })}
+            more={GUIDANCE.corpus}
           />
           <Choice
             label="Tables inside PDFs"
@@ -229,6 +259,7 @@ export function NewRunPage() {
               ["false", "skip them"],
             ]}
             onChange={(v) => setChoices({ ...choices, pdf_tables: v === "" ? null : v === "true" })}
+            more={GUIDANCE.pdf_tables}
           />
           <label className="flex items-center gap-2 text-sm">
             <input
@@ -238,6 +269,7 @@ export function NewRunPage() {
             />
             Financial documents (mine their tables)
           </label>
+          <More guide={GUIDANCE.financial} />
         </section>
       )}
 
@@ -352,6 +384,45 @@ export function NewRunPage() {
   );
 }
 
+export function More({ guide }: { guide: Guidance }) {
+  return (
+    <details className="text-xs text-stone-700 bg-stone-50 rounded p-2">
+      <summary className="cursor-pointer text-stone-600">More: what each option buys and costs</summary>
+      <div className="space-y-2 mt-2" role="region" aria-label={guide.title}>
+        <p className="font-medium">{guide.title}</p>
+        {guide.rows.length > 0 && (
+          <table className="w-full">
+            <thead>
+              <tr className="text-left text-stone-500">
+                <th className="pr-2">Option</th>
+                <th className="pr-2">What it does</th>
+                <th className="pr-2">Buys</th>
+                <th>Costs</th>
+              </tr>
+            </thead>
+            <tbody>
+              {guide.rows.map((r) => (
+                <tr key={r.option} className="align-top">
+                  <td className="pr-2 font-medium">{r.option}</td>
+                  <td className="pr-2">{r.what}</td>
+                  <td className="pr-2">{r.buys}</td>
+                  <td>{r.costs}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+        <ul className="list-disc pl-4 space-y-1">
+          {guide.points.map((p) => (
+            <li key={p}>{p}</li>
+          ))}
+        </ul>
+        <p className="text-stone-500">From the {guide.source}.</p>
+      </div>
+    </details>
+  );
+}
+
 function Choice({
   label,
   help,
@@ -359,6 +430,7 @@ function Choice({
   automatic,
   options,
   onChange,
+  more,
 }: {
   label: string;
   help?: string;
@@ -366,8 +438,10 @@ function Choice({
   automatic: string;
   options: [string, string][];
   onChange: (v: string) => void;
+  more?: Guidance;
 }) {
   return (
+    <div className="space-y-1">
     <label className="block space-y-1">
       <span className="text-sm font-medium">{label}</span>
       <select className="input" value={value} onChange={(e) => onChange(e.target.value)}>
@@ -380,6 +454,8 @@ function Choice({
       </select>
       {help && <span className="block text-xs text-stone-500 whitespace-pre-wrap">{help}</span>}
     </label>
+    {more && <More guide={more} />}
+    </div>
   );
 }
 

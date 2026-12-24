@@ -65,6 +65,7 @@ class Used:
     usd: float | None
     tokens_in: int = 0
     tokens_out: int = 0
+    tokens_cached: int = 0  # of tokens_in, served from the provider's cache
 
 
 async def charged(quote: Quote, send: Callable[[], Awaitable[Any]], used: Callable[[Any], Used]) -> Any:
@@ -81,7 +82,7 @@ async def charged(quote: Quote, send: Callable[[], Awaitable[Any]], used: Callab
         await asyncio.shield(_close(charge, "released" if free or _not_billed(exc) else "uncertain", Used(0.0)))
         raise
     if paid.usd is None:  # the reply does not say what it used
-        paid = Used(most, paid.tokens_in, paid.tokens_out)
+        paid = Used(most, paid.tokens_in, paid.tokens_out, paid.tokens_cached)
     await asyncio.shield(_close(charge, "settled", paid))
     return reply
 
@@ -145,7 +146,8 @@ def _over(b: dict[str, Any], need: float, stage: str) -> str:
 
 async def _close(charge: int, state: str, paid: Used) -> None:
     sql, args = (_UNCERTAIN, {"i": charge}) if state == "uncertain" else (
-        _SETTLE, {"i": charge, "s": state, "u": paid.usd, "a": paid.tokens_in, "b": paid.tokens_out})
+        _SETTLE, {"i": charge, "s": state, "u": paid.usd, "a": paid.tokens_in, "b": paid.tokens_out,
+                   "c": paid.tokens_cached})
     for wait in (0, 1, 3, 10):
         await asyncio.sleep(wait)
         try:
@@ -187,7 +189,8 @@ SELECT run_id, CAST(:s AS text), :t, :p, :m, CAST(:x AS float8), :h FROM room RE
 
 _SETTLE = """
 WITH c AS (
-  UPDATE control.charges SET state = :s, usd = CAST(:u AS float8), input_tokens = :a, output_tokens = :b, closed_at = now()
+  UPDATE control.charges SET state = :s, usd = CAST(:u AS float8), input_tokens = :a, output_tokens = :b, cached_tokens = :c,
+    closed_at = now()
   WHERE id = :i AND state = 'reserved' RETURNING run_id, stage, coalesce(reserved_usd, 0) AS reserved_usd)
 UPDATE control.budgets b SET held = greatest(0, b.held - c.reserved_usd), spent = b.spent + coalesce(CAST(:u AS float8), 0),
   stages = b.stages || jsonb_build_object(c.stage, coalesce((b.stages->>c.stage)::float8, 0) - c.reserved_usd + coalesce(CAST(:u AS float8), 0))

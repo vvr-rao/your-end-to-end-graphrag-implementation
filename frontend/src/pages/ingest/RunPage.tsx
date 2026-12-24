@@ -31,6 +31,7 @@ function StageIcon({ status }: { status: string }) {
 }
 
 const usd = (v: number | null | undefined) => (v === null || v === undefined ? "unknown" : `$${v.toFixed(2)}`);
+const tokens = (v: number | null | undefined) => (v === null || v === undefined ? "–" : Number(v).toLocaleString("en-US"));
 
 /** One run: where it is, what it cost, and what it waits for. Closing the
  * browser changes nothing; opening this page again shows the same run. */
@@ -118,13 +119,29 @@ export function RunPage() {
           {r.costs.length > 0 && (
             <details>
               <summary className="text-sm cursor-pointer">By step and model</summary>
-              <table className="text-xs w-full">
+              <table className="text-xs w-full" aria-label="Costs and tokens by step and model">
+                <thead>
+                  <tr className="text-stone-500 text-left">
+                    <th>Step</th>
+                    <th>Model</th>
+                    <th className="text-right">Requests</th>
+                    <th className="text-right">Input tokens</th>
+                    <th className="text-right" title="Part of the input tokens, served from the provider's cache">
+                      of which cached
+                    </th>
+                    <th className="text-right">Output tokens</th>
+                    <th className="text-right">Cost</th>
+                  </tr>
+                </thead>
                 <tbody>
                   {r.costs.map((c, i) => (
                     <tr key={i}>
                       <td>{c.stage}</td>
                       <td>{c.model}</td>
                       <td className="text-right">{c.calls}</td>
+                      <td className="text-right">{tokens(c.input_tokens)}</td>
+                      <td className="text-right">{c.cached_unknown && !c.cached_tokens ? "not recorded" : tokens(c.cached_tokens)}</td>
+                      <td className="text-right">{tokens(c.output_tokens)}</td>
                       <td className="text-right">{usd(c.usd)}</td>
                     </tr>
                   ))}
@@ -139,6 +156,9 @@ export function RunPage() {
           )}
         </section>
       </div>
+      {!!r.plan.testset && r.stages.some((s) => s.name === "eval-questions" && s.status.startsWith("completed")) && (
+        <EvaluationResults run={r} />
+      )}
       <section className="card" aria-label="Events">
         <h2 className="font-semibold mb-2">What happened</h2>
         <ul className="text-sm space-y-1 max-h-80 overflow-y-auto">
@@ -152,6 +172,68 @@ export function RunPage() {
         </ul>
       </section>
     </div>
+  );
+}
+
+const pct = (v: number | null | undefined) => (v === null || v === undefined ? "–" : `${Math.round(v * 100)}%`);
+
+/** The run's test set: how often the right documents and the expected text were
+ * found, and every question with its answer. */
+function EvaluationResults({ run }: { run: RunDetail }) {
+  const q = useQuery({ queryKey: ["evaluation", run.id], queryFn: () => ingestion.evaluation(run.id), retry: false });
+  if (q.error) return <p className="text-sm text-rose-700">{errorText(q.error)}</p>;
+  if (!q.data) return null;
+  const { summary, questions } = q.data;
+  const k = summary.k ?? 10;
+  const retrieval = summary.retrieval ?? {};
+  const answers = summary.answers ?? null;
+  return (
+    <section className="card space-y-3" aria-label="Evaluation">
+      <h2 className="font-semibold">Evaluation: {q.data.testset}</h2>
+      <dl className="grid grid-cols-2 md:grid-cols-4 gap-2 text-sm">
+        <div>
+          <dt className="text-stone-500">Questions</dt>
+          <dd>{summary.questions ?? questions.length}</dd>
+        </div>
+        <div>
+          <dt className="text-stone-500">Right documents found (in the top {k})</dt>
+          <dd>{pct(retrieval[`recall@${k}`])}</dd>
+        </div>
+        <div>
+          <dt className="text-stone-500">Expected text in the answer</dt>
+          <dd>{pct(answers?.answer_in_reply)}</dd>
+        </div>
+        <div>
+          <dt className="text-stone-500">Cost</dt>
+          <dd>{usd(summary.cost_usd)}</dd>
+        </div>
+      </dl>
+      <details>
+        <summary className="text-sm cursor-pointer">Each question</summary>
+        <table className="text-xs w-full" aria-label="Questions">
+          <thead>
+            <tr className="text-left text-stone-500">
+              <th>Question</th>
+              <th>Answer</th>
+              <th className="text-right">Documents found</th>
+              <th className="text-right">Expected text</th>
+            </tr>
+          </thead>
+          <tbody>
+            {questions.map((x, i) => (
+              <tr key={x.id ?? i} className="align-top border-t border-stone-100">
+                <td className="pr-2 py-1">{x.question}</td>
+                <td className="pr-2 whitespace-pre-wrap">{x.answer || "–"}</td>
+                <td className="text-right" title={x.gold_missed.length ? `Missed: ${x.gold_missed.join(", ")}` : ""}>
+                  {pct(x.recall)}
+                </td>
+                <td className="text-right">{pct(x.answer_in_reply)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </details>
+    </section>
   );
 }
 
@@ -217,6 +299,111 @@ function RunControls({ run }: { run: RunDetail }) {
   );
 }
 
+/** The chosen subset, or what the test cost and the rest of the run estimated
+ * again from it: what to look at before approving. */
+function ReviewDetails({ run }: { run: RunDetail }) {
+  const q = useQuery({ queryKey: ["review", run.id, run.problem?.stage], queryFn: () => ingestion.review(run.id), retry: false });
+  if (q.error) return <p className="text-xs text-rose-700">{errorText(q.error)}</p>;
+  if (!q.data) return <p className="text-xs text-stone-500">Loading the details…</p>;
+  const d = q.data;
+  if (d.kind === "subset") {
+    return (
+      <div className="space-y-2 text-sm" role="region" aria-label="The chosen subset">
+        <p>
+          {d.chosen.length} of {d.documents ?? "?"} documents are chosen
+          {Object.keys(d.by_reason).length > 0 &&
+            ` (${Object.entries(d.by_reason)
+              .map(([k, n]) => `${n} ${REASON[k] ?? k}`)
+              .join(", ")})`}
+          .
+        </p>
+        {d.saving && (
+          <p>
+            Building the ontology from them: about {usd(d.saving.ontology_chosen_usd)} instead of{" "}
+            {usd(d.saving.ontology_all_documents_usd)} for all documents, so about {usd(d.saving.saves_usd)} less (
+            {Math.round(d.saving.chosen_share_of_tokens * 100)}% of the text). Time saved: {d.saving.time}. The whole corpus is
+            still loaded into the graph.
+          </p>
+        )}
+        {d.clustering?.meaning && (
+          <p className="text-xs text-stone-600">
+            Clustering: {d.clustering.verdict} — {d.clustering.meaning}. {d.clustering.advice}
+          </p>
+        )}
+        <details open>
+          <summary className="cursor-pointer">Chosen ({d.chosen.length})</summary>
+          <table className="text-xs w-full">
+            <tbody>
+              {d.chosen.map((c) => (
+                <tr key={c.path}>
+                  <td>{c.path}</td>
+                  <td className="text-stone-500">{c.type}</td>
+                  <td>{c.reasons.map((r) => REASON[r.startsWith("type-coverage") ? "type-coverage" : r] ?? r).join(", ")}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </details>
+        <details>
+          <summary className="cursor-pointer">Left out ({d.left_out.length})</summary>
+          <table className="text-xs w-full">
+            <tbody>
+              {d.left_out.map((c) => (
+                <tr key={c.path}>
+                  <td>{c.path}</td>
+                  <td className="text-stone-500">{c.type}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </details>
+        <p className="text-xs text-stone-500">
+          Outlier cutoff now {d.outlier_sigma ?? "?"}: a lower value keeps more unusual documents. Choosing again makes no
+          new summaries.
+        </p>
+      </div>
+    );
+  }
+  const over = d.limit_usd !== null && d.projected_total_usd > d.limit_usd;
+  return (
+    <div className="space-y-1 text-sm" role="region" aria-label="The test run">
+      <p>
+        The test ran on {d.documents.length} documents and cost {usd(d.test_spent_usd)} (estimated{" "}
+        {usd(d.test_estimate_usd)}).
+      </p>
+      <p>
+        The rest of the run, estimated again from the test: about {usd(d.rest_revised_usd)} (before the test:{" "}
+        {usd(d.rest_estimate_usd)}). With {usd(d.spent_usd)} spent so far, the whole run comes to about{" "}
+        {usd(d.projected_total_usd)}
+        {d.limit_usd !== null ? ` of the ${usd(d.limit_usd)} limit` : " (no limit)"}.
+      </p>
+      {over && (
+        <p className="text-rose-700">
+          That is more than the limit: the run would pause before the end. Continue with a higher limit, or reject the test
+          and change the settings.
+        </p>
+      )}
+      {d.unknown_prices.length > 0 && (
+        <p className="text-xs text-amber-800">Not in the estimate (no known price): {d.unknown_prices.join(", ")}.</p>
+      )}
+      <details>
+        <summary className="cursor-pointer text-xs">Documents in the test</summary>
+        <ul className="text-xs list-disc pl-5">
+          {d.documents.map((n) => (
+            <li key={n}>{n}</li>
+          ))}
+        </ul>
+      </details>
+    </div>
+  );
+}
+
+const REASON: Record<string, string> = {
+  "cluster-representative": "closest to the centre of a group",
+  "type-coverage": "covers its document type",
+  outlier: "unlike the others (outlier)",
+};
+
 function ProblemPanel({ run }: { run: RunDetail }) {
   const { act, busy, said } = useAct(run);
   const [limit, setLimit] = useState("");
@@ -266,6 +453,7 @@ function ProblemPanel({ run }: { run: RunDetail }) {
       )}
 
       {ontologyReview && <OntologyReview run={run} />}
+      {p.kind === "review" && (stage === "review-subset" || stage === "review-test") && <ReviewDetails run={run} />}
 
       {(run.status === "awaiting user" || waitingWithGpu) && (p.kind === "review" || p.kind === "pause") && (
         <div className="flex flex-wrap items-center gap-3 text-sm">

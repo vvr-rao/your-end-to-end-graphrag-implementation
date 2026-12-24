@@ -754,7 +754,7 @@ def _wait_as_told(usual: Any) -> Any:
 def _used(r: ChatResult) -> budget.Used:
     # Anthropic counts cached input apart from `prompt_tokens`; the others inside it.
     apart = (r.cache_read_tokens or 0) + (r.cache_write_tokens or 0) if r.provider == "anthropic" else 0
-    return budget.Used(r.cost_usd, (r.prompt_tokens or 0) + apart, r.completion_tokens or 0)
+    return budget.Used(r.cost_usd, (r.prompt_tokens or 0) + apart, r.completion_tokens or 0, r.cache_read_tokens or 0)
 
 
 class LLMRouter:

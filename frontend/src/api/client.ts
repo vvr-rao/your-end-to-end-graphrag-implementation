@@ -224,6 +224,14 @@ export const ingestion = {
   documents: () => ingest<import("./ingestTypes").DocumentsAnswer>("/documents"),
   deleteDocument: (iri: string, hard: boolean) =>
     ingest<{ output: string }>(`/documents/${encodeURIComponent(iri)}?hard=${hard}`, { method: "DELETE" }),
+  documentImpact: (iri: string, hard: boolean) =>
+    ingest<import("./ingestTypes").DeletionImpact>(`/documents/${encodeURIComponent(iri)}/impact?hard=${hard}`),
+  restoreDocument: (iri: string) =>
+    ingest<{ title: string; action: string }>(`/documents/${encodeURIComponent(iri)}/restore`, post()),
+  testsets: () => ingest<{ root: string; testsets: import("./ingestTypes").TestsetRow[] }>("/testsets"),
+  review: (id: string) =>
+    ingest<import("./ingestTypes").SubsetReview | import("./ingestTypes").TestReview>(`/runs/${id}/review`),
+  evaluation: (id: string) => ingest<import("./ingestTypes").Evaluation>(`/runs/${id}/evaluation`),
 };
 
 /** Downloads a file that needs the token (a plain link cannot send it). */

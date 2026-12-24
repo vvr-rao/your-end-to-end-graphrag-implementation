@@ -225,7 +225,7 @@ class Rentals:
     async def _end(self, rental_id: int, state: str, usd: float, tag: str | None, *, note: str) -> dict[str, Any]:
         if tag and (charge := await self.control.one(
                 "SELECT id FROM charges WHERE holder = :h AND state = 'reserved'", h="gpu:" + tag)):
-            await self.control.all(_SETTLE, i=charge["id"], s="settled" if usd else "released", u=usd, a=0, b=0)
+            await self.control.all(_SETTLE, i=charge["id"], s="settled" if usd else "released", u=usd, a=0, b=0, c=0)
         await self.control.all("UPDATE rentals SET state = :s, usd = :u, stopped_at = to_timestamp(:t), note = :n, "
                                "updated_at = now() WHERE id = :i", s=state, u=usd, t=self.clock(), n=note, i=rental_id)
         return await self.get(rental_id)

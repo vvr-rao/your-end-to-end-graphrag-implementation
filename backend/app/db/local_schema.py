@@ -136,6 +136,10 @@ CONTROL: list[str] = [
     """
     CREATE TABLE settings (key text PRIMARY KEY, value jsonb NOT NULL, changed_at timestamptz NOT NULL DEFAULT now());
     """,
+    # Input tokens the provider served from its cache (part of input_tokens), per request.
+    """
+    ALTER TABLE charges ADD COLUMN cached_tokens bigint;
+    """,
 ]
 
 

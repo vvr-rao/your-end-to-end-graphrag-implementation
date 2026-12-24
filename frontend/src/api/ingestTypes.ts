@@ -32,6 +32,7 @@ export interface RunOptions {
   accept_ontologies?: boolean;
   skip_unreadable?: boolean;
   start_anyway?: boolean;
+  testset?: string | null;
 }
 
 export interface StartRequest extends RunOptions {
@@ -128,7 +129,17 @@ export interface RunDetail extends RunRow {
   stages: Stage[];
   events: { stage: string | null; kind: string; message: string; at: string }[];
   budget: Budget;
-  costs: { stage: string; model: string; calls: number; usd: number | null; unknown: boolean }[];
+  costs: {
+    stage: string;
+    model: string;
+    calls: number;
+    usd: number | null;
+    unknown: boolean;
+    input_tokens: number | null;
+    output_tokens: number | null;
+    cached_tokens: number | null;
+    cached_unknown: boolean;
+  }[];
   gpus: Gpu[];
   items: Record<string, number>;
   folder: string;
@@ -171,5 +182,84 @@ export interface DocumentsAnswer {
   documents: DocumentRow[];
   not_read: { path: string; status: string; reason: string | null }[];
   last_run: string | null;
+  last_run_folders: { documents: string | null; tables: string | null } | null;
   run_unfinished: string | null;
+}
+
+export interface DeletionImpact {
+  iri: string;
+  title: string | null;
+  status: string;
+  mode: "SOFT" | "HARD";
+  chunks: number;
+  artifacts_only_here: number;
+  artifacts_shared: number;
+  tables: number;
+  entities_only_here: number;
+  entities_shared: number;
+  relationships_only_here: number;
+  relationships_shared: number;
+  effects: string[];
+}
+
+export interface TestsetRow {
+  path: string;
+  name: string;
+  questions: number;
+  with_gold_documents: number;
+  with_answers: number;
+  use_structured_data: boolean;
+}
+
+export interface SubsetReview {
+  kind: "subset";
+  documents: number | null;
+  chosen: { path: string; type: string | null; reasons: string[] }[];
+  left_out: { path: string; type: string | null; distance_to_nearest_chosen: number | null }[];
+  by_reason: Record<string, number>;
+  clustering: { silhouette?: number | null; verdict?: string; meaning?: string; advice?: string };
+  outlier_sigma: number | null;
+  saving: {
+    ontology_all_documents_usd: number;
+    ontology_chosen_usd: number;
+    saves_usd: number;
+    chosen_share_of_tokens: number;
+    time: string;
+  } | null;
+}
+
+export interface TestReview {
+  kind: "test";
+  documents: string[];
+  test_spent_usd: number;
+  test_estimate_usd: number;
+  rest_estimate_usd: number;
+  rest_revised_usd: number;
+  scaled_steps: { step: string; factor: number }[];
+  spent_usd: number;
+  projected_total_usd: number;
+  limit_usd: number | null;
+  unknown_prices: string[];
+}
+
+export interface Evaluation {
+  testset: string;
+  summary: {
+    questions?: number;
+    k?: number;
+    cost_usd?: number | null;
+    retrieval?: Record<string, number | null>;
+    answers?: Record<string, number | null> | null;
+  };
+  questions: {
+    id: string | null;
+    question: string;
+    answer: string;
+    recall: number | null | undefined;
+    gold_missed: string[];
+    answer_in_reply: number | null | undefined;
+    answer_found: number | null | undefined;
+    cost_usd: number | null | undefined;
+    seconds: number | null | undefined;
+  }[];
 }

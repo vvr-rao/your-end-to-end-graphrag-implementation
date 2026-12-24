@@ -322,6 +322,8 @@ async def _finished(c: Context, report: dict[str, Any]) -> Check:
 
 # --- the whole list ---------------------------------------------------------
 
+EVALUATION_REPORT = "evaluation-questions.json"  # in the run's folder
+
 COMMANDS: dict[str, Stage] = {
     "merge": Stage(_merge, _merged),
     "preview-subset": Stage(_preview, _subset_chosen, reads="documents"),
@@ -344,7 +346,9 @@ COMMANDS: dict[str, Stage] = {
     "mine-aliases": Stage(lambda c: ["mine-aliases"], _aliases_mined),
     "graph-stats": Stage(lambda c: ["graph-stats"], _finished, optional=True),
     "eval-corpus": Stage(_eval_corpus, _corpus_measured, optional=True),
-    "eval-questions": Stage(lambda c: ["eval-questions", c.plan["testset"],
+    # With answers, as the estimate counts them; the report is shown on the run page.
+    "eval-questions": Stage(lambda c: ["eval-questions", c.plan["testset"], "--answer",
+                                       "--out", str(c.folder / EVALUATION_REPORT),
                                        *(["--use-structured-data"] if c.plan.get("tables") else [])],
                             _finished, optional=True),
 }
