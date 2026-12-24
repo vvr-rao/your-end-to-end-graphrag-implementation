@@ -235,7 +235,7 @@ def review(client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     seen: dict = {}
 
     class Changes:
-        unsupported: list = []
+        unsupported: tuple = ()
 
         def lines(self) -> list[str]:
             return ["one change"]
