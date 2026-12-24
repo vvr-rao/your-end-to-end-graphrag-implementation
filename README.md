@@ -83,7 +83,12 @@ Conversation view: a prior *simple_qa* turn with its cited answer, plus a *deep_
 The web app has two tabs:
 
 - **CHAT** (everywhere): **Ask** (single questions) and **History** (browse and replay).
-- **INGESTION** (only on your own computer, where the INGESTION service runs; never on Render or in the chat-only setup): **Runs** (each run's steps, costs, GPUs and what happened, with the actions it waits for: approve a review, reject a test, approve a GPU rental, continue with a new limit, say whether lost requests were billed, pause, cancel, undo), **New run** (CHOOSE FOR ME or GUIDED; pick the documents folder and the tables folder; make the plan with its estimate; enter the spending limit; start) and **Documents** (what is in the graph, what the last run could not read; remove or delete one, the file itself is never touched). A run goes on when the browser is closed; opening the page again shows where it is.
+- **INGESTION** (only on your own computer, where the INGESTION service runs; never on Render or in the chat-only setup):
+  - **Runs:** each run's steps, what happened, its GPUs, and its costs with the tokens per step and model (input, output, and the part of the input the provider served from its cache). The actions it waits for: approve a review, reject a test, approve a GPU rental, continue with a new limit, say whether lost requests were billed, pause, cancel, undo. A subset review lists the chosen documents with the reason each was chosen, those left out, and about how much building the ontology from the subset saves. A test review shows what the test cost against its estimate, and the rest of the run estimated again from it, against the limit. A run with a test set shows its results once evaluated: how often the right documents and the expected text were found, and every question with its answer.
+  - **New run:** CHOOSE FOR ME or GUIDED; pick the documents folder and the tables folder, and optionally a test set to evaluate the finished graph with (paid, counted in the estimate); make the plan with its estimate; enter the spending limit; start. In GUIDED, each choice has a "More" link with what each option buys and costs.
+  - **Documents:** what is in the graph and what the last run could not read. Before a document is removed (soft) or deleted (hard), the page shows what that changes and keeps: passages, artifacts, entities and relationships found only in it, and those other documents also support. A removed document can be restored from what is stored. "Reprocess failed" opens a new run on the last run's folders, which processes only new, changed and failed documents. The file itself is never touched.
+
+  A run goes on when the browser is closed; opening the page again shows where it is.
 
 An ontology review lists the new classes first. Reject, rename and move-under-another-parent can be done there and are applied together into a new version folder; anything else: download `merged.owl`, edit it in Protégé, upload it, and approve with "Apply the changes".
 
@@ -947,6 +952,8 @@ uv run python -m backend.app.cli ingest start --documents path/to/docs --ontolog
 uv run python -m backend.app.cli ingest start --documents path/to/docs --structured-data path/to/tables --ontology my.owl
 ```
 
+`--testset <file>.json` evaluates the finished graph with a test set: each question is asked and answered (`eval-questions --answer`, paid and in the estimate), and the report is saved as `evaluation-questions.json` in the run's folder, which the run's page shows.
+
 | Command | Use |
 |---|---|
 | `ingest status [RUN]` | The runs, or the steps, results and spending of one |
@@ -1695,7 +1702,7 @@ Four services from `docker-compose.yml`, with plain `docker compose` commands th
 | `postgres` | Postgres 17 with pgvector | 5432 |
 
 1. Copy `.env.example` to `.env` and set `BEARER_TOKEN` and your provider keys. Each service gets only the keys it needs: `chat` never receives GPU or data-source keys.
-2. Put your documents folder in `.env` as `YEGI_DOCUMENTS` (default `./source_documents`), and a separate folder of data tables as `YEGI_TABLES` if you have one (default: the documents folder). Both are attached read-only, at `/data/documents` and `/data/tables`; in the INGESTION tab you choose a folder inside each.
+2. Put your documents folder in `.env` as `YEGI_DOCUMENTS` (default `./source_documents`), and a separate folder of data tables as `YEGI_TABLES` if you have one (default: the documents folder). Both are attached read-only, at `/data/documents` and `/data/tables`; in the INGESTION tab you choose a folder inside each. Test sets (`graphrag-testset/1` JSON files) are read from the documents folder, or from `YEGI_TESTSETS_DIR` when set; run from source, from `eval_questions/testsets`.
 3. Start: `docker compose up -d`. The images are built on your computer from this folder; they are not on any registry yet, so `up` never tries to download them. The first build needs several GB of disk and about 4 GB of memory; later starts reuse the build cache and only rebuild what changed.
 4. Check: `docker compose run --rm ingestion diagnose`. It shows the system, memory, attached folders, the settings files in use, which keys are set (names only) and the databases. It changes nothing.
 5. Open http://localhost:8080; the Settings popup opens: paste `BEARER_TOKEN` under Connection and press "Save and check".

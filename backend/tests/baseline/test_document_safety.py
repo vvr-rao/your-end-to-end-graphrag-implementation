@@ -306,3 +306,98 @@ async def test_migration_stops_at_duplicates_and_names_them(db) -> None:
         async with db() as s:
             await s.execute(text("TRUNCATE graphrag.graph_relationships"))
             await s.execute(text(index))
+
+
+# --- what each delete mode keeps (shared entities and relationships) ----------
+
+async def _shared_graph(db, inbox) -> dict:
+    """a.txt and b.txt both name X; only a.txt names Y. Relationship p1 (X -> Y)
+    is found only in a.txt, p2 (X -> Y) in both. One artifact uses only a.txt,
+    one uses a.txt and b.txt."""
+    await _add(inbox)
+    a, b = await _chunk(db, "a.txt"), await _chunk(db, "b.txt")
+    doc = {n: (await _rows(db, "SELECT id FROM graphrag.documents WHERE file_name = :n", n=n))[0][0]
+           for n in ("a.txt", "b.txt")}
+    async with db() as s:
+        cls = (await s.execute(text("INSERT INTO graphrag.ontology_classes (iri, namespace, label) VALUES "
+                                    "('https://ex.org/o#Drug', 'https://ex.org/o#', 'Drug') RETURNING id"))).scalar_one()
+        ent = {}
+        for name in ("X", "Y"):
+            ent[name] = (await s.execute(text(
+                "INSERT INTO graphrag.entities (entity_identifier, name, normalized_name, class_id, iri, extra_metadata) "
+                "VALUES (:e, :n, lower(:n), :c, :e, '{}') RETURNING id"), {"e": f"urn:e:{name}", "n": name, "c": cls})
+            ).scalar_one()
+
+        async def edge(src_type, src, tgt_type, tgt, pred, chunk, document):
+            await s.execute(text(
+                "INSERT INTO graphrag.graph_relationships (source_node_type, source_node_id, target_node_type, "
+                "target_node_id, predicate_iri, relationship_type, relationship_source, source_chunk_id, "
+                "source_document_id, graph_version, extra_metadata) VALUES (:st, :s, :tt, :t, :p, :p, "
+                "'DOCUMENT_EXTRACTION', :c, :d, 1, '{}')"),
+                {"st": src_type, "s": src, "tt": tgt_type, "t": tgt, "p": pred, "c": chunk, "d": document})
+
+        for chunk, document, names in ((a, doc["a.txt"], ("X", "Y")), (b, doc["b.txt"], ("X",))):
+            for name in names:
+                await edge("chunk", chunk, "entity", ent[name], "assertsAbout", chunk, document)
+        await edge("entity", ent["X"], "entity", ent["Y"], "p1", a, doc["a.txt"])
+        await edge("entity", ent["X"], "entity", ent["Y"], "p2", a, doc["a.txt"])
+        await edge("entity", ent["X"], "entity", ent["Y"], "p2", b, doc["b.txt"])
+    own, mixed = await _artifact(db, [a]), await _artifact(db, [a, b])
+    return {"a": a, "b": b, "doc": doc, "ent": ent, "own": own, "mixed": mixed, "iri": await _iri(db, "a.txt")}
+
+
+@pytest.mark.parametrize("hard", [False, True])
+async def test_each_delete_mode_keeps_what_other_documents_support(db, inbox, hard: bool) -> None:
+    g = await _shared_graph(db, inbox)
+    chunks_of_a = (await _rows(db, "SELECT count(*) FROM graphrag.chunks WHERE document_id = :d", d=g["doc"]["a.txt"]))[0][0]
+    seen = await life.deletion_impact(g["iri"], hard=hard)
+    assert {k: seen[k] for k in ("chunks", "artifacts_only_here", "artifacts_shared", "tables", "entities_only_here",
+                                 "entities_shared", "relationships_only_here", "relationships_shared")} == {
+        "chunks": chunks_of_a, "artifacts_only_here": 1, "artifacts_shared": 1, "tables": 0,
+        "entities_only_here": 1, "entities_shared": 1, "relationships_only_here": 1, "relationships_shared": 1}
+    assert len(seen["effects"]) >= 4
+
+    await life.delete_document(g["iri"], hard=hard)
+
+    status = {r[0]: r[1] for r in await _rows(db, "SELECT id, status FROM graphrag.intelligence_artifacts")}
+    assert (status[g["own"]], status[g["mixed"]]) == ("STALE", "ACTIVE")  # as the preview said
+    # Entities are never deleted with a document; X is still named by b.txt.
+    assert await _rows(db, "SELECT count(*) FROM graphrag.entities") == [(2,)]
+    named_by_b = await _rows(db, "SELECT count(*) FROM graphrag.graph_relationships WHERE source_node_id = :b "
+                                 "AND target_node_id = :x", b=g["b"], x=g["ent"]["X"])
+    assert named_by_b == [(1,)]
+    # p2 keeps the evidence of b.txt in both modes.
+    assert await _rows(db, "SELECT count(*) FROM graphrag.graph_relationships WHERE predicate_iri = 'p2' "
+                           "AND source_document_id = :b", b=g["doc"]["b.txt"]) == [(1,)]
+    # p1, found only in a.txt, stays.
+    p1 = await _rows(db, "SELECT source_document_id FROM graphrag.graph_relationships WHERE predicate_iri = 'p1'")
+    assert p1 == ([(None,)] if hard else [(g["doc"]["a.txt"],)])  # evidence emptied when the document is gone
+    # Nothing points at a chunk or document that no longer exists.
+    dangling = await _rows(db, """
+        SELECT count(*) FROM graphrag.graph_relationships r
+        WHERE (r.source_node_type = 'chunk' AND NOT EXISTS (SELECT 1 FROM graphrag.chunks c WHERE c.id = r.source_node_id))
+           OR (r.target_node_type = 'chunk' AND NOT EXISTS (SELECT 1 FROM graphrag.chunks c WHERE c.id = r.target_node_id))
+           OR (r.target_node_type = 'document'
+               AND NOT EXISTS (SELECT 1 FROM graphrag.documents d WHERE d.id = r.target_node_id))""")
+    assert dangling == [(0,)]
+
+    if hard:
+        with pytest.raises(ValueError, match="cannot be restored"):
+            await life.restore_document(g["iri"])
+        return
+    # A soft delete is undone from what is stored: no model calls.
+    done = await life.restore_document(g["iri"])
+    assert done["action"] == "restored" and done["chunks"] == chunks_of_a
+    assert (await _documents(db))["a.txt"][0] == "ACTIVE"
+    status = {r[0]: r[1] for r in await _rows(db, "SELECT id, status FROM graphrag.intelligence_artifacts")}
+    assert (status[g["own"]], status[g["mixed"]]) == ("ACTIVE", "ACTIVE")
+    assert (await life.restore_document(g["iri"]))["action"] == "no-op"
+
+
+async def test_a_replaced_document_is_not_restored_beside_its_new_version(db, inbox) -> None:
+    await _add(inbox)
+    iri = await _iri(db, "a.txt")
+    (inbox / "a2.txt").write_text("Note a, second version: zelorin can cause dizziness.", encoding="utf-8")
+    await life.update_document(iri, inbox / "a2.txt")
+    with pytest.raises(ValueError, match="replaced by a newer version"):
+        await life.restore_document(iri)

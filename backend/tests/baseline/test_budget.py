@@ -104,6 +104,25 @@ async def test_the_cost_replaces_the_reservation(ledger) -> None:
 
 
 @needs_database
+async def test_tokens_are_kept_with_the_part_served_from_the_cache(ledger) -> None:
+    from backend.app.services.llm_router import ChatResult, _used
+
+    async def send() -> str:
+        return "reply"
+
+    def as_router(provider: str, prompt: int, cached: int) -> budget.Used:
+        return _used(ChatResult(text="x", provider=provider, model="m", prompt_tokens=prompt, completion_tokens=7,
+                                cost_usd=0.01, cache_read_tokens=cached))
+
+    await budget.charged(budget.Quote("openai", "m", "t", tokens_in=5, tokens_out=1), send,
+                         lambda r: as_router("openai", 100, 60))  # OpenAI counts cached input inside prompt_tokens
+    await budget.charged(budget.Quote("anthropic", "m", "t", tokens_in=5, tokens_out=1), send,
+                         lambda r: as_router("anthropic", 40, 60))  # Anthropic counts it apart
+    rows = await ledger.all("SELECT provider, input_tokens, cached_tokens, output_tokens FROM charges ORDER BY id")
+    assert [tuple(r.values()) for r in rows] == [("openai", 100, 60, 7), ("anthropic", 100, 60, 7)]
+
+
+@needs_database
 async def test_a_limit_below_the_first_request_sends_nothing(ledger) -> None:
     with pytest.raises(StoppedError, match="next request can cost up to .11.00"):
         await ask(11)

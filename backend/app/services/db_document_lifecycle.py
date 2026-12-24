@@ -113,6 +113,7 @@ async def _retire(session: Any, doc_id: Any, *, hard: bool) -> dict[str, int]:
                 | (GraphRelationship.target_node_id.in_(table_ids))))
             await session.execute(sql_delete(IntelligenceArtifact).where(
                 IntelligenceArtifact.id.in_(table_ids)))
+        await _drop_links_of_removed_rows(session, doc_id)
         await _drop_colliding_relationships(session, doc_id)
         # A later version keeps existing; it just no longer names this one.
         await session.execute(sql_update(Document).where(
@@ -188,6 +189,122 @@ async def delete_document(iri: str, *, hard: bool = False) -> dict[str, Any]:
         "new_graph_version": new_version,
         "alias_refresh_failed": not aliases_ok,
     }
+
+
+async def _drop_links_of_removed_rows(session: Any, doc_id: Any) -> None:
+    """A hard delete removes the document and its chunks. Links that start or
+    end AT one of them (a chunk's `chunkOf` and `assertsAbout`, an artifact's
+    `derivedFromChunk`) would point at nothing, so they go with them. Links that
+    only cite them as evidence stay; their evidence columns are emptied."""
+    await session.execute(text("""
+        DELETE FROM graphrag.graph_relationships r
+        WHERE (r.source_node_type = 'chunk' AND r.source_node_id IN (SELECT id FROM graphrag.chunks WHERE document_id = :d))
+           OR (r.target_node_type = 'chunk' AND r.target_node_id IN (SELECT id FROM graphrag.chunks WHERE document_id = :d))
+           OR (r.source_node_type = 'document' AND r.source_node_id = :d)
+           OR (r.target_node_type = 'document' AND r.target_node_id = :d)"""), {"d": doc_id})
+
+
+_IMPACT = """
+WITH c AS (SELECT id FROM graphrag.chunks WHERE document_id = :d),
+art AS (
+  SELECT a.id, bool_and(s.chunk_id IN (SELECT id FROM c)) AS only_here
+    FROM graphrag.intelligence_artifacts a JOIN graphrag.artifact_sources s ON s.artifact_id = a.id
+   WHERE a.status = 'ACTIVE' AND a.id IN (SELECT artifact_id FROM graphrag.artifact_sources WHERE chunk_id IN (SELECT id FROM c))
+   GROUP BY a.id),
+named AS (
+  SELECT DISTINCT r.target_node_id AS id FROM graphrag.graph_relationships r
+   WHERE r.source_node_type = 'chunk' AND r.target_node_type = 'entity' AND r.source_node_id IN (SELECT id FROM c)),
+named_elsewhere AS (
+  SELECT DISTINCT r.target_node_id AS id FROM graphrag.graph_relationships r
+    JOIN graphrag.chunks o ON o.id = r.source_node_id
+   WHERE r.source_node_type = 'chunk' AND r.target_node_type = 'entity' AND o.document_id <> :d
+     AND o.status = 'ACTIVE' AND r.target_node_id IN (SELECT id FROM named)),
+rel AS (
+  SELECT r.source_node_id, r.target_node_id, r.predicate_iri FROM graphrag.graph_relationships r
+   WHERE r.source_node_type = 'entity' AND r.target_node_type = 'entity'
+     AND (r.source_document_id = :d OR r.source_chunk_id IN (SELECT id FROM c))
+   GROUP BY 1, 2, 3),
+rel_elsewhere AS (
+  SELECT DISTINCT x.source_node_id, x.target_node_id, x.predicate_iri FROM rel x
+    JOIN graphrag.graph_relationships r USING (source_node_id, target_node_id, predicate_iri)
+    JOIN graphrag.documents o ON o.id = r.source_document_id
+   WHERE o.id <> :d AND o.status = 'ACTIVE')
+SELECT (SELECT count(*) FROM c) AS chunks,
+       (SELECT count(*) FROM art WHERE only_here) AS artifacts_only_here,
+       (SELECT count(*) FROM art WHERE NOT only_here) AS artifacts_shared,
+       (SELECT count(DISTINCT r.source_node_id) FROM graphrag.graph_relationships r
+         JOIN graphrag.intelligence_artifacts a ON a.id = r.source_node_id AND a.artifact_type = 'StructuredTable'
+        WHERE r.source_node_type = 'intelligence_artifact' AND r.target_node_type = 'document'
+          AND r.target_node_id = :d AND r.relationship_type = 'derivedFromDocument') AS tables,
+       (SELECT count(*) FROM named) - (SELECT count(*) FROM named_elsewhere) AS entities_only_here,
+       (SELECT count(*) FROM named_elsewhere) AS entities_shared,
+       (SELECT count(*) FROM rel) - (SELECT count(*) FROM rel_elsewhere) AS relationships_only_here,
+       (SELECT count(*) FROM rel_elsewhere) AS relationships_shared
+"""
+
+
+async def deletion_impact(iri: str, *, hard: bool = False) -> dict[str, Any]:
+    """What deleting `iri` would change, and what it keeps. Reads only.
+
+    Shared means also supported by another ACTIVE document: an entity another
+    document names, an artifact with a source in another document, a
+    relationship another document is evidence for. Entities and relationships
+    are never deleted with a document; `effects` says what happens to each."""
+    async with session_scope() as session:
+        row = (await session.execute(select(Document.id, Document.title, Document.status).where(
+            Document.document_identifier == iri))).first()
+        if row is None:
+            raise ValueError(f"document not found: {iri}")
+        doc_id, title, status = row
+        n = dict((await session.execute(text(_IMPACT), {"d": doc_id})).mappings().one())
+    n = {k: int(v or 0) for k, v in n.items()}
+    if hard:
+        effects = [
+            f"Its {n['chunks']} passages are removed; it cannot be restored (adding the file again pays for it again).",
+            f"{n['artifacts_only_here']} artifacts based only on it become stale; {n['artifacts_shared']} that "
+            "also use other documents stay in use.",
+            f"{n['tables']} tables read from it are removed.",
+            f"{n['entities_only_here']} entities named only in it stay in the graph, with no document naming them; "
+            f"{n['entities_shared']} named in other documents too keep those.",
+            f"{n['relationships_only_here']} relationships found only in it stay, without evidence; "
+            f"{n['relationships_shared']} also found in other documents keep that evidence.",
+            "Saved answers that cite it keep the answer; the source is shown as deleted.",
+        ]
+    else:
+        effects = [
+            f"Its {n['chunks']} passages are no longer used in answers.",
+            f"{n['artifacts_only_here']} artifacts based only on it become stale; {n['artifacts_shared']} that "
+            "also use other documents stay in use.",
+            f"{n['tables']} tables read from it become stale.",
+            f"{n['entities_only_here']} entities named only in it, and {n['relationships_only_here']} relationships "
+            f"found only in it, stay in the graph; {n['entities_shared']} entities and {n['relationships_shared']} "
+            "relationships are also supported by other documents.",
+            "Restore brings everything back, at no cost.",
+        ]
+    return {"iri": iri, "title": title, "status": status, "mode": "HARD" if hard else "SOFT", **n,
+            "effects": effects}
+
+
+async def restore_document(iri: str) -> dict[str, Any]:
+    """Bring a soft-deleted document back from what is stored: no model calls.
+    Refused when a newer version of it is active (restore that one instead) or
+    it was deleted for good."""
+    async with session_scope() as session:
+        row = (await session.execute(select(Document.id, Document.title, Document.status).where(
+            Document.document_identifier == iri))).first()
+        if row is None:
+            raise ValueError(f"document not found: {iri}. A hard-deleted document cannot be restored; add the file "
+                             "again.")
+        doc_id, title, status = row
+        if status == "ACTIVE":
+            return {"title": title, "action": "no-op"}
+        if await superseded_by_active(session, [doc_id]):
+            raise ValueError(f"{title} was replaced by a newer version that is in use; it cannot be restored as well.")
+        counts = await restore_documents(session, [doc_id])
+        new_version = await bump_version(session)
+    aliases_ok = not counts["chunks"] or await _refresh_aliases("restore-document")
+    return {"title": title, "action": "restored", **counts, "new_graph_version": new_version,
+            "alias_refresh_failed": not aliases_ok}
 
 
 async def _drop_colliding_relationships(session: Any, doc_id: Any) -> None:

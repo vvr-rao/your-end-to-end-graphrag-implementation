@@ -12,10 +12,15 @@ the browser is closed; what it does is read from the control database.
     POST /runs                       start a run; returns its id at once
     GET  /runs, GET /runs/{id}       runs, and one with its stages, events, costs, GPUs
     POST /runs/{id}/{action}         approve, reject-test, resume, preview-again, pause, cancel, resolve, rollback
+    GET  /runs/{id}/review           the chosen subset, or the test run's cost and the revised estimate
+    GET  /runs/{id}/evaluation       the results of the run's test set
+    GET  /testsets                   test sets a run can be evaluated with
     GET  /runs/{id}/ontology         the classes under review (new ones first)
     POST /runs/{id}/ontology/edits   reject, rename or move classes: a new version folder
     GET/PUT /runs/{id}/ontology/merged.owl   download for Protégé, upload the edited file
     GET  /documents                  the documents in the live graph, and those a run could not read
+    GET  /documents/{iri}/impact     what deleting it would change and keep (reads only)
+    POST /documents/{iri}/restore    use a soft-deleted document again (nothing paid for the document itself)
     DELETE /documents/{iri}          remove one from YEGI (the original file stays)
     GET/PUT /settings                ingestion settings (services/ui_settings.py)
 """
@@ -58,12 +63,16 @@ def roots() -> dict[str, Path]:
     project's source_documents when run from source."""
     documents = Path(os.environ.get("YEGI_DOCUMENTS_DIR") or REPO_ROOT / "source_documents").resolve()
     tables = Path(os.environ.get("YEGI_TABLES_DIR") or documents).resolve()
-    return {"documents": documents, "tables": tables}
+    # Test sets: YEGI_TESTSETS_DIR, else the project's eval_questions/testsets when
+    # run from source, else the documents folder (the image has no eval_questions).
+    bundled = REPO_ROOT / "eval_questions" / "testsets"
+    testsets = Path(os.environ.get("YEGI_TESTSETS_DIR") or (bundled if bundled.is_dir() else documents)).resolve()
+    return {"documents": documents, "tables": tables, "testsets": testsets}
 
 
 def _inside(root: str, relative: str | None) -> Path:
-    if root not in ("documents", "tables"):
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, "root is documents or tables")
+    if root not in ("documents", "tables", "testsets"):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "root is documents, tables or testsets")
     base = roots()[root]
     path = (base / (relative or "")).resolve()
     if path != base and base not in path.parents:
@@ -177,6 +186,8 @@ class RunOptions(BaseModel):
     accept_ontologies: bool = False
     skip_unreadable: bool = False
     start_anyway: bool = False
+    testset: str | None = Field(None, description="A test set (.json) under the test sets folder, relative to it: "
+                                                  "the finished graph is evaluated with its questions (paid).")
 
 
 class StartRequest(RunOptions):
@@ -233,6 +244,11 @@ def _start_args(o: RunOptions) -> list[str]:
             args += [flag, str(value)]
     if o.pdf_tables is not None:
         args.append("--tables" if o.pdf_tables else "--no-tables")
+    if o.testset:
+        found = _inside("testsets", o.testset)
+        if found.suffix.lower() != ".json" or not found.is_file():
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, f"{o.testset} is not a test set (.json) file")
+        args += ["--testset", str(found)]
     for flag, on in (("--confirm-prune-from-subset", o.confirm_prune_from_subset), ("--financial", o.financial),
                      ("--accept-ontologies", o.accept_ontologies), ("--skip-unreadable", o.skip_unreadable),
                      ("--start-anyway", o.start_anyway)):
@@ -290,6 +306,43 @@ async def folders(root: Literal["documents", "tables"] = "documents", path: str 
 
 
 _HASHES: dict[tuple[str, int, int], str] = {}
+
+
+TESTSETS_MAX = 200  # files looked at
+
+
+def _testsets(base: Path) -> list[dict[str, Any]]:
+    from backend.app.evals.testset import load_testset
+
+    found: list[dict[str, Any]] = []
+    looked = 0
+    for path in sorted(base.rglob("*.json")):
+        relative = path.relative_to(base)
+        if any(part.startswith(".") for part in relative.parts) or len(relative.parts) > 4:
+            continue
+        if looked >= TESTSETS_MAX:
+            break
+        looked += 1
+        if not path.resolve().is_relative_to(base):  # a link out of the folder
+            continue
+        try:
+            ts = load_testset(path)
+        except Exception:  # not a test set: any other JSON file
+            continue
+        if not ts.questions:
+            continue
+        found.append({"path": relative.as_posix(), "name": ts.name, "questions": len(ts.questions),
+                      "with_gold_documents": sum(1 for q in ts.questions if q.gold_documents),
+                      "with_answers": sum(1 for q in ts.questions if q.answer_strings),
+                      "use_structured_data": ts.use_structured_data})
+    return found
+
+
+@router.get("/testsets")
+async def testsets() -> dict[str, Any]:
+    """Test sets a run can be evaluated with: JSON files in the test sets folder."""
+    base = roots()["testsets"]
+    return {"root": str(base), "testsets": await run_in_threadpool(_testsets, base) if base.is_dir() else []}
 
 
 def _hash(path: Path) -> str:
@@ -438,7 +491,8 @@ async def run_detail(run_id: str, events: int = Query(100, ge=1, le=2000)) -> di
         budget = await control.budget(run_id)
         by_stage = await control.all(
             "SELECT stage, model, sum(calls) AS calls, sum(usd) AS usd, bool_or(usd IS NULL) AS unknown, "
-            "sum(input_tokens) AS input_tokens, sum(output_tokens) AS output_tokens FROM charges "
+            "sum(input_tokens) AS input_tokens, sum(output_tokens) AS output_tokens, "
+            "sum(cached_tokens) AS cached_tokens, bool_or(cached_tokens IS NULL) AS cached_unknown FROM charges "
             "WHERE run_id = :r AND state = 'settled' GROUP BY stage, model ORDER BY sum(usd) DESC NULLS FIRST", r=run_id)
         rent = Rentals(control, {})
         gpus = [{"state": g["state"], "provider": g["provider"], "label": g["offer"].get("label"),
@@ -456,6 +510,131 @@ async def run_detail(run_id: str, events: int = Query(100, ge=1, le=2000)) -> di
                                           "finished_at")} for s in stages],
             "events": said, "budget": budget, "costs": by_stage, "gpus": gpus,
             "items": {i["status"]: i["n"] for i in items}, "folder": row["folder"]}
+
+
+def _expected(estimate: dict[str, Any], keep: Any) -> float:
+    return round(sum(v.get("expected", 0.0) for k, v in (estimate.get("stages") or {}).items() if keep(k)), 4)
+
+
+async def _subset_details(row: dict[str, Any], control: Control) -> dict[str, Any]:
+    """The chosen documents by reason, those left out, and what building the
+    ontology from them saves (estimated from the run's own models)."""
+    from backend.app.ingestion import estimates
+
+    selection = Path(row["state"]["selection"])
+    report = json.loads(selection.read_text(encoding="utf-8"))
+    docs = report.get("documents") or []
+    chosen = [{"path": d["relative_path"], "type": d.get("doc_type"), "reasons": d.get("reasons") or []}
+              for d in docs if d.get("selected")]
+    left = [{"path": d["relative_path"], "type": d.get("doc_type"),
+             "distance_to_nearest_chosen": d.get("distance_to_nearest_selected")} for d in docs if not d.get("selected")]
+    reasons: dict[str, int] = {}
+    for d in chosen:
+        for r in d["reasons"]:
+            key = "type-coverage" if r.startswith("type-coverage") else r
+            reasons[key] = reasons.get(key, 0) + 1
+    items = await control.all("SELECT * FROM items WHERE run_id = :r", r=row["id"])
+    by_path = {i["path"]: i for i in items}
+    eligible = [i for i in items if i["status"] == "eligible"]
+    picked = [by_path[d["relative_path"]] for d in docs if d.get("selected") and d.get("relative_path") in by_path]
+    mid = lambda xs: sum(((i["tokens_low"] or 0) + (i["tokens_high"] or 0)) / 2 for i in xs)  # noqa: E731
+    share = mid(picked) / mid(eligible) if eligible and mid(eligible) else None
+    saving = None
+    models_file = Path(row["folder"]) / "models.yaml"
+    if share is not None and models_file.exists():
+        models = yaml.safe_load(models_file.read_text(encoding="utf-8")) or {}
+        full = estimates.estimate({**row["plan"], "corpus": "full"}, eligible, models)
+        whole = full["stages"].get("expand-ontology", {}).get("expected", 0.0)
+        saving = {"ontology_all_documents_usd": round(whole, 2), "ontology_chosen_usd": round(whole * share, 2),
+                  "saves_usd": round(whole * (1 - share), 2), "chosen_share_of_tokens": round(share, 3),
+                  "time": "not estimated"}
+    return {"kind": "subset", "documents": report.get("n_documents"), "chosen": chosen, "left_out": left,
+            "by_reason": reasons, "clustering": report.get("clustering") or {}, "outlier_sigma": report.get("outlier_sigma"),
+            "saving": saving}
+
+
+async def _test_details(row: dict[str, Any], control: Control) -> dict[str, Any]:
+    """What the test cost against its estimate, and the rest of the run
+    estimated again from that: each step scaled by what its test step cost
+    against its own estimate."""
+    from backend.app.ingestion.stages import TEST
+
+    estimate = row["plan"].get("estimate") or {}
+    stages = estimate.get("stages") or {}
+    spent = {r["stage"]: float(r["usd"] or 0) for r in await control.all(
+        "SELECT stage, sum(usd) AS usd FROM charges WHERE run_id = :r AND state = 'settled' GROUP BY stage", r=row["id"])}
+    done = {s["name"] for s in await control.stages(row["id"]) if s["status"] in ("completed", "completed with warnings",
+                                                                                "skipped")}
+    test_spent = round(sum(v for k, v in spent.items() if k.startswith(TEST)), 4)
+    test_estimate = _expected(estimate, lambda k: k.startswith(TEST))
+    remaining, revised, scaled = 0.0, 0.0, []
+    for name, usd in stages.items():
+        if name.startswith(TEST) or name in done:
+            continue
+        expected = usd.get("expected", 0.0)
+        tried = stages.get(TEST + name, {}).get("expected", 0.0)
+        factor = spent.get(TEST + name, 0.0) / tried if tried > 0 and TEST + name in spent else 1.0
+        if factor != 1.0:
+            scaled.append({"step": name, "factor": round(factor, 2)})
+        remaining += expected
+        revised += expected * factor
+    budget = await control.budget(row["id"])
+    so_far = round(budget["spent"], 4) if budget else round(sum(spent.values()), 4)
+    folder = Path(row["plan"]["documents"]) if row["plan"].get("documents") else None
+    names = [Path(p).relative_to(folder).as_posix() if folder and Path(p).is_relative_to(folder) else p
+             for p in row["state"].get("test_documents") or []]
+    return {"kind": "test", "documents": names, "test_spent_usd": test_spent, "test_estimate_usd": test_estimate,
+            "rest_estimate_usd": round(remaining, 2), "rest_revised_usd": round(revised, 2), "scaled_steps": scaled,
+            "spent_usd": so_far, "projected_total_usd": round(so_far + revised, 2),
+            "limit_usd": budget["cap"] if budget else None, "unknown_prices": estimate.get("unknown") or []}
+
+
+@router.get("/runs/{run_id}/review")
+async def review_details(run_id: str) -> dict[str, Any]:
+    """The details of the review the run waits for: the chosen subset, or the
+    test run's results. Other reviews have their own pages."""
+    control = await Control.open()
+    try:
+        row = await control.one("SELECT * FROM runs WHERE id = :r", r=run_id)
+        if row is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, f"There is no run {run_id}.")
+        stage = (row["problem"] or {}).get("stage")
+        if stage == "review-subset" and row["state"].get("selection"):
+            return await _subset_details(row, control)
+        if stage == "review-test":
+            return await _test_details(row, control)
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "The run waits for no subset or test review.")
+    finally:
+        await control.close()
+
+
+@router.get("/runs/{run_id}/evaluation")
+async def evaluation(run_id: str) -> dict[str, Any]:
+    """The results of the run's test set (`eval-questions`), once that step ran."""
+    from backend.app.ingestion.stages import EVALUATION_REPORT
+
+    control = await Control.open()
+    try:
+        row = await control.one("SELECT folder, plan FROM runs WHERE id = :r", r=run_id)
+    finally:
+        await control.close()
+    if row is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f"There is no run {run_id}.")
+    report = Path(row["folder"]) / EVALUATION_REPORT
+    if not row["plan"].get("testset"):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "This run has no test set.")
+    if not report.exists():
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "The questions have not been evaluated yet.")
+    data = json.loads(report.read_text(encoding="utf-8"))
+    k = (data.get("summary") or {}).get("k", 10)
+    questions = [{"id": q.get("id"), "question": q.get("question"), "answer": (q.get("answer") or "")[:2000],
+                  "recall": (q.get("retrieval") or {}).get(f"recall@{k}"),
+                  "gold_missed": (q.get("retrieval") or {}).get("gold_missed") or [],
+                  "answer_in_reply": (q.get("answers") or {}).get("answer_in_reply"),
+                  "answer_found": (q.get("answers") or {}).get("answer_found"),
+                  "cost_usd": q.get("cost_usd"), "seconds": q.get("seconds")}
+                 for q in data.get("questions") or []]
+    return {"testset": Path(row["plan"]["testset"]).name, "summary": data.get("summary") or {}, "questions": questions}
 
 
 @router.post("/runs/{run_id}/{action}")
@@ -739,7 +918,7 @@ async def documents(status_filter: str | None = Query(None, alias="status")) -> 
         await dispose_engine()
     control = await Control.open()
     try:
-        last = await control.one("SELECT id FROM runs ORDER BY created_at DESC LIMIT 1")
+        last = await control.one("SELECT id, plan FROM runs ORDER BY created_at DESC LIMIT 1")
         not_read = await control.all("SELECT path, status, reason FROM items WHERE run_id = :r AND status <> 'eligible' "
                                      "ORDER BY path LIMIT 500", r=last["id"]) if last else []
         busy = await control.one("SELECT id FROM runs WHERE finished_at IS NULL AND status NOT IN "
@@ -747,14 +926,24 @@ async def documents(status_filter: str | None = Query(None, alias="status")) -> 
     finally:
         await control.close()
     return {"documents": docs, "not_read": not_read, "last_run": last["id"] if last else None,
+            "last_run_folders": _relative_folders(last["plan"]) if last else None,
             "run_unfinished": busy["id"] if busy else None}
 
 
-@router.delete("/documents/{iri:path}")
-async def delete_document(iri: str, hard: bool = False) -> dict[str, Any]:
-    """Removes it from YEGI; the original file is never touched. Information other
-    documents support stays. Not while a run is unfinished: publishing it would
-    bring the document back."""
+def _relative_folders(plan: dict[str, Any]) -> dict[str, str | None]:
+    """The run's folders as the UI names them (relative to their root), so a new
+    run can be started on the same ones; None when outside the roots."""
+    base, out = roots(), {}
+    for key in ("documents", "tables"):
+        path = Path(plan[key]).resolve() if plan.get(key) else None
+        rel = path.relative_to(base[key]).as_posix() if path and path.is_relative_to(base[key]) else None
+        out[key] = "" if rel == "." else rel
+    return out
+
+
+async def _no_unfinished_run() -> None:
+    """Changing the live graph while a run is unfinished: publishing the run would
+    undo the change."""
     control = await Control.open()
     try:
         busy = await control.one("SELECT id FROM runs WHERE finished_at IS NULL AND status NOT IN "
@@ -763,6 +952,45 @@ async def delete_document(iri: str, hard: bool = False) -> dict[str, Any]:
         await control.close()
     if busy:
         raise HTTPException(status.HTTP_409_CONFLICT, f"Run {busy['id']} is unfinished; finish or cancel it first.")
+
+
+async def _on_the_graph(work: Any) -> Any:
+    from backend.app.db.engine import dispose_engine
+
+    try:
+        return await work
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from exc
+    finally:
+        await dispose_engine()
+
+
+@router.get("/documents/{iri:path}/impact")
+async def document_impact(iri: str, hard: bool = False) -> dict[str, Any]:
+    """What deleting the document would change and keep. Reads only."""
+    from backend.app.services.db_document_lifecycle import deletion_impact
+
+    return await _on_the_graph(deletion_impact(iri, hard=hard))
+
+
+@router.post("/documents/{iri:path}/restore")
+async def restore_document(iri: str) -> dict[str, Any]:
+    """A soft-deleted document, its passages, tables and artifacts are used again,
+    from what is stored: no model calls for the document itself. Synonyms are
+    refreshed afterwards, as after a delete; pairs judged before are not judged
+    again."""
+    from backend.app.services.db_document_lifecycle import restore_document as restore
+
+    await _no_unfinished_run()
+    return await _on_the_graph(restore(iri))
+
+
+@router.delete("/documents/{iri:path}")
+async def delete_document(iri: str, hard: bool = False) -> dict[str, Any]:
+    """Removes it from YEGI; the original file is never touched. Information other
+    documents support stays. Not while a run is unfinished: publishing it would
+    bring the document back."""
+    await _no_unfinished_run()
     code, out, err = await _run([sys.executable, "-m", "backend.app.cli", "delete-document", "--iri", iri,
                                  *(["--hard"] if hard else [])], timeout=600)
     text = (out + err).strip()

@@ -343,3 +343,200 @@ def test_the_upload_limit_follows_the_free_memory(tmp_path: Path, monkeypatch: p
     monkeypatch.setattr(machine, "container", lambda *a: machine.Container(
         memory_limit=2**30, memory_used=600 * 2**20, cpus=None, oom_kills=0, version="v2"))
     assert api.free_memory() == 2**30 - 600 * 2**20
+
+
+# --- M7b: test sets, review details, evaluation, document actions -------------
+
+TESTSET = {"format": "yegi-testset-1", "name": "drugs", "corpus": "x", "questions": [
+    {"id": "q1", "question": "What does zelorin cause?", "gold_documents": ["a.txt"], "answer_strings": ["headache"]},
+    {"id": "q2", "question": "Who makes zelorin?"}]}
+
+
+def _testset_folder(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    import json
+
+    sets = tmp_path / "sets"
+    (sets / "nested").mkdir(parents=True)
+    (sets / "nested" / "drugs.json").write_text(json.dumps(TESTSET), encoding="utf-8")
+    (sets / "other.json").write_text('{"not": "a test set"}', encoding="utf-8")
+    (sets / ".hidden").mkdir()
+    (sets / ".hidden" / "drugs.json").write_text(json.dumps(TESTSET), encoding="utf-8")
+    monkeypatch.setenv("YEGI_TESTSETS_DIR", str(sets))
+    return sets
+
+
+def test_test_sets_are_listed_and_a_run_can_be_evaluated_with_one(client: TestClient, tmp_path: Path,
+                                                                   monkeypatch: pytest.MonkeyPatch) -> None:
+    from backend.app.evals.testset import FORMAT
+    from backend.app.ingestion.api import RunOptions, _start_args
+
+    TESTSET["format"] = FORMAT
+    sets = _testset_folder(tmp_path, monkeypatch)
+    listed = _get(client, "/testsets")
+    assert [(t["path"], t["questions"], t["with_gold_documents"], t["with_answers"]) for t in listed["testsets"]] == [
+        ("nested/drugs.json", 2, 1, 1)]  # other JSON files and hidden folders are not test sets
+    args = _start_args(RunOptions(mode="guided", documents="reports", testset="nested/drugs.json"))
+    assert args[args.index("--testset") + 1] == str((sets / "nested" / "drugs.json").resolve())
+    for bad in ("../documents/reports/b.txt", "other.json.missing", "nested"):
+        with pytest.raises(HTTPException):
+            _start_args(RunOptions(mode="guided", documents="reports", testset=bad))
+
+
+class FakeControl:
+    """The control database, for routes that only read it."""
+
+    def __init__(self, run: dict, charges: list[dict] | None = None, stages: list[dict] | None = None,
+                 items: list[dict] | None = None, budget: dict | None = None, busy: str | None = None) -> None:
+        self.run, self.charges, self._stages = run, charges or [], stages or []
+        self.items, self._budget, self.busy = items or [], budget, busy
+
+    async def one(self, sql: str, **kw):
+        if "finished_at IS NULL" in sql:
+            return {"id": self.busy} if self.busy else None
+        return self.run if self.run and kw.get("r") == self.run["id"] else None
+
+    async def all(self, sql: str, **kw):
+        if "FROM items" in sql:
+            return self.items
+        if "FROM charges" in sql:
+            return self.charges
+        return []
+
+    async def stages(self, run_id: str):
+        return self._stages
+
+    async def budget(self, run_id: str):
+        return self._budget
+
+    async def close(self) -> None:
+        pass
+
+
+def _fake(monkeypatch: pytest.MonkeyPatch, control: FakeControl) -> None:
+    import backend.app.ingestion.api as api
+
+    async def opened():
+        return control
+
+    monkeypatch.setattr(api.Control, "open", staticmethod(opened))
+
+
+def test_the_test_review_shows_its_cost_and_the_rest_estimated_again(client: TestClient, tmp_path: Path,
+                                                                    monkeypatch: pytest.MonkeyPatch) -> None:
+    estimate = {"stages": {
+        "test: extract-entities": {"expected": 1.0}, "extract-entities": {"expected": 10.0},
+        "test: register-documents": {"expected": 0.5}, "register-documents": {"expected": 4.0},
+        "generate-artifacts": {"expected": 3.0}, "copy-for-test": {"expected": 0.0}}, "unknown": []}
+    run = {"id": "r1", "folder": str(tmp_path / "run"), "status": "awaiting user",
+           "problem": {"kind": "review", "stage": "review-test"},
+           "plan": {"estimate": estimate, "documents": str(tmp_path / "documents")},
+           "state": {"test_documents": ["reports/a.pdf", "reports/b.txt"]}}
+    _fake(monkeypatch, FakeControl(
+        run, charges=[{"stage": "test: extract-entities", "usd": 2.0}, {"stage": "test: register-documents", "usd": 0.5},
+                      {"stage": "copy-for-test", "usd": 0.0}],
+        stages=[{"name": "copy-for-test", "status": "completed"}], budget={"spent": 2.5, "cap": 30.0}))
+    d = _get(client, "/runs/r1/review")
+    assert d["kind"] == "test" and d["documents"] == ["reports/a.pdf", "reports/b.txt"]
+    assert (d["test_spent_usd"], d["test_estimate_usd"]) == (2.5, 1.5)
+    # extract-entities cost twice its estimate in the test: the full step is estimated at twice too.
+    assert (d["rest_estimate_usd"], d["rest_revised_usd"]) == (17.0, 27.0)
+    assert d["scaled_steps"] == [{"step": "extract-entities", "factor": 2.0}]
+    assert (d["spent_usd"], d["projected_total_usd"], d["limit_usd"]) == (2.5, 29.5, 30.0)
+
+
+def test_the_subset_review_lists_the_documents_by_reason_with_the_saving(client: TestClient, tmp_path: Path,
+                                                                          monkeypatch: pytest.MonkeyPatch) -> None:
+    import json
+    import shutil
+
+    from backend.app.core.config import REPO_ROOT
+
+    run_folder = tmp_path / "run"
+    run_folder.mkdir()
+    shutil.copy(REPO_ROOT / "config" / "models.openai.example.yaml", run_folder / "models.yaml")
+    docs = [{"relative_path": f"d{n}.txt", "doc_type": "label" if n < 3 else "paper", "selected": n in (0, 3, 5),
+             "reasons": {0: ["cluster-representative"], 3: ["type-coverage:paper"], 5: ["outlier"]}.get(n, []),
+             "distance_to_nearest_selected": 0.1} for n in range(6)]
+    selection = tmp_path / "selection.json"
+    selection.write_text(json.dumps({"n_documents": 6, "outlier_sigma": 2.0, "documents": docs,
+                                     "clustering": {"verdict": "weak", "meaning": "groups overlap"}}), encoding="utf-8")
+    items = [{"path": f"d{n}.txt", "kind": "txt", "status": "eligible", "tokens_low": 1000, "tokens_high": 1000}
+             for n in range(6)]
+    plan = {"mode": "guided", "ontology_mode": "expand-only", "corpus": "subset", "pdf_tables": False,
+            "data_tables": 0, "test_run": False, "test_documents": 0, "testset": None, "classes_from_tables": False}
+    run = {"id": "r1", "folder": str(run_folder), "problem": {"kind": "review", "stage": "review-subset"},
+           "plan": plan, "state": {"selection": str(selection)}}
+    _fake(monkeypatch, FakeControl(run, items=items))
+    d = _get(client, "/runs/r1/review")
+    assert d["kind"] == "subset" and d["documents"] == 6
+    assert [c["path"] for c in d["chosen"]] == ["d0.txt", "d3.txt", "d5.txt"] and len(d["left_out"]) == 3
+    assert d["by_reason"] == {"cluster-representative": 1, "type-coverage": 1, "outlier": 1}
+    s = d["saving"]
+    assert s["chosen_share_of_tokens"] == 0.5 and s["ontology_all_documents_usd"] > 0
+    assert s["saves_usd"] == pytest.approx(s["ontology_all_documents_usd"] - s["ontology_chosen_usd"], abs=0.011)
+
+
+def test_the_evaluation_of_a_run_is_shown_once_it_ran(client: TestClient, tmp_path: Path,
+                                                      monkeypatch: pytest.MonkeyPatch) -> None:
+    import json
+
+    run_folder = tmp_path / "run"
+    run_folder.mkdir()
+    run = {"id": "r1", "folder": str(run_folder), "plan": {"testset": str(tmp_path / "drugs.json")}}
+    _fake(monkeypatch, FakeControl(run))
+    r = client.get("/runs/r1/evaluation", headers={"Authorization": f"Bearer {TOKEN}"})
+    assert r.status_code == 404 and "not been evaluated yet" in r.json()["detail"]
+    (run_folder / "evaluation-questions.json").write_text(json.dumps({
+        "summary": {"questions": 1, "k": 10, "retrieval": {"recall@10": 1.0}, "answers": {"answer_in_reply": 1.0},
+                    "cost_usd": 0.02},
+        "questions": [{"id": "q1", "question": "What does zelorin cause?", "answer": "Headache [1].",
+                       "retrieval": {"recall@10": 1.0, "gold_missed": []}, "answers": {"answer_in_reply": 1.0}}]}),
+        encoding="utf-8")
+    d = _get(client, "/runs/r1/evaluation")
+    assert d["testset"] == "drugs.json" and d["summary"]["retrieval"]["recall@10"] == 1.0
+    assert d["questions"] == [{"id": "q1", "question": "What does zelorin cause?", "answer": "Headache [1].",
+                               "recall": 1.0, "gold_missed": [], "answer_in_reply": 1.0, "answer_found": None,
+                               "cost_usd": None, "seconds": None}]
+    run["plan"] = {}
+    assert client.get("/runs/r1/evaluation", headers={"Authorization": f"Bearer {TOKEN}"}).status_code == 404
+
+
+def test_the_evaluation_step_saves_its_report_with_answers() -> None:
+    from backend.app.ingestion.stages import COMMANDS, EVALUATION_REPORT, Context
+
+    c = Context(plan={"testset": "/sets/drugs.json", "tables": None}, state={}, output=Path("/out"),
+                folder=Path("/runs/r1"))
+    command = COMMANDS["eval-questions"].command(c)
+    assert command[:3] == ["eval-questions", "/sets/drugs.json", "--answer"]
+    assert command[command.index("--out") + 1] == str(Path("/runs/r1") / EVALUATION_REPORT)
+
+
+def test_restore_and_the_deletion_preview_wait_for_an_unfinished_run(client: TestClient,
+                                                                      monkeypatch: pytest.MonkeyPatch) -> None:
+    from backend.app.services import db_document_lifecycle as life
+
+    async def impact(iri: str, *, hard: bool = False):
+        return {"iri": iri, "mode": "HARD" if hard else "SOFT", "effects": ["x"]}
+
+    async def restore(iri: str):
+        raise ValueError("Report was replaced by a newer version that is in use; it cannot be restored as well.")
+
+    async def nothing():
+        return None
+
+    monkeypatch.setattr(life, "deletion_impact", impact)
+    monkeypatch.setattr(life, "restore_document", restore)
+    monkeypatch.setattr("backend.app.db.engine.dispose_engine", nothing)
+    auth = {"Authorization": f"Bearer {TOKEN}"}
+    from urllib.parse import quote
+
+    iri = "https://veerla-ramrao.ai/doc#abc/def"
+    path = quote(iri, safe="")  # as the UI sends it (encodeURIComponent)
+    _fake(monkeypatch, FakeControl({}, busy="r9"))
+    seen = client.get(f"/documents/{path}/impact", params={"hard": "true"}, headers=auth)
+    assert seen.status_code == 200 and seen.json()["iri"] == iri and seen.json()["mode"] == "HARD"  # reads only
+    busy = client.post(f"/documents/{path}/restore", headers=auth)
+    assert busy.status_code == 409 and "r9 is unfinished" in busy.json()["detail"]
+    _fake(monkeypatch, FakeControl({}))
+    refused = client.post(f"/documents/{path}/restore", headers=auth)
+    assert refused.status_code == 409 and "replaced by a newer version" in refused.json()["detail"]

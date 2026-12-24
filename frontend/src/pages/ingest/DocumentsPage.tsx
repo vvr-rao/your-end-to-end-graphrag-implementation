@@ -2,33 +2,64 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { errorText, ingestion } from "../../api/client";
+import type { DeletionImpact } from "../../api/ingestTypes";
 
 /** The documents in the live graph, and those the last run could not read.
  * Deleting removes a document from YEGI only: the original file is never
- * touched. To add documents, or try failed ones again, start a run on their
- * folder: unchanged documents are not paid for again. */
+ * touched. Before a delete, the page shows what it changes and what it keeps.
+ * A removed document can be restored from what is stored. To add documents, or
+ * try failed ones again, start a run on their folder: unchanged documents are
+ * not paid for again. */
 export function DocumentsPage() {
   const client = useQueryClient();
   const q = useQuery({ queryKey: ["documents"], queryFn: ingestion.documents, retry: false });
   const [filter, setFilter] = useState("");
   const [said, setSaid] = useState<{ ok: boolean; text: string } | null>(null);
-  const remove = async (iri: string, title: string, hard: boolean) => {
-    const what = hard
-      ? `Delete "${title}" for good? Its passages and the information only it supports are removed. The file itself is not touched.`
-      : `Remove "${title}" from answers? It can be found again in a later run. The file itself is not touched.`;
-    if (!window.confirm(what)) return;
+  const [preview, setPreview] = useState<DeletionImpact | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const ask = async (iri: string, hard: boolean) => {
+    setSaid(null);
     try {
-      await ingestion.deleteDocument(iri, hard);
-      setSaid({ ok: true, text: `Removed ${title}.` });
+      setPreview(await ingestion.documentImpact(iri, hard));
+    } catch (e) {
+      setSaid({ ok: false, text: errorText(e) });
+    }
+  };
+  const confirm = async () => {
+    if (!preview) return;
+    setBusy(true);
+    try {
+      await ingestion.deleteDocument(preview.iri, preview.mode === "HARD");
+      setSaid({ ok: true, text: `${preview.mode === "HARD" ? "Deleted" : "Removed"} ${preview.title ?? preview.iri}.` });
+      setPreview(null);
+    } catch (e) {
+      setSaid({ ok: false, text: errorText(e) });
+    } finally {
+      setBusy(false);
+      client.invalidateQueries({ queryKey: ["documents"] });
+    }
+  };
+  const restore = async (iri: string, title: string) => {
+    setSaid(null);
+    try {
+      const r = await ingestion.restoreDocument(iri);
+      setSaid({ ok: true, text: r.action === "restored" ? `Restored ${title}.` : `${title} is already in use.` });
     } catch (e) {
       setSaid({ ok: false, text: errorText(e) });
     }
     client.invalidateQueries({ queryKey: ["documents"] });
   };
+
   if (q.error) return <p className="text-sm text-rose-700">{errorText(q.error)}</p>;
   const docs = (q.data?.documents ?? []).filter(
     (d) => !filter || `${d.title ?? ""} ${d.iri}`.toLowerCase().includes(filter.toLowerCase()),
   );
+  const folders = q.data?.last_run_folders;
+  const again = new URLSearchParams();
+  if (folders?.documents !== null && folders?.documents !== undefined) again.set("documents", folders.documents);
+  if (folders?.tables !== null && folders?.tables !== undefined) again.set("tables", folders.tables);
+  const locked = !!q.data?.run_unfinished;
   return (
     <div className="space-y-5">
       <div className="flex items-center gap-3">
@@ -37,13 +68,34 @@ export function DocumentsPage() {
           Add documents (new run)
         </Link>
       </div>
-      {q.data?.run_unfinished && (
+      {locked && (
         <p className="text-sm text-amber-800">
-          Run <Link className="underline" to={`/ingest/runs/${q.data.run_unfinished}`}>{q.data.run_unfinished}</Link> is
-          unfinished: documents can be deleted after it ends or is cancelled.
+          Run <Link className="underline" to={`/ingest/runs/${q.data!.run_unfinished}`}>{q.data!.run_unfinished}</Link> is
+          unfinished: documents can be deleted or restored after it ends or is cancelled.
         </p>
       )}
       {said && <p className={`text-sm ${said.ok ? "text-emerald-700" : "text-rose-700"}`}>{said.text}</p>}
+      {preview && (
+        <section className="card space-y-2 border-amber-300" role="region" aria-label="What the deletion changes">
+          <h2 className="font-semibold">
+            {preview.mode === "HARD" ? "Delete for good" : "Remove from answers"}: {preview.title ?? preview.iri}
+          </h2>
+          <ul className="text-sm list-disc pl-5 space-y-0.5">
+            {preview.effects.map((e) => (
+              <li key={e}>{e}</li>
+            ))}
+            <li>The file itself is not touched.</li>
+          </ul>
+          <div className="flex gap-2">
+            <button className={preview.mode === "HARD" ? "btn-danger" : "btn-primary"} disabled={busy || locked} onClick={confirm}>
+              {preview.mode === "HARD" ? "Delete for good" : "Remove"}
+            </button>
+            <button className="btn" onClick={() => setPreview(null)}>
+              Keep it
+            </button>
+          </div>
+        </section>
+      )}
       <section className="card space-y-3">
         <div className="flex items-center gap-3">
           <h2 className="font-semibold">In the graph ({q.data?.documents.length ?? "…"})</h2>
@@ -69,12 +121,16 @@ export function DocumentsPage() {
                 <td>{d.chunks}</td>
                 <td className="text-xs text-stone-500">{new Date(d.created_at).toLocaleDateString()}</td>
                 <td className="text-right whitespace-nowrap">
-                  {d.status !== "DELETED" && (
-                    <button className="btn !py-0.5" disabled={!!q.data?.run_unfinished} onClick={() => remove(d.iri, d.title ?? d.iri, false)}>
+                  {d.status === "DELETED" ? (
+                    <button className="btn !py-0.5" disabled={locked} onClick={() => restore(d.iri, d.title ?? d.iri)}>
+                      Restore
+                    </button>
+                  ) : (
+                    <button className="btn !py-0.5" disabled={locked} onClick={() => ask(d.iri, false)}>
                       Remove
                     </button>
                   )}{" "}
-                  <button className="btn-danger !py-0.5" disabled={!!q.data?.run_unfinished} onClick={() => remove(d.iri, d.title ?? d.iri, true)}>
+                  <button className="btn-danger !py-0.5" disabled={locked} onClick={() => ask(d.iri, true)}>
                     Delete
                   </button>
                 </td>
@@ -85,15 +141,23 @@ export function DocumentsPage() {
       </section>
       {!!q.data?.not_read.length && (
         <section className="card space-y-2">
-          <h2 className="font-semibold">
-            Not read in the last run (
-            <Link className="underline" to={`/ingest/runs/${q.data.last_run}`}>
-              {q.data.last_run}
-            </Link>
-            )
-          </h2>
+          <div className="flex items-center gap-3">
+            <h2 className="font-semibold">
+              Not read in the last run (
+              <Link className="underline" to={`/ingest/runs/${q.data.last_run}`}>
+                {q.data.last_run}
+              </Link>
+              )
+            </h2>
+            {folders && (folders.documents !== null || folders.tables !== null) && (
+              <Link className="btn ml-auto" to={`/ingest/new?${again.toString()}`}>
+                Reprocess failed
+              </Link>
+            )}
+          </div>
           <p className="text-xs text-stone-500">
-            Fix or replace them, then start a run on the same folder: only new, changed and failed documents are processed.
+            Fix or replace them, then reprocess: a new run on the same folder processes only new, changed and failed
+            documents; the others are not paid for again.
           </p>
           <ul className="text-sm list-disc pl-5">
             {q.data.not_read.map((n) => (
