@@ -284,3 +284,13 @@ def test_the_upgrade_stops_its_postgres_16_however_it_ends() -> None:
     # Refusals that need no server come before it starts.
     for check in ("PG_VERSION", "postmaster.pid"):
         assert script.index(check) < start, check
+
+
+def test_a_separate_tables_folder_is_attached_read_only_and_defaults_to_the_documents() -> None:
+    ingestion = COMPOSE["services"]["ingestion"]
+    volumes = ingestion["volumes"]
+    assert "${YEGI_TABLES:-${YEGI_DOCUMENTS:-./source_documents}}:/data/tables:ro" in volumes
+    assert "${YEGI_DOCUMENTS:-./source_documents}:/data/documents:ro" in volumes
+    assert ingestion["environment"]["YEGI_TABLES_DIR"] == "/data/tables"
+    # CHAT never sees the source folders.
+    assert not any("/data/" in str(v) for v in COMPOSE["services"]["chat"].get("volumes") or [])

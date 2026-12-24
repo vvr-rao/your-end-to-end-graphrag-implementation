@@ -95,6 +95,7 @@ services:
       dockerfile: frontend/Dockerfile
       args:
         VITE_API_BASE_URL: http://localhost:${YEGI_CHAT_PORT:-8000}
+        VITE_INGESTION_BASE_URL: http://localhost:${YEGI_INGESTION_PORT:-8100}
     image: yegi-ui:local
     pull_policy: build    # built from this folder; not on any registry yet
     restart: unless-stopped
@@ -123,11 +124,15 @@ services:
       BIOPORTAL_API_KEY: ${BIOPORTAL_API_KEY:-}
       HF_TOKEN: ${HF_TOKEN:-}
       YEGI_DOCUMENTS_DIR: /data/documents
+      YEGI_TABLES_DIR: /data/tables
     ports:
       - "127.0.0.1:${YEGI_INGESTION_PORT:-8100}:8100"
     volumes:
       # Your documents, read-only. A path in YEGI_DOCUMENTS (Windows: C:/Users/me/docs).
       - ${YEGI_DOCUMENTS:-./source_documents}:/data/documents:ro
+      # Data tables, read-only: a separate folder in YEGI_TABLES, or (unset) the
+      # documents folder again, so a tables subfolder there still works.
+      - ${YEGI_TABLES:-${YEGI_DOCUMENTS:-./source_documents}}:/data/tables:ro
       - ${YEGI_CONFIG_DIR:-./config}:/app/config:ro
       - ${YEGI_CACHE:-yegi_cache}:/data/cache
       - ${YEGI_RUNS:-yegi_runs}:/app/.runs

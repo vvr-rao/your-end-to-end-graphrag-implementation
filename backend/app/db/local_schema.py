@@ -44,6 +44,12 @@ CONVERSATIONS: list[str] = [
       changed_at timestamptz NOT NULL DEFAULT now());
     INSERT INTO chat_status (id) VALUES (1);
     """,
+    # Profile and CHAT settings the UI changes (services/ui_settings.py): only the
+    # values that differ from the defaults.
+    """
+    CREATE TABLE IF NOT EXISTS chat_settings (
+      key text PRIMARY KEY, value jsonb NOT NULL, changed_at timestamptz NOT NULL DEFAULT now());
+    """,
 ]
 
 CONTROL_SCHEMA = "control"
@@ -124,6 +130,11 @@ CONTROL: list[str] = [
       provider_id text, created_at timestamptz, ready_at timestamptz, stop_asked_at timestamptz,
       stopped_at timestamptz, usd double precision, note text, updated_at timestamptz NOT NULL DEFAULT now());
     CREATE INDEX rentals_open_idx ON rentals (run_id) WHERE state NOT IN ('stopped', 'failed', 'expired');
+    """,
+    # Ingestion settings the UI changes (services/ui_settings.py), as differences from
+    # config.yaml. A run copies the result into its folder when it starts.
+    """
+    CREATE TABLE settings (key text PRIMARY KEY, value jsonb NOT NULL, changed_at timestamptz NOT NULL DEFAULT now());
     """,
 ]
 

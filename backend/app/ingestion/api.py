@@ -1,0 +1,771 @@
+"""The ingestion service's routes for the UI (INGESTION tab). Local installs only:
+never deployed to Render, never an MCP tool (CHAT's app is a separate one).
+
+Everything a run does is done by `cli ingest`, started here as its own program:
+the same commands, checks and recovery as in a terminal. A run keeps going when
+the browser is closed; what it does is read from the control database.
+
+    GET  /info                       roots, settings in use, presets, keys present (names only)
+    GET  /folders?root=&path=        folders under the documents or tables root
+    GET  /ontologies                 reviewed ontology folders a run can use
+    POST /plan                       the plan of a run (start --dry-run --json): nothing stored
+    POST /runs                       start a run; returns its id at once
+    GET  /runs, GET /runs/{id}       runs, and one with its stages, events, costs, GPUs
+    POST /runs/{id}/{action}         approve, reject-test, resume, preview-again, pause, cancel, resolve, rollback
+    GET  /runs/{id}/ontology         the classes under review (new ones first)
+    POST /runs/{id}/ontology/edits   reject, rename or move classes: a new version folder
+    GET/PUT /runs/{id}/ontology/merged.owl   download for Protégé, upload the edited file
+    GET  /documents                  the documents in the live graph, and those a run could not read
+    DELETE /documents/{iri}          remove one from YEGI (the original file stays)
+    GET/PUT /settings                ingestion settings (services/ui_settings.py)
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import subprocess
+import sys
+import time
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any, Literal
+
+import yaml
+from fastapi import APIRouter, HTTPException, Query, Request, status
+from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import FileResponse
+from pydantic import BaseModel, Field
+
+from backend.app.core.config import REPO_ROOT, app_config_path, config_file, get_settings, models_config_path
+from backend.app.core.files import atomic_write_json, atomic_write_text
+from backend.app.ingestion.control import Control, new_run_id
+from backend.app.services import ui_settings
+
+router = APIRouter()
+ALL_STATES = ("approved", "expired", "intended", "starting", "running", "stopping", "stopped", "failed")
+LONG = {"approve", "reject-test", "resume", "preview-again"}  # they continue the run: started in the background
+SHORT = {"pause", "cancel", "resolve", "rollback"}
+DOCUMENT_KINDS = {".pdf": "pdf", ".txt": "txt"}
+TABLE_KINDS = {".csv", ".tsv", ".json", ".jsonl", ".parquet"}
+
+
+# --- where things are ----------------------------------------------------------
+
+def roots() -> dict[str, Path]:
+    """The folders the UI may choose from: what docker-compose.yml mounts
+    (YEGI_DOCUMENTS at /data/documents, YEGI_TABLES at /data/tables), or the
+    project's source_documents when run from source."""
+    documents = Path(os.environ.get("YEGI_DOCUMENTS_DIR") or REPO_ROOT / "source_documents").resolve()
+    tables = Path(os.environ.get("YEGI_TABLES_DIR") or documents).resolve()
+    return {"documents": documents, "tables": tables}
+
+
+def _inside(root: str, relative: str | None) -> Path:
+    if root not in ("documents", "tables"):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "root is documents or tables")
+    base = roots()[root]
+    path = (base / (relative or "")).resolve()
+    if path != base and base not in path.parents:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, f"{relative} is outside the {root} folder")
+    return path
+
+
+def _runs_dir() -> Path:
+    from backend.app.ingestion.engine import settings_for_runs
+
+    return (REPO_ROOT / (settings_for_runs().get("runs_dir") or ".runs/ingest")).resolve()
+
+
+def _output_dir() -> Path:
+    return (REPO_ROOT / "output_ontologies").resolve()
+
+
+# --- settings -------------------------------------------------------------------
+
+async def _stored(control: Control) -> dict[str, Any]:
+    return {r["key"]: r["value"] for r in await control.all("SELECT key, value FROM settings")}
+
+
+def _base_config() -> dict[str, Any]:
+    return yaml.safe_load(config_file(app_config_path()).read_text(encoding="utf-8")) or {}
+
+
+async def _launch_files(tag: str) -> dict[str, str]:
+    """config.yaml and models.yaml with the stored settings applied, for one plan or
+    run. The run copies them into its own folder, so later changes never reach it."""
+    control = await Control.open()
+    try:
+        stored = await _stored(control)
+    finally:
+        await control.close()
+    folder = _runs_dir() / "ui" / tag
+    folder.mkdir(parents=True, exist_ok=True)
+    atomic_write_text(folder / "config.yaml", yaml.safe_dump(ui_settings.effective_config(_base_config(), stored),
+                                                             sort_keys=False, allow_unicode=True))
+    preset = ui_settings.preset_file(stored.get("models.preset"))
+    models = (preset or config_file(models_config_path())).read_text(encoding="utf-8")
+    atomic_write_text(folder / "models.yaml", models)
+    return {"APP_CONFIG_PATH": str(folder / "config.yaml"), "MODELS_CONFIG_PATH": str(folder / "models.yaml")}
+
+
+# --- running the CLI ---------------------------------------------------------------
+
+def _cli(*args: str) -> list[str]:
+    return [sys.executable, "-m", "backend.app.cli", "ingest", *args]
+
+
+async def _run(command: list[str], env: dict[str, str] | None = None, timeout: float = 900) -> tuple[int, str, str]:
+    process = await asyncio.create_subprocess_exec(
+        *command, cwd=REPO_ROOT, env=os.environ | {"PYTHONUTF8": "1"} | (env or {}),
+        stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+    try:
+        out, err = await asyncio.wait_for(process.communicate(), timeout)
+    except TimeoutError:
+        process.kill()
+        raise HTTPException(status.HTTP_504_GATEWAY_TIMEOUT, "The command took too long.") from None
+    return process.returncode or 0, out.decode(errors="replace"), err.decode(errors="replace")
+
+
+def _spawn(command: list[str], log: Path, env: dict[str, str] | None = None) -> subprocess.Popen:
+    """In the background, in its own session: the browser, this request and this
+    service may go away; the run does not depend on them."""
+    log.parent.mkdir(parents=True, exist_ok=True)
+    with log.open("a", encoding="utf-8") as out:
+        out.write(f"\n--- {datetime.now(UTC):%Y-%m-%d %H:%M:%S} UTC: {' '.join(command[2:])}\n")
+        out.flush()
+        process = subprocess.Popen(
+            command, cwd=REPO_ROOT, env=os.environ | {"PYTHONUTF8": "1", "PYTHONUNBUFFERED": "1"} | (env or {}),
+            stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT,
+            **({"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.DETACHED_PROCESS}
+               if sys.platform == "win32" else {"start_new_session": True}))
+    return process
+
+
+def _alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except OSError:
+        return False
+    try:  # a finished child stays a zombie until waited for
+        done, _ = os.waitpid(pid, os.WNOHANG)
+        return done == 0
+    except (ChildProcessError, OSError, AttributeError):
+        return True
+
+
+def _tail(path: Path, lines: int = 40) -> str:
+    if not path.exists():
+        return ""
+    return "\n".join(path.read_text(encoding="utf-8", errors="replace").splitlines()[-lines:])
+
+
+# --- what the UI sends ------------------------------------------------------------
+
+class RunOptions(BaseModel):
+    mode: Literal["choose-for-me", "guided"]
+    documents: str | None = Field(None, description="A folder under the documents root, relative to it.")
+    tables: str | None = Field(None, description="A folder under the tables root, relative to it.")
+    ontology: Literal["core", "folder", "current"] = "core"
+    ontology_folder: str | None = Field(None, description="A version folder in output_ontologies (its name).")
+    ontology_mode: Literal["keep", "expand-only", "prune-expand"] | None = None
+    corpus: Literal["full", "subset"] | None = None
+    confirm_prune_from_subset: bool = False
+    outlier_sigma: float | None = Field(None, gt=0, le=10)
+    pdf_tables: bool | None = None
+    financial: bool = False
+    accept_ontologies: bool = False
+    skip_unreadable: bool = False
+    start_anyway: bool = False
+
+
+class StartRequest(RunOptions):
+    max_cost_usd: float | None = Field(None, gt=0)
+    no_cost_limit: bool = False
+
+
+class ActionRequest(BaseModel):
+    apply_edits: bool = False
+    gpu_hours: float | None = Field(None, gt=0, le=72)
+    unprotected: bool = False
+    max_cost_usd: float | None = Field(None, gt=0)
+    no_cost_limit: bool = False
+    accept_folder: bool = False
+    removed_class: list[str] = []
+    outlier_sigma: float | None = Field(None, gt=0, le=10)
+    charged: bool | None = None
+
+
+class Edit(BaseModel):
+    op: Literal["reject", "rename", "move"]
+    iri: str
+    label: str | None = None
+    parent: str | None = None
+    move_children_to: str | None = None
+
+
+class EditsRequest(BaseModel):
+    edits: list[Edit] = Field(..., min_length=1, max_length=500)
+
+
+class SettingsChange(BaseModel):
+    values: dict[str, Any]
+
+
+def _start_args(o: RunOptions) -> list[str]:
+    args = ["start", "--output-dir", str(_output_dir())]
+    if o.documents is not None:
+        args += ["--documents", str(_inside("documents", o.documents))]
+    if o.tables is not None:
+        args += ["--structured-data", str(_inside("tables", o.tables))]
+    if o.documents is None and o.tables is None:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Choose a documents folder, a tables folder or both.")
+    if o.ontology == "core":
+        args.append("--core-only")
+    elif o.ontology == "current":
+        args.append("--current-ontology")
+    else:
+        args += ["--ontology-folder", str(_ontology_folder(o.ontology_folder))]
+    if o.mode == "choose-for-me":
+        args.append("--choose-for-me")
+    for flag, value in (("--ontology-mode", o.ontology_mode), ("--corpus", o.corpus), ("--outlier-sigma", o.outlier_sigma)):
+        if value is not None:
+            args += [flag, str(value)]
+    if o.pdf_tables is not None:
+        args.append("--tables" if o.pdf_tables else "--no-tables")
+    for flag, on in (("--confirm-prune-from-subset", o.confirm_prune_from_subset), ("--financial", o.financial),
+                     ("--accept-ontologies", o.accept_ontologies), ("--skip-unreadable", o.skip_unreadable),
+                     ("--start-anyway", o.start_anyway)):
+        if on:
+            args.append(flag)
+    return args
+
+
+def _ontology_folder(name: str | None) -> Path:
+    if not name:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Choose the ontology folder.")
+    folder = (_output_dir() / name).resolve()
+    if folder.parent != _output_dir() or not (folder / "merged.json").is_file():
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, f"{name} is not an ontology folder of this installation.")
+    return folder
+
+
+# --- routes: what is there -----------------------------------------------------
+
+@router.get("/info")
+async def info() -> dict[str, Any]:
+    from backend.app.ingestion.diagnose import KEYS
+
+    s = get_settings()
+    r = roots()
+    return {"deployment": "local", "roots": {k: str(v) for k, v in r.items()},
+            "tables_separate": r["tables"] != r["documents"],
+            "keys_set": [k for k in KEYS if getattr(s, k.lower(), None)],
+            "presets": list(ui_settings._presets())}
+
+
+@router.get("/folders")
+async def folders(root: Literal["documents", "tables"] = "documents", path: str = "") -> dict[str, Any]:
+    folder = _inside(root, path)
+    if not folder.is_dir():
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f"There is no folder {path or '/'} in the {root} folder.")
+    base = roots()[root]
+    subfolders, counts = [], {"pdf": 0, "txt": 0, "tables": 0, "other": 0}
+    for entry in sorted(folder.iterdir(), key=lambda p: p.name.lower()):
+        if entry.name.startswith("."):
+            continue
+        try:
+            target = entry.resolve()
+            if entry.is_dir():
+                outside = target != base and base not in target.parents
+                subfolders.append({"name": entry.name, "outside": outside})
+                continue
+        except OSError:
+            continue
+        suffix = entry.suffix.lower()
+        counts["pdf" if suffix == ".pdf" else "txt" if suffix == ".txt" else "tables" if suffix in TABLE_KINDS
+               else "other"] += 1
+    return {"root": root, "path": "" if folder == base else folder.relative_to(base).as_posix(),
+            "folders": subfolders, "files": counts}
+
+
+_HASHES: dict[tuple[str, int, int], str] = {}
+
+
+def _hash(path: Path) -> str:
+    """merged.json can be hundreds of MB: hashed once per (path, size, time)."""
+    from backend.app.services.versioning import sha256_of_file
+
+    st = path.stat()
+    key = (str(path), st.st_size, st.st_mtime_ns)
+    if key not in _HASHES:
+        _HASHES[key] = sha256_of_file(path)
+    return _HASHES[key]
+
+
+@router.get("/ontologies")
+async def ontologies() -> list[dict[str, Any]]:
+    """Reviewed ontology folders a run can start from, with the hash "Keep this
+    ontology" stores (a later change to the folder is noticed)."""
+    def listed() -> list[dict[str, Any]]:
+        out = []
+        for folder in sorted(_output_dir().glob("v*"), reverse=True):
+            if (folder / "merged.json").is_file():
+                out.append({"name": folder.name, "sha256": _hash(folder / "merged.json")})
+            if len(out) == 200:
+                break
+        return out
+
+    return await run_in_threadpool(listed)
+
+
+# --- routes: settings ------------------------------------------------------------
+
+@router.get("/settings")
+async def get_settings_route() -> dict[str, Any]:
+    control = await Control.open()
+    try:
+        stored = await _stored(control)
+    finally:
+        await control.close()
+    return {"settings": ui_settings.describe((ui_settings.INGESTION,), _base_config(), stored),
+            "note": "A run keeps the settings it started with. API keys are set in .env, never here."}
+
+
+@router.put("/settings")
+async def put_settings(body: SettingsChange) -> dict[str, Any]:
+    try:
+        checked = ui_settings.validate((ui_settings.INGESTION,), _base_config(), body.values)
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(exc)) from exc
+    control = await Control.open()
+    try:
+        for key, value in checked.items():
+            if value is None:
+                await control.all("DELETE FROM settings WHERE key = :k", k=key)
+            else:
+                await control.all("INSERT INTO settings (key, value) VALUES (:k, CAST(:v AS jsonb)) ON CONFLICT (key) "
+                                  "DO UPDATE SET value = EXCLUDED.value, changed_at = now()", k=key, v=json.dumps(value))
+    finally:
+        await control.close()
+    return await get_settings_route()
+
+
+# --- routes: plan and start --------------------------------------------------------
+
+@router.post("/plan")
+async def plan(options: RunOptions) -> dict[str, Any]:
+    """Nothing is stored or paid for. GUIDED without all its choices gets the
+    questions still open, with their options."""
+    tag = f"plan-{time.time_ns()}"
+    env = await _launch_files(tag)
+    _, out, err = await _run(_cli(*_start_args(options), "--dry-run", "--json"), env)
+    try:
+        answer = json.loads(out.strip().splitlines()[-1])
+    except (ValueError, IndexError):
+        raise HTTPException(status.HTTP_500_INTERNAL_SERVER_ERROR,
+                            "The plan could not be made: " + (err.strip().splitlines() or ["no output"])[-1]) from None
+    answer["log"] = err.strip().splitlines()[-30:]
+    return answer
+
+
+@router.post("/runs", status_code=status.HTTP_202_ACCEPTED)
+async def start_run(body: StartRequest) -> dict[str, Any]:
+    """The spending limit is required in both modes (GUIDED may choose none
+    explicitly). The run starts in the background; follow it with GET /runs/{id}."""
+    if body.max_cost_usd is None and not body.no_cost_limit:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Give the most this run may cost.")
+    if body.no_cost_limit and body.mode == "choose-for-me":
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "CHOOSE FOR ME needs a spending limit.")
+    run_id = new_run_id()
+    args = [*_start_args(body), "--yes", "--run-id", run_id,
+            *(["--no-cost-limit"] if body.no_cost_limit else ["--max-cost-usd", str(body.max_cost_usd)])]
+    env = await _launch_files(run_id)
+    log = _runs_dir() / "ui" / run_id / "launch.log"
+    process = _spawn(_cli(*args), log, env)
+    atomic_write_json(_runs_dir() / "ui" / run_id / "launch.json",
+                      {"pid": process.pid, "log": str(log), "at": time.time()})
+    return {"run": run_id}
+
+
+# --- routes: runs ------------------------------------------------------------------
+
+def _run_row(r: dict[str, Any]) -> dict[str, Any]:
+    return {k: r.get(k) for k in ("id", "status", "mode", "graph_database", "created_at", "finished_at", "problem",
+                                  "request")}
+
+
+@router.get("/runs")
+async def runs() -> list[dict[str, Any]]:
+    control = await Control.open()
+    try:
+        rows = await control.all("SELECT id, status, mode, graph_database, created_at, finished_at, problem, request "
+                                 "FROM runs ORDER BY created_at DESC LIMIT 50")
+    finally:
+        await control.close()
+    known = {r["id"] for r in rows}
+    starting = []
+    for launch in sorted((_runs_dir() / "ui").glob("*/launch.json"), reverse=True)[:20]:
+        run_id = launch.parent.name
+        if run_id not in known:
+            starting.append(_launch_status(run_id))
+    return [*starting, *[_run_row(r) for r in rows]]
+
+
+def _launch_status(run_id: str) -> dict[str, Any]:
+    """A run started here that is not in the control database yet: still being
+    planned, or it stopped before it was created (the reason is in its log)."""
+    launch = json.loads((_runs_dir() / "ui" / run_id / "launch.json").read_text(encoding="utf-8"))
+    alive = _alive(launch["pid"])
+    return {"id": run_id, "status": "starting" if alive else "not started",
+            "problem": None if alive else {"kind": "start", "message": _tail(Path(launch["log"]), 15)}}
+
+
+@router.get("/runs/{run_id}")
+async def run_detail(run_id: str, events: int = Query(100, ge=1, le=2000)) -> dict[str, Any]:
+    from backend.app.gpu.rentals import Rentals
+
+    control = await Control.open()
+    try:
+        row = await control.one("SELECT * FROM runs WHERE id = :r", r=run_id)
+        if row is None:
+            if (_runs_dir() / "ui" / run_id / "launch.json").exists():
+                return _launch_status(run_id)
+            raise HTTPException(status.HTTP_404_NOT_FOUND, f"There is no run {run_id}.")
+        stages = await control.stages(run_id)
+        said = await control.all("SELECT stage, kind, message, at FROM events WHERE run_id = :r ORDER BY id DESC "
+                                 "LIMIT :n", r=run_id, n=events)
+        budget = await control.budget(run_id)
+        by_stage = await control.all(
+            "SELECT stage, model, sum(calls) AS calls, sum(usd) AS usd, bool_or(usd IS NULL) AS unknown, "
+            "sum(input_tokens) AS input_tokens, sum(output_tokens) AS output_tokens FROM charges "
+            "WHERE run_id = :r AND state = 'settled' GROUP BY stage, model ORDER BY sum(usd) DESC NULLS FIRST", r=run_id)
+        rent = Rentals(control, {})
+        gpus = [{"state": g["state"], "provider": g["provider"], "label": g["offer"].get("label"),
+                 "usd_per_hour": g["offer"].get("usd_per_hour"), "deadline": g["deadline"], "usd": g["usd"],
+                 "so_far": rent.cost_so_far(g) if g["state"] not in ("stopped", "failed", "expired") else None}
+                for g in await rent.rows(run_id, states=ALL_STATES)]
+        items = await control.all("SELECT status, count(*) AS n FROM items WHERE run_id = :r GROUP BY status", r=run_id)
+    finally:
+        await control.close()
+    plan = row["plan"]
+    return {**_run_row(row), "leased": bool(row["lease_until"] and row["lease_until"] > datetime.now(UTC)),
+            "plan": {k: v for k, v in plan.items() if k not in ("files", "sources")},
+            "state": {k: v for k, v in row["state"].items() if k not in ("live_before",)},
+            "stages": [{k: s[k] for k in ("name", "status", "attempts", "result", "problem", "started_at",
+                                          "finished_at")} for s in stages],
+            "events": said, "budget": budget, "costs": by_stage, "gpus": gpus,
+            "items": {i["status"]: i["n"] for i in items}, "folder": row["folder"]}
+
+
+@router.post("/runs/{run_id}/{action}")
+async def act(run_id: str, action: str, body: ActionRequest | None = None) -> dict[str, Any]:
+    b = body or ActionRequest()
+    if action not in LONG | SHORT:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f"There is no action {action}.")
+    args = [action, run_id]
+    if action == "approve":
+        args += [*(["--apply-edits"] if b.apply_edits else []), *(["--unprotected"] if b.unprotected else []),
+                 *(["--gpu-hours", str(b.gpu_hours)] if b.gpu_hours else [])]
+    elif action == "resume":
+        args += [*(["--max-cost-usd", str(b.max_cost_usd)] if b.max_cost_usd else []),
+                 *(["--no-cost-limit"] if b.no_cost_limit else []), *(["--accept-folder"] if b.accept_folder else [])]
+        for choice in b.removed_class:
+            args += ["--removed-class", choice]
+    elif action == "preview-again":
+        if b.outlier_sigma is None:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, "Give outlier_sigma.")
+        args += ["--outlier-sigma", str(b.outlier_sigma)]
+    elif action == "resolve" and b.charged is not None:
+        args.append("--charged" if b.charged else "--not-charged")
+    if action in LONG:
+        log = _runs_dir() / "ui" / run_id / "actions.log"
+        process = _spawn(_cli(*args), log)
+        for _ in range(6):  # most refusals come at once: show them
+            await asyncio.sleep(0.5)
+            if process.poll() is not None:
+                break
+        code = process.poll()
+        if code not in (None, 0, 3):
+            said = _tail(log, 8).splitlines()
+            raise HTTPException(status.HTTP_409_CONFLICT, said[-1] if said else f"{action} failed")
+        return {"run": run_id, "action": action, "started": True, "finished": code is not None}
+    code, out, err = await _run(_cli(*args), timeout=300)
+    text = (out + err).strip()
+    if code not in (0, 3):
+        raise HTTPException(status.HTTP_409_CONFLICT, text.splitlines()[-1] if text else f"{action} failed")
+    return {"run": run_id, "action": action, "output": text}
+
+
+# --- routes: the ontology under review ------------------------------------------------
+
+async def _reviewed(run_id: str, *, editing: bool) -> tuple[dict[str, Any], Path]:
+    control = await Control.open()
+    try:
+        row = await control.one("SELECT * FROM runs WHERE id = :r", r=run_id)
+    finally:
+        await control.close()
+    if row is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f"There is no run {run_id}.")
+    folder = row["state"].get("ontology")
+    if not folder:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "This run has no ontology to review yet.")
+    stage = (row["problem"] or {}).get("stage") or ""
+    if editing and (row["status"] != "awaiting user" or not (stage.endswith("ontology") or stage == "review-table-classes")
+                    or (row["lease_until"] and row["lease_until"] > datetime.now(UTC))):
+        raise HTTPException(status.HTTP_409_CONFLICT, "The ontology can be changed only while its review is waiting.")
+    return row, Path(folder)
+
+
+def _label(rec: dict[str, Any], iri: str) -> str:
+    return (rec.get("labels") or [rec.get("name") or iri.rsplit("#", 1)[-1].rsplit("/", 1)[-1]])[0]
+
+
+@router.get("/runs/{run_id}/ontology")
+async def ontology(run_id: str, q: str = "", new_only: bool = True, offset: int = Query(0, ge=0),
+                   limit: int = Query(200, ge=1, le=1000)) -> dict[str, Any]:
+    from backend.app.ingestion.stages import _classes
+    from backend.app.services import folder_io
+    from backend.app.services.ontology_edits import named_parents
+
+    row, folder = await _reviewed(run_id, editing=False)
+    data = folder_io.read_merged_json(folder)
+    classes = data.get("classes_dict") or {}
+    before = row["state"].get("ontology_before")
+    try:
+        new = set(classes) - set(_classes(before)) if before else {k for k, r in classes.items() if not r.get("sources")}
+    except OSError:
+        new = {k for k, r in classes.items() if not r.get("sources")}
+    wanted = q.strip().lower()
+    chosen = [k for k in classes if (k in new or not new_only) and (not wanted or wanted in _label(classes[k], k).lower())]
+    chosen.sort(key=lambda k: (k not in new, _label(classes[k], k).lower()))
+    page = chosen[offset:offset + limit]
+    return {"folder": folder.name, "total": len(classes), "new": len(new), "matching": len(chosen),
+            "classes": [{"iri": k, "label": _label(classes[k], k), "new": k in new,
+                         "comment": (classes[k].get("comments") or [""])[0][:400],
+                         "parents": [{"iri": p, "label": _label(classes.get(p) or {}, p)}
+                                     for p in named_parents(classes[k])]} for k in page]}
+
+
+@router.post("/runs/{run_id}/ontology/edits")
+async def ontology_edits(run_id: str, body: EditsRequest) -> dict[str, Any]:
+    """All or nothing, into a new version folder; the run then reviews that one."""
+    from backend.app.services import folder_io, versioning
+    from backend.app.services.ontology_edits import OntologyEditError, reject_class, set_parents, set_text
+
+    _, folder = await _reviewed(run_id, editing=True)
+    data = folder_io.read_merged_json(folder)
+    done = []
+    try:
+        for e in body.edits:
+            rec = (data.get("classes_dict") or {}).get(e.iri)
+            if rec is None:
+                raise OntologyEditError(f"{e.iri} is not a class in this ontology")
+            name = _label(rec, e.iri)
+            if e.op == "reject":
+                reject_class(data, e.iri, move_children_to=e.move_children_to)
+                done.append(f"rejected {name}")
+            elif e.op == "rename":
+                if not (e.label or "").strip():
+                    raise OntologyEditError(f"{name}: the new label is empty")
+                set_text(data, e.iri, "label", rec.get("labels") or [], [e.label.strip()])
+                done.append(f"renamed {name} to {e.label.strip()}")
+            else:
+                if not e.parent:
+                    raise OntologyEditError(f"{name}: choose the new parent")
+                set_parents(data, e.iri, [e.parent])
+                done.append(f"moved {name} under {_label(data['classes_dict'][e.parent], e.parent)}")
+    except OntologyEditError as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, f"Nothing was changed: {exc}") from exc
+    out = versioning.new_version_dir(folder.parent, "edited")
+    folder_io.save_ontology(out, data)
+    versioning.write_manifest(out, operation="edited", parent_version=folder, extra={"changes": done})
+    versioning.write_stats(out, {"counts": folder_io.count_entities(data)})
+    versioning.ensure_audit_log(out)
+    control = await Control.open()
+    try:
+        await control.update(run_id, state={"ontology": str(out)})
+        await control.event(run_id, "edits", f"your changes in the review are in {out}", details={"changes": done})
+    finally:
+        await control.close()
+    return {"folder": out.name, "changes": done}
+
+
+@router.get("/runs/{run_id}/ontology/merged.owl")
+async def download_owl(run_id: str) -> FileResponse:
+    _, folder = await _reviewed(run_id, editing=False)
+    return FileResponse(folder / "merged.owl", media_type="application/rdf+xml", filename=f"{folder.name}.owl")
+
+
+# Measured: parsing RDF/XML with rdflib takes about 8 times the file's size in
+# memory (a 21 MB merged.owl: 167 MB). Comparing an upload holds two graphs, the
+# reference copy and the upload, so the limit leaves room for both.
+OWL_MEMORY_PER_BYTE = 10
+OWL_MEMORY_SHARE = 0.8         # of the memory free now; the rest stays for running runs
+OWL_UPLOAD_MAX = 500 * 2**20   # whatever the memory
+OWL_UNKNOWN_MEMORY = 100 * 2**20  # when free memory cannot be read
+_UPLOADS = asyncio.Lock()      # one comparison at a time: two would need twice the memory
+
+
+def _mb(n: int) -> str:
+    return f"{n / 2**20:,.0f} MB" if n < 2**30 else f"{n / 2**30:,.1f} GB"
+
+
+def free_memory() -> int | None:
+    """Bytes free for this service now: the container's limit minus what it uses,
+    when it has one, and never more than the host has free. None when unknown."""
+    from backend.app.ingestion import machine
+
+    host = machine.host_memory()
+    group = machine.container()
+    if group is not None and group.memory_limit:
+        used = machine.memory_used(group) if group.memory_file else group.memory_used
+        free = group.memory_limit - (used or 0)
+        return max(0, min(free, host[0]) if host else free)
+    return host[0] if host else None
+
+
+def _reference_size(folder: Path) -> int:
+    """Uncompressed size of the copy an upload is compared with."""
+    from backend.app.services import folder_io
+
+    exported = folder / folder_io.EXPORTED_OWL
+    if exported.exists():
+        with exported.open("rb") as fh:  # gzip keeps the size (mod 4 GB) in its last 4 bytes
+            fh.seek(-4, os.SEEK_END)
+            return int.from_bytes(fh.read(4), "little")
+    owl = folder / folder_io.MERGED_OWL
+    return owl.stat().st_size if owl.exists() else 0
+
+
+def owl_upload_limit(folder: Path) -> tuple[int, str]:
+    """(largest upload in bytes, why). Set by the memory free now."""
+    free = free_memory()
+    if free is None:
+        return OWL_UNKNOWN_MEMORY, "the free memory cannot be read here"
+    limit = int(free * OWL_MEMORY_SHARE / OWL_MEMORY_PER_BYTE) - _reference_size(folder)
+    why = (f"{_mb(free)} of memory is free in the ingestion service, and comparing an OWL file with the "
+           f"ontology under review holds both in memory, about {OWL_MEMORY_PER_BYTE} times their size")
+    return max(0, min(limit, OWL_UPLOAD_MAX)), why
+
+
+def _too_large(size: int | None, limit: int, why: str) -> HTTPException:
+    this = f"This file is {_mb(size)}" if size is not None else "This file is larger than that"
+    return HTTPException(status.HTTP_413_CONTENT_TOO_LARGE,
+                         f"{this}; at most {_mb(limit)} can be compared now: {why}. Give the ingestion container "
+                         f"more memory (Docker Desktop: Settings, Resources), stop other programs, or make the "
+                         f"changes with reject, rename and move on this page.")
+
+
+def _place(source: Path, target: Path) -> None:
+    """Put `source` at `target` in one step, also from another disk or volume."""
+    import shutil
+
+    try:
+        os.replace(source, target)
+    except OSError:  # another device: copy next to the target, then rename
+        nearby = target.with_name(target.name + ".upload")
+        shutil.copyfile(source, nearby)
+        os.replace(nearby, target)
+        source.unlink(missing_ok=True)
+
+
+@router.put("/runs/{run_id}/ontology/merged.owl")
+async def upload_owl(run_id: str, request: Request) -> dict[str, Any]:
+    """The file edited in Protégé. Streamed to a file in the run's folder (never
+    held in memory), refused above what the memory free now can compare, and read
+    once, by the comparison. The changes are listed, and applied only when the
+    review is approved with apply_edits; a file that cannot be read leaves the
+    ontology as it was."""
+    import secrets
+
+    from backend.app.services import folder_io
+    from backend.app.services.ontology_edits import OntologyEditError, find_edits
+
+    row, folder = await _reviewed(run_id, editing=True)
+    limit, why = owl_upload_limit(folder)
+    declared = request.headers.get("content-length")
+    if declared and declared.isdigit() and int(declared) > limit:
+        raise _too_large(int(declared), limit, why)
+    if _UPLOADS.locked():
+        raise HTTPException(status.HTTP_409_CONFLICT, "Another OWL file is being compared; try again when it is done.")
+    async with _UPLOADS:
+        run_folder = Path(row["folder"])
+        run_folder.mkdir(parents=True, exist_ok=True)
+        received = run_folder / f"upload-{secrets.token_hex(4)}.owl.part"
+        size = 0
+        try:
+            with received.open("wb") as out:
+                async for piece in request.stream():
+                    size += len(piece)
+                    if size > limit:
+                        raise _too_large(None, limit, why)
+                    out.write(piece)
+            if size == 0:
+                raise HTTPException(status.HTTP_400_BAD_REQUEST, "Send the OWL file.")
+            target = folder / folder_io.MERGED_OWL
+            before = target.with_name(target.name + ".before-upload")
+            if target.exists():
+                os.replace(target, before)
+            try:
+                await run_in_threadpool(_place, received, target)
+                changes = await run_in_threadpool(find_edits, folder)
+            except OntologyEditError as exc:
+                if before.exists():
+                    os.replace(before, target)
+                raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT,
+                                    f"This is not an OWL (RDF/XML) file YEGI can compare: {exc}") from exc
+            except BaseException:
+                if before.exists():
+                    os.replace(before, target)
+                raise
+            before.unlink(missing_ok=True)
+        finally:
+            received.unlink(missing_ok=True)
+    return {"changes": changes.lines(), "unsupported": list(changes.unsupported), "size": size}
+
+
+# --- routes: documents ------------------------------------------------------------------
+
+@router.get("/documents")
+async def documents(status_filter: str | None = Query(None, alias="status")) -> dict[str, Any]:
+    from backend.app.services.db_document_lifecycle import list_documents
+
+    try:
+        docs = await list_documents(status=status_filter, limit=5000)
+    finally:
+        from backend.app.db.engine import dispose_engine
+
+        await dispose_engine()
+    control = await Control.open()
+    try:
+        last = await control.one("SELECT id FROM runs ORDER BY created_at DESC LIMIT 1")
+        not_read = await control.all("SELECT path, status, reason FROM items WHERE run_id = :r AND status <> 'eligible' "
+                                     "ORDER BY path LIMIT 500", r=last["id"]) if last else []
+        busy = await control.one("SELECT id FROM runs WHERE finished_at IS NULL AND status NOT IN "
+                                 "('completed', 'completed with warnings', 'cancelled') LIMIT 1")
+    finally:
+        await control.close()
+    return {"documents": docs, "not_read": not_read, "last_run": last["id"] if last else None,
+            "run_unfinished": busy["id"] if busy else None}
+
+
+@router.delete("/documents/{iri:path}")
+async def delete_document(iri: str, hard: bool = False) -> dict[str, Any]:
+    """Removes it from YEGI; the original file is never touched. Information other
+    documents support stays. Not while a run is unfinished: publishing it would
+    bring the document back."""
+    control = await Control.open()
+    try:
+        busy = await control.one("SELECT id FROM runs WHERE finished_at IS NULL AND status NOT IN "
+                                 "('completed', 'completed with warnings', 'cancelled') LIMIT 1")
+    finally:
+        await control.close()
+    if busy:
+        raise HTTPException(status.HTTP_409_CONFLICT, f"Run {busy['id']} is unfinished; finish or cancel it first.")
+    code, out, err = await _run([sys.executable, "-m", "backend.app.cli", "delete-document", "--iri", iri,
+                                 *(["--hard"] if hard else [])], timeout=600)
+    text = (out + err).strip()
+    if code != 0:
+        raise HTTPException(status.HTTP_409_CONFLICT, text.splitlines()[-1] if text else "The document was not deleted.")
+    return {"deleted": iri, "hard": hard, "output": text}

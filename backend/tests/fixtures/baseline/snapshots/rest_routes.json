@@ -1,5 +1,6 @@
 [
  "GET /artifacts/{iri} -> artifact_get",
+ "GET /auth/check -> auth_check",
  "GET /classes/{iri} -> class_get",
  "GET /conversations -> conversation_list",
  "GET /conversations/{iri} -> conversation_show",
@@ -8,7 +9,9 @@
  "GET /entities/{iri} -> entity_get",
  "GET /health -> health",
  "GET /retrieval_runs/{run_id} -> trace_retrieval_run",
+ "GET /settings -> settings_get",
  "POST /conversations -> conversation_start",
  "POST /conversations/{iri}/turns -> conversation_turn",
- "POST /qa -> qa_ask"
+ "POST /qa -> qa_ask",
+ "PUT /settings -> settings_put"
 ]

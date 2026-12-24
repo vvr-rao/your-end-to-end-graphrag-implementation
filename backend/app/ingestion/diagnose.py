@@ -95,6 +95,9 @@ def _folders(r: Report) -> None:
     documents = Path(os.environ.get("YEGI_DOCUMENTS_DIR") or "/data/documents")
     if documents.exists() or os.environ.get("YEGI_DOCUMENTS_DIR"):
         _folder(r, "documents", documents, write=False)
+    tables = Path(os.environ.get("YEGI_TABLES_DIR") or "/data/tables")
+    if tables.exists() or os.environ.get("YEGI_TABLES_DIR"):
+        _folder(r, "tables", tables, write=False)
     _folder(r, "cache", cache_root(), write=True)
     for what, path in (("runs", REPO_ROOT / runs), ("ontologies", REPO_ROOT / "output_ontologies")):
         if path.exists() or not Path("/.dockerenv").exists():

@@ -3,6 +3,9 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import contextlib
+import json
+import re
 import shutil
 import signal
 import sys
@@ -62,10 +65,16 @@ def add_parser(sub: Any) -> None:
                    help="Start although the readiness check says this machine lacks memory or disk space.")
     s.add_argument("--output-dir", type=Path, default=Path("output_ontologies"))
     s.add_argument("--dry-run", action="store_true", help="Show the plan and stop. Nothing is paid for or stored.")
+    s.add_argument("--json", action="store_true",
+                   help="With --dry-run: print the plan as JSON (for the UI); questions GUIDED still needs answered "
+                        "are listed instead of refused.")
+    s.add_argument("--run-id", help=argparse.SUPPRESS)  # the ingestion service names the run it starts
     s.add_argument("--yes", action="store_true", help="Do not ask before starting.")
 
     for name, text in (("status", "List the runs, or show one."), ("resume", "Continue a paused, stopped or failed run."),
                        ("approve", "Approve what a run is waiting for, and continue it."),
+                       ("reject-test", "Reject the test run's results: they are discarded and the test runs again "
+                                       "(change the run's settings first if you want it different)."),
                        ("preview-again", "Choose the subset again with another --outlier-sigma."),
                        ("pause", "Stop a run after the replies being written."),
                        ("cancel", "End a run and remove its working copy. The live graph stays."),
@@ -111,7 +120,10 @@ def _dollars(value: str) -> float:
 
 
 def run_command(args: argparse.Namespace) -> int:
+    if getattr(args, "json", False):
+        return _as_json(args)
     action = {"start": _start, "status": _status, "resume": _resume, "approve": _approve, "pause": _pause,
+              "reject-test": _reject_test,
               "preview-again": _preview_again, "cancel": _cancel, "resolve": _resolve, "rollback": _rollback}[args.action]
     try:
         return asyncio.run(action(args))
@@ -121,6 +133,24 @@ def run_command(args: argparse.Namespace) -> int:
     except LeaseLost:
         print("\nAnother program has taken this run over, or the control database was lost. This one stopped.", file=sys.stderr)
         return FAILED
+
+
+def _as_json(args: argparse.Namespace) -> int:
+    """`start --dry-run --json`: everything the plan prints goes to stderr; stdout
+    gets one JSON object: the plan, the questions still open, or the error."""
+    if not args.dry_run:
+        print(json.dumps({"error": "--json needs --dry-run"}))
+        return FAILED
+    out = sys.stdout
+    args.result = {}
+    try:
+        with contextlib.redirect_stdout(sys.stderr):
+            code = asyncio.run(_start(args))
+    except IngestError as exc:
+        args.result, code = {"error": str(exc)}, FAILED
+    out.write(json.dumps(args.result, default=str) + "\n")
+    out.flush()
+    return code
 
 
 # --- start ------------------------------------------------------------------
@@ -162,11 +192,18 @@ async def _start(args: argparse.Namespace) -> int:
                         financial=args.financial)
     told = rules.Choices(ontology_mode=rules.KEEP if args.current_ontology else args.ontology_mode, corpus=args.corpus,
                          pdf_tables=args.tables, subset_with_prune_confirmed=args.confirm_prune_from_subset)
-    decisions = _answered(mode, facts, told, config)
+    decisions = _answered(mode, facts, told, config, listed=getattr(args, "json", False))
+    if decisions.questions:  # --json: listed instead of asked
+        args.result = {"questions": [{"key": q, "flag": _QUESTIONS[q][0], "text": _QUESTIONS[q][1],
+                                      "options": _QUESTIONS[q][2]} for q in decisions.questions],
+                       "figures": figures, "data_tables": tables, "decisions": decisions.record}
+        return NEEDS_USER
 
     live = settings.database_url
     reason = await databases.cannot_copy(live)
-    run_id = new_run_id()
+    run_id = getattr(args, "run_id", None) or new_run_id()
+    if not re.fullmatch(r"[0-9a-z]{6,24}", run_id):
+        raise IngestError(f"{run_id} cannot be a run id.")
     databases.names(databases.name_of(live), run_id)  # too long a name is refused here
     few = int(settings_for_runs().get("test_documents", 5))
     test_run = figures["documents"] > few or tables > 1
@@ -200,6 +237,16 @@ async def _start(args: argparse.Namespace) -> int:
     for line in readiness.lines(ready):
         print(line)
     if args.dry_run:
+        if getattr(args, "json", False):
+            args.result = {"plan": {k: v for k, v in plan.items() if k not in ("files", "sources")} | {
+                               "files_count": len(plan["files"])},
+                           "stages": names, "warnings": decisions.warnings, "no_copy": reason,
+                           "decisions": decisions.record,
+                           "estimate_lines": estimates.lines(plan["estimate"], None) if plan.get("estimate") else [],
+                           "readiness": readiness.lines(ready),
+                           "not_used": [{"path": i["path"], "reason": i["reason"]} for i in items
+                                        if i["status"] != "eligible"][:200],
+                           "saved_limit": saved}
         return 0
     if ready.blocked and not args.start_anyway:
         raise IngestError("This machine cannot do the run as planned (see Readiness above). Fix it, or start with "
@@ -354,13 +401,14 @@ _QUESTIONS = {
 }
 
 
-def _answered(mode: str, facts: rules.Facts, told: rules.Choices, config: dict[str, Any]) -> rules.Decisions:
+def _answered(mode: str, facts: rules.Facts, told: rules.Choices, config: dict[str, Any], *,
+              listed: bool = False) -> rules.Decisions:
     while True:
         try:
             decisions = rules.decide(mode, facts, told, config)
         except ValueError as exc:
             raise IngestError(f"config.yaml, ingestion.ontology_mode: {exc}") from exc
-        if not decisions.questions:
+        if not decisions.questions or listed:
             return decisions
         if not sys.stdin.isatty():
             flags = [_QUESTIONS[q][0] for q in decisions.questions]
@@ -578,6 +626,18 @@ async def _approve(args: argparse.Namespace) -> int:
             await _apply_edits(control, run, args.apply_edits)
         engine = Engine(control, await control.run(run["id"]))
         await control.approve(run["id"], stage, engine.subject_of(stage)[0], by="the user")
+        return await _work(control, run["id"])
+
+    return await _with_run(args, use)
+
+
+async def _reject_test(args: argparse.Namespace) -> int:
+    async def use(control: Control, run: dict[str, Any]) -> int:
+        problem = run["problem"] or {}
+        if run["status"] != "awaiting user" or problem.get("stage") != "review-test" or run["leased"]:
+            raise IngestError(f"Run {run['id']} is not waiting for the review of its test ({run['status']}).")
+        await control.approve(run["id"], "review-test", "test", by="the user", decision="rejected")
+        await control.update(run["id"], state={"retest": "you rejected its results"})
         return await _work(control, run["id"])
 
     return await _with_run(args, use)

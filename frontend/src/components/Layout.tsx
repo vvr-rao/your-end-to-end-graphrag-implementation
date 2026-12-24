@@ -1,53 +1,87 @@
-import { Link, NavLink, Outlet } from "react-router-dom";
-import { MessageSquare, History, Settings as SettingsIcon } from "lucide-react";
+import { useState } from "react";
+import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
+import { Database, FileText, History, ListChecks, MessageSquare, PlusCircle, Settings as SettingsIcon } from "lucide-react";
+import { SettingsDialog } from "./SettingsDialog";
+import { useDeployment } from "../lib/deployment";
+import { SettingsDialogContext } from "../lib/settingsDialog";
+import { getBearer } from "../api/client";
 
-const navItem =
-  "px-3 py-2 rounded text-sm flex items-center gap-2 hover:bg-stone-100 transition-colors";
+const navItem = "px-3 py-2 rounded text-sm flex items-center gap-2 hover:bg-stone-100 transition-colors";
 const navActive = "bg-stone-200 text-stone-900";
 const navInactive = "text-stone-500";
+const tabBase = "px-4 py-2 text-sm font-semibold tracking-wide border-b-2";
 
-export function Layout() {
+function Item({ to, icon, label }: { to: string; icon: JSX.Element; label: string }) {
   return (
-    <div className="min-h-screen bg-stone-100 text-stone-900">
-      <header className="border-b border-stone-200 bg-white">
-        <div className="max-w-5xl mx-auto px-4 py-3 flex items-center gap-6">
-          <Link
-            to="/ask"
-            className="text-lg font-semibold tracking-tight"
-          >
-            Your End-to-End GraphRAG
-          </Link>
-          <nav className="flex items-center gap-1 ml-auto">
-            <NavLink
-              to="/ask"
-              className={({ isActive }) =>
-                `${navItem} ${isActive ? navActive : navInactive}`
-              }
-            >
-              <MessageSquare className="h-4 w-4" /> Ask
-            </NavLink>
-            <NavLink
-              to="/conversations"
-              className={({ isActive }) =>
-                `${navItem} ${isActive ? navActive : navInactive}`
-              }
-            >
-              <History className="h-4 w-4" /> History
-            </NavLink>
-            <NavLink
-              to="/settings"
-              className={({ isActive }) =>
-                `${navItem} ${isActive ? navActive : navInactive}`
-              }
+    <NavLink to={to} end={to === "/ingest"} className={({ isActive }) => `${navItem} ${isActive ? navActive : navInactive}`}>
+      {icon} {label}
+    </NavLink>
+  );
+}
+
+/** Two tabs from one codebase: CHAT everywhere, INGESTION only where its service
+ * runs (never on Render, never in the chat-only profile). */
+export function Layout() {
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const deployment = useDeployment();
+  const location = useLocation();
+  const inIngestion = location.pathname.startsWith("/ingest");
+  return (
+    <SettingsDialogContext.Provider value={{ open: () => setSettingsOpen(true) }}>
+      <div className="min-h-screen bg-stone-100 text-stone-900">
+        <header className="border-b border-stone-200 bg-white">
+          <div className="max-w-6xl mx-auto px-4 pt-3 flex items-center gap-6">
+            <Link to="/ask" className="text-lg font-semibold tracking-tight pb-3">
+              Your End-to-End GraphRAG
+            </Link>
+            <nav className="flex items-end self-end" aria-label="Tabs">
+              <Link
+                to="/ask"
+                className={`${tabBase} ${!inIngestion ? "border-emerald-600 text-stone-900" : "border-transparent text-stone-500"}`}
+              >
+                CHAT
+              </Link>
+              {deployment.ingestion && (
+                <Link
+                  to="/ingest"
+                  className={`${tabBase} ${inIngestion ? "border-emerald-600 text-stone-900" : "border-transparent text-stone-500"}`}
+                >
+                  INGESTION
+                </Link>
+              )}
+            </nav>
+            <button
+              onClick={() => setSettingsOpen(true)}
+              className={`${navItem} ml-auto mb-2 ${deployment.tokenOk === false || !getBearer() ? "text-rose-700" : navInactive}`}
             >
               <SettingsIcon className="h-4 w-4" /> Settings
-            </NavLink>
-          </nav>
-        </div>
-      </header>
-      <main className="max-w-5xl mx-auto px-4 py-6">
-        <Outlet />
-      </main>
-    </div>
+              {deployment.tokenOk === false && <span className="text-xs">(token refused)</span>}
+            </button>
+          </div>
+          <div className="max-w-6xl mx-auto px-4 py-2 flex items-center gap-1 border-t border-stone-100">
+            {inIngestion ? (
+              <>
+                <Item to="/ingest" icon={<ListChecks className="h-4 w-4" />} label="Runs" />
+                <Item to="/ingest/new" icon={<PlusCircle className="h-4 w-4" />} label="New run" />
+                <Item to="/ingest/documents" icon={<FileText className="h-4 w-4" />} label="Documents" />
+              </>
+            ) : (
+              <>
+                <Item to="/ask" icon={<MessageSquare className="h-4 w-4" />} label="Ask" />
+                <Item to="/conversations" icon={<History className="h-4 w-4" />} label="History" />
+              </>
+            )}
+            <span className="ml-auto text-xs text-stone-400 flex items-center gap-1">
+              <Database className="h-3 w-3" />
+              {deployment.kind === "render" ? "CHAT on Render" : deployment.ingestion ? "this computer" : "CHAT only"}
+            </span>
+          </div>
+        </header>
+        <main className="max-w-6xl mx-auto px-4 py-6">
+          <Outlet />
+        </main>
+        {settingsOpen && <SettingsDialog onClose={() => setSettingsOpen(false)} />}
+      </div>
+    </SettingsDialogContext.Provider>
   );
 }

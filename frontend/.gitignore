@@ -12,3 +12,6 @@ src/App.d.ts
 src/main.d.ts
 vite.config.js
 vite.config.d.ts
+test-results/
+playwright-report/
+e2e-live/

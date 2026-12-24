@@ -78,7 +78,22 @@ The Claude Code build flow works natively on **Linux, macOS, and Windows**. The 
 
 ![Screenshot of the React UI showing a conversation thread with a simple_qa answer and a follow-up in deep_research mode](images/screenshot.png)
 
-Conversation view: a prior *simple_qa* turn with its cited answer, plus a *deep_research* follow-up being composed. Top nav switches between **Ask** (single questions), **History** (browse + replay), and **Settings** (paste your bearer token).
+Conversation view: a prior *simple_qa* turn with its cited answer, plus a *deep_research* follow-up being composed.
+
+The web app has two tabs:
+
+- **CHAT** (everywhere): **Ask** (single questions) and **History** (browse and replay).
+- **INGESTION** (only on your own computer, where the INGESTION service runs; never on Render or in the chat-only setup): **Runs** (each run's steps, costs, GPUs and what happened, with the actions it waits for: approve a review, reject a test, approve a GPU rental, continue with a new limit, say whether lost requests were billed, pause, cancel, undo), **New run** (CHOOSE FOR ME or GUIDED; pick the documents folder and the tables folder; make the plan with its estimate; enter the spending limit; start) and **Documents** (what is in the graph, what the last run could not read; remove or delete one, the file itself is never touched). A run goes on when the browser is closed; opening the page again shows where it is.
+
+An ontology review lists the new classes first. Reject, rename and move-under-another-parent can be done there and are applied together into a new version folder; anything else: download `merged.owl`, edit it in Protégé, upload it, and approve with "Apply the changes".
+
+**Settings** (header button) has three parts:
+
+- **Connection:** the shared token and the addresses of CHAT and INGESTION. Kept in this browser only. "Save and check" says whether each service accepted the token; a wrong token is reported as refused, not as a network error.
+- **Profile and CHAT:** your name and email (shown in the app only) and the defaults of a question (mode, passages, graph steps, data tables, most an answer may cost). Stored next to the saved conversations, so they work on Render too; anyone with the shared token can change them.
+- **Ingestion** (local only): model preset, a kept ontology (if its `merged.json` changes after you keep it, a new run asks before using it), the suggested spending limit, the test size, CHOOSE FOR ME limits and requests at a time. Stored in the control database as differences from `config.yaml`, so "Restore the default" simply removes them. A run copies the settings it starts with into its own folder; a later change applies to the next run only.
+
+API keys are never settings: they stay in `.env`, and neither service sends them to the browser.
 
 ## Build it by chatting with Claude Code
 
@@ -936,6 +951,7 @@ uv run python -m backend.app.cli ingest start --documents path/to/docs --structu
 |---|---|
 | `ingest status [RUN]` | The runs, or the steps, results and spending of one |
 | `ingest approve [RUN]` | Approve what the run waits for: the ontology, the chosen subset, the test run, a long pause. Changes saved in Protégé are found; `--apply-edits` applies them |
+| `ingest reject-test [RUN]` | Reject the test run's results: they are discarded and the test runs again (change the run's settings first if you want it different) |
 | `ingest resume [RUN]` | Continue after a pause, an error or a kill. `--max-cost-usd` sets a new limit for the whole run |
 | `ingest resolve [RUN]` | Requests whose reply never came: say whether the provider billed them |
 | `ingest preview-again --outlier-sigma 1.5` | Choose the subset again before approving it |
@@ -945,7 +961,7 @@ uv run python -m backend.app.cli ingest start --documents path/to/docs --structu
 
 - **Rules of `--choose-for-me`:** up to 50 documents and 2 million tokens, the ontology is expanded from all documents; above either, from a chosen subset. Classes are never removed unless you choose `--ontology-mode prune-expand`. The limits are in `choose_for_me` in `config.yaml`.
 - **Reviews:** a run waits for you after merging and after expanding the ontology. `--accept-ontologies` skips that with `--choose-for-me`.
-- **Test run:** a corpus of more than five documents (or with more than one table) is first tried with five. When those are at least half the corpus (`ingestion.test_in_working_copy_from`, 0.5), the test runs in the run's working copy and the full run continues from it, so their work is not paid for again; otherwise it runs in a separate database, which is removed afterwards.
+- **Test run:** a corpus of more than five documents (or with more than one table) is first tried with five. When those are at least half the corpus (`ingestion.test_in_working_copy_from`, 0.5), the test runs in the run's working copy and the full run continues from it, so their work is not paid for again; otherwise it runs in a separate database, which is removed afterwards. Results made with other settings are never continued from: when the run's plan or settings (other than requests at a time) change after the test, or you reject the test, its results are discarded (with the working copy, when the test ran there) and the test runs again; replies to identical requests are reused, so an unchanged rerun costs nothing.
 - **Estimate:** the plan shows what the run will probably cost, with a low and a high figure for each step. It comes from the token counts of earlier builds and the prices of the models you chose, and your own finished runs correct it. Nothing is sent to a provider for it.
 - **Spending limit:** only `cli ingest` enforces one for the whole run. The older commands (`prune-expand`, `extract-entities`, `generate-artifacts`, ...), run by themselves, have only the cap of their own step, where they have one; it is checked after money is spent and does not count embeddings or PDF table reading. In a run, every paid request, including retries, embeddings, PDF tables and test questions, reserves the most it can cost before it is sent. A run therefore pauses before its limit, and near the limit it works more slowly, because fewer requests fit at a time. You are asked for it after the estimate, with and without `--choose-for-me`, or give it with `--max-cost-usd`. `ingestion.max_cost_usd` in `config.yaml` is the suggested answer, and is used when a script starts the run. `--no-cost-limit` runs without one (not with `--choose-for-me`). `ingestion.stage_limits_usd` limits single steps.
 - **Requests without a complete reply** (none came, or it broke off): the provider may have billed them, so their reservation stays held. `ingest resolve` lists them; check your usage at the provider, then add `--charged` or `--not-charged`. Requests to a rented GPU are paid for by its hours, so they are never listed.
@@ -1679,10 +1695,10 @@ Four services from `docker-compose.yml`, with plain `docker compose` commands th
 | `postgres` | Postgres 17 with pgvector | 5432 |
 
 1. Copy `.env.example` to `.env` and set `BEARER_TOKEN` and your provider keys. Each service gets only the keys it needs: `chat` never receives GPU or data-source keys.
-2. Put your documents folder in `.env` as `YEGI_DOCUMENTS` (default `./source_documents`). It is attached read-only.
+2. Put your documents folder in `.env` as `YEGI_DOCUMENTS` (default `./source_documents`), and a separate folder of data tables as `YEGI_TABLES` if you have one (default: the documents folder). Both are attached read-only, at `/data/documents` and `/data/tables`; in the INGESTION tab you choose a folder inside each.
 3. Start: `docker compose up -d`. The images are built on your computer from this folder; they are not on any registry yet, so `up` never tries to download them. The first build needs several GB of disk and about 4 GB of memory; later starts reuse the build cache and only rebuild what changed.
 4. Check: `docker compose run --rm ingestion diagnose`. It shows the system, memory, attached folders, the settings files in use, which keys are set (names only) and the databases. It changes nothing.
-5. Open http://localhost:8080, and paste `BEARER_TOKEN` in Settings.
+5. Open http://localhost:8080; the Settings popup opens: paste `BEARER_TOKEN` under Connection and press "Save and check".
 
 | To | Command |
 |---|---|

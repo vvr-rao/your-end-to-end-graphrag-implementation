@@ -8,6 +8,8 @@ Real per-user auth is deferred (single-tenant per spec).
 """
 from __future__ import annotations
 
+import secrets
+
 from fastapi import Request, status
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.responses import JSONResponse, Response
@@ -38,15 +40,19 @@ class BearerAuthMiddleware(BaseHTTPMiddleware):
         # Middleware can't raise HTTPException because the global
         # exception handler doesn't run on raw ASGI middleware errors.
         # Return JSONResponse(401) directly.
-        token = _extract_bearer(request)
-        expected = get_settings().bearer_token
-        if not token or token != expected:
+        if not token_ok(_extract_bearer(request)):
             return JSONResponse(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 content={"detail": "Missing or invalid bearer token."},
                 headers={"WWW-Authenticate": 'Bearer realm="api"'},
             )
         return await call_next(request)
+
+
+def token_ok(token: str | None) -> bool:
+    """In constant time: how much of a wrong token matched is not measurable."""
+    expected = get_settings().bearer_token
+    return bool(token) and bool(expected) and secrets.compare_digest(token.encode(), expected.encode())
 
 
 def _extract_bearer(request: Request) -> str | None:

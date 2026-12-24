@@ -1,28 +1,45 @@
 """The INGESTION container's own web service: separate from CHAT
 (backend/app/main.py), whose every route becomes an MCP tool, so nothing here
 can be reached through CHAT or MCP. Published on 127.0.0.1 only
-(docker-compose.yml). The UI's ingestion routes come in M7; for now:
+(docker-compose.yml).
 
     GET /health    no token: the service is up (Docker's health check)
-    GET /diagnose  bearer token: the `diagnose` report as JSON (read-only)
+    GET /diagnose  the `diagnose` report as JSON (read-only)
+    the UI's INGESTION routes: backend/app/ingestion/api.py
+
+Everything but /health needs the shared bearer token, compared in constant time.
+CORS is the outermost layer, so a refused token still carries the headers the
+browser needs to show "wrong token" instead of "Failed to fetch".
 """
 from __future__ import annotations
 
-import secrets
-
-from fastapi import FastAPI, Request
+from fastapi import FastAPI
 from fastapi.concurrency import run_in_threadpool
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from starlette.middleware.base import BaseHTTPMiddleware
 
+from backend.app.api.middleware.auth import _extract_bearer, token_ok
 from backend.app.core.config import get_settings
+from backend.app.ingestion.api import router
 
 app = FastAPI(title="YEGI ingestion", docs_url=None, redoc_url=None, openapi_url=None)
 
 
-def _authorised(request: Request) -> bool:
-    scheme, _, token = (request.headers.get("Authorization") or "").partition(" ")
-    expected = get_settings().bearer_token
-    return scheme.lower() == "bearer" and bool(expected) and secrets.compare_digest(token.strip(), expected)
+class _Token(BaseHTTPMiddleware):
+    async def dispatch(self, request, call_next):
+        if request.method == "OPTIONS" or request.url.path == "/health":
+            return await call_next(request)
+        if not token_ok(_extract_bearer(request)):
+            return JSONResponse({"detail": "Missing or invalid bearer token."}, status_code=401,
+                                headers={"WWW-Authenticate": 'Bearer realm="ingestion"'})
+        return await call_next(request)
+
+
+app.add_middleware(_Token)
+app.add_middleware(CORSMiddleware, allow_origins=get_settings().frontend_origins, allow_credentials=True,
+                   allow_methods=["*"], allow_headers=["*"])
+app.include_router(router)
 
 
 @app.get("/health")
@@ -31,10 +48,7 @@ async def health() -> dict[str, str]:
 
 
 @app.get("/diagnose")
-async def diagnose(request: Request) -> JSONResponse:
-    if not _authorised(request):
-        return JSONResponse({"detail": "Missing or invalid bearer token."}, status_code=401,
-                            headers={"WWW-Authenticate": 'Bearer realm="ingestion"'})
+async def diagnose() -> JSONResponse:
     from backend.app.ingestion.diagnose import collect
 
     report = await run_in_threadpool(collect)  # it runs its own event loop for the database checks

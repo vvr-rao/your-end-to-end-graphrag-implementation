@@ -72,7 +72,7 @@ async def test_an_answer_at_0017(at_0017, caplog) -> None:
     caplog.set_level(logging.WARNING)
     chat: httpx.AsyncClient = await _start()
     said = [r.getMessage() for r in caplog.records if "DATABASE CHECK" in r.getMessage()]
-    assert len(said) == 1 and "0017_relationship_unique" in said[0] and "0018_saved_sources" in said[0] and "db-migrate" in said[0]
+    assert len(said) == 1 and "0017_relationship_unique" in said[0] and "this program needs 00" in said[0] and "db-migrate" in said[0]
     assert (await chat.get("/health")).json() == {"status": "ok", "database": "behind"}
 
     reply = await chat.post("/qa", json=QUESTION)

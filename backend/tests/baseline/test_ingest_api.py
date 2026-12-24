@@ -1,0 +1,170 @@
+"""The INGESTION service's routes on a real control database: settings stored
+as differences and used by the next run only, the plan as JSON, the ontology
+edits of a waiting review, and CHAT's own settings. No paid calls: the fake
+provider answers. Needs ONTOLOGY_BUILD_TEST_DSN."""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from urllib.parse import urlparse
+
+import pytest
+import yaml
+from fastapi.testclient import TestClient
+
+from backend.tests.baseline.conftest import DSN
+
+import backend.app.main  # noqa: F401 (imported before the runs replace subprocess.Popen, which mcp subclasses)
+from backend.tests.baseline.test_ingest_run import Short, short  # noqa: F401 (fixture)
+
+pytestmark = pytest.mark.skipif(not urlparse(DSN).path.endswith("_test"),
+                                reason="set ONTOLOGY_BUILD_TEST_DSN to a database named *_test")
+TOKEN = "api-test-token"
+AUTH = {"Authorization": f"Bearer {TOKEN}"}
+
+
+@pytest.fixture
+def api(short: Short, monkeypatch: pytest.MonkeyPatch) -> TestClient:  # noqa: F811
+    monkeypatch.setenv("BEARER_TOKEN", TOKEN)
+    monkeypatch.setenv("YEGI_DOCUMENTS_DIR", str(short.tmp))
+    monkeypatch.setattr("backend.app.ingestion.api._output_dir", lambda: (short.tmp / "out").resolve())
+    short.fresh()
+    import importlib
+
+    import backend.app.ingestion.service as service
+
+    importlib.reload(service)
+    return TestClient(service.app)
+
+
+def test_settings_are_stored_as_differences_and_reach_only_the_next_run(short: Short, api: TestClient) -> None:  # noqa: F811
+    shown = {s["key"]: s for s in api.get("/settings", headers=AUTH).json()["settings"]}
+    assert shown["ingestion.test_documents"]["default"] == 2 and not shown["ingestion.test_documents"]["changed"]
+    r = api.put("/settings", headers=AUTH, json={"values": {"ingestion.test_documents": 3, "models.preset": "openai"}})
+    assert r.status_code == 200, r.text
+    assert short.control("SELECT key, value FROM settings ORDER BY key") == [
+        {"key": "ingestion.test_documents", "value": 3}, {"key": "models.preset", "value": "openai"}]
+    bad = api.put("/settings", headers=AUTH, json={"values": {"OPENAI_API_KEY": "x", "concurrency.evaluation": 0}})
+    assert bad.status_code == 422 and "not a setting" in bad.json()["detail"] and "from 1" in bad.json()["detail"]
+    assert len(short.control("SELECT key FROM settings")) == 2  # nothing of a refused change is stored
+
+    from backend.app.ingestion import api as routes
+
+    env = routes.asyncio.run(routes._launch_files("t1"))
+    config = yaml.safe_load(Path(env["APP_CONFIG_PATH"]).read_text(encoding="utf-8"))
+    assert config["ingestion"]["test_documents"] == 3
+    assert Path(env["MODELS_CONFIG_PATH"]).read_text(encoding="utf-8") == (
+        Path(routes.REPO_ROOT) / "config" / "models.openai.example.yaml").read_text(encoding="utf-8")
+    api.put("/settings", headers=AUTH, json={"values": {"ingestion.test_documents": None}})
+    assert short.control("SELECT key FROM settings") == [{"key": "models.preset"}]  # restored to the default
+
+
+def test_the_plan_lists_guided_questions_and_stores_nothing(short: Short, api: TestClient,  # noqa: F811
+                                                            monkeypatch: pytest.MonkeyPatch) -> None:
+    body = {"mode": "guided", "documents": "documents", "ontology": "folder", "ontology_folder": short.merged.name}
+    assert api.post("/plan", headers=AUTH, json=body).status_code == 400  # not one of this installation's folders
+    monkeypatch.setattr("backend.app.ingestion.api._output_dir", lambda: short.merged.parent.resolve())
+    asked = api.post("/plan", headers=AUTH, json=body).json()
+    assert {q["flag"] for q in asked["questions"]} >= {"--ontology-mode"}, asked
+    assert all(q["options"] for q in asked["questions"])
+    planned = api.post("/plan", headers=AUTH, json=body | {"ontology_mode": "expand-only", "corpus": "full"}).json()
+    assert "questions" not in planned, planned
+    assert planned["plan"]["files_count"] == 3 and "review-expanded-ontology" in planned["stages"]
+    assert planned["plan"]["ontology_mode"] == "expand-only"
+    assert short.control("SELECT id FROM runs") == []  # nothing stored
+
+
+def test_ontology_edits_need_a_waiting_review_and_make_a_new_folder(short: Short, api: TestClient,  # noqa: F811
+                                                                     monkeypatch: pytest.MonkeyPatch) -> None:
+    assert short.begin(["review-expanded-ontology"], guided=True) == 3
+    run = short.run()
+    listed = api.get(f"/runs/{run['id']}/ontology", headers=AUTH, params={"new_only": "false"}).json()
+    assert listed["total"] > 3
+    by_label = {c["label"]: c for c in listed["classes"]}
+    child = next(c for c in listed["classes"] if c["parents"])
+    other = next(c for c in listed["classes"] if c["iri"] not in (child["iri"], *[p["iri"] for p in child["parents"]])
+                 and not c["parents"])
+    edits = [{"op": "rename", "iri": child["iri"], "label": "Renamed by the test"},
+             {"op": "move", "iri": child["iri"], "parent": other["iri"]}]
+    bad = api.post(f"/runs/{run['id']}/ontology/edits", headers=AUTH,
+                   json={"edits": [*edits, {"op": "move", "iri": "https://nowhere#x", "parent": other["iri"]}]})
+    assert bad.status_code == 422 and bad.json()["detail"].startswith("Nothing was changed")
+    assert short.run()["state"]["ontology"] == run["state"]["ontology"]
+    made = api.post(f"/runs/{run['id']}/ontology/edits", headers=AUTH, json={"edits": edits}).json()
+    folder = Path(short.run()["state"]["ontology"])
+    assert folder.name == made["folder"] and folder != Path(run["state"]["ontology"])
+    data = json.loads((folder / "merged.json").read_text(encoding="utf-8"))
+    rec = data["classes_dict"][child["iri"]]
+    assert rec["labels"] == ["Renamed by the test"]
+    assert [p["iri"] for p in rec["superclasses"] if p["iri"] != "http://www.w3.org/2002/07/owl#Thing"] == [other["iri"]]
+    assert by_label  # the original is unchanged
+    assert child["iri"] in json.loads((Path(run["state"]["ontology"]) / "merged.json").read_text(encoding="utf-8"))[
+        "classes_dict"]
+    owl = api.get(f"/runs/{run['id']}/ontology/merged.owl", headers=AUTH)
+    assert owl.status_code == 200 and b"Renamed by the test" in owl.content
+
+    # The file edited in Protégé: streamed, compared for real, and a file that
+    # cannot be read leaves the ontology as it was.
+    edited = owl.content.replace(b"Renamed by the test", b"Renamed in Protege")
+    up = api.put(f"/runs/{run['id']}/ontology/merged.owl", headers=AUTH, content=edited)
+    assert up.status_code == 200, up.text
+    assert any("Renamed in Protege" in line for line in up.json()["changes"])
+    bad = api.put(f"/runs/{run['id']}/ontology/merged.owl", headers=AUTH, content=b"<rdf:RDF")
+    assert bad.status_code == 422 and (folder / "merged.owl").read_bytes() == edited
+    assert not list(Path(run["folder"]).glob("*.part")) and not list(folder.glob("*.before-upload"))
+    again = api.put(f"/runs/{run['id']}/ontology/merged.owl", headers=AUTH, content=owl.content)
+    assert again.status_code == 200 and again.json()["changes"] == []  # as exported: nothing to apply
+
+    assert short.ingest("approve") == 0  # the run goes on with the edited folder
+    assert api.post(f"/runs/{run['id']}/ontology/edits", headers=AUTH, json={"edits": edits}).status_code == 409
+
+
+def test_run_detail_and_list(short: Short, api: TestClient) -> None:  # noqa: F811
+    assert short.begin(["review-expanded-ontology"], guided=True) == 3
+    run_id = short.run()["id"]
+    assert api.get("/runs", headers=AUTH).json()[0]["id"] == run_id
+    detail = api.get(f"/runs/{run_id}", headers=AUTH).json()
+    assert detail["status"] == "awaiting user" and detail["problem"]["stage"] == "review-expanded-ontology"
+    assert [s["name"] for s in detail["stages"]] == ["review-expanded-ontology"]
+    assert "files" not in detail["plan"] and detail["budget"]["cap"] is None
+    assert api.get("/runs/nosuchrun", headers=AUTH).status_code == 404
+
+
+def test_chat_settings_live_next_to_the_conversations(short: Short, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: F811
+    monkeypatch.setenv("BEARER_TOKEN", TOKEN)
+    short.fresh()
+    from backend.app.main import app
+
+    with TestClient(app) as chat:
+        assert chat.put("/settings", headers=AUTH, json={"values": {"concurrency.evaluation": 2}}).status_code == 422
+        r = chat.put("/settings", headers=AUTH, json={"values": {"profile.name": "Tester", "chat.hops": 3}})
+        assert r.status_code == 200, r.text
+        assert r.json()["note"] == "Anyone with the shared token can change these settings."
+        shown = {s["key"]: s["value"] for s in chat.get("/settings", headers=AUTH).json()["settings"]}
+        assert shown["profile.name"] == "Tester" and shown["chat.hops"] == 3 and shown["chat.mode"] is None
+        chat.put("/settings", headers=AUTH, json={"values": {"chat.hops": None}})
+        assert {s["key"]: s["value"] for s in chat.get("/settings", headers=AUTH).json()["settings"]}["chat.hops"] is None
+
+
+def test_a_run_started_here_runs_on_its_own(short: Short, api: TestClient,  # noqa: F811
+                                            monkeypatch: pytest.MonkeyPatch) -> None:
+    """Started as its own program: the request returns at once with the run's id, and
+    the run goes on without this service (closing the browser changes nothing)."""
+    import time
+
+    monkeypatch.setattr("backend.app.ingestion.api._output_dir", lambda: short.merged.parent.resolve())
+    body = {"mode": "guided", "documents": "documents", "ontology": "folder", "ontology_folder": short.merged.name,
+            "ontology_mode": "expand-only", "corpus": "full", "max_cost_usd": 1}
+    r = api.post("/runs", headers=AUTH, json=body)
+    assert r.status_code == 202, r.text
+    run_id = r.json()["run"]
+    seen = set()
+    for _ in range(240):
+        status = api.get(f"/runs/{run_id}", headers=AUTH).json()
+        seen.add(status["status"])
+        if status["status"] not in ("starting", "pending", "running"):
+            break
+        time.sleep(0.5)
+    assert status["status"] == "awaiting user", status
+    assert status["problem"]["stage"] == "review-expanded-ontology"  # GUIDED: the review waits for you
+    assert short.run()["id"] == run_id

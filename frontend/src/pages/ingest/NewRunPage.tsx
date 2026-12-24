@@ -1,0 +1,419 @@
+import { useEffect, useMemo, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { useQuery } from "@tanstack/react-query";
+import { AlertTriangle, CheckCircle2 } from "lucide-react";
+import { errorText, ingestion } from "../../api/client";
+import type { Decision, Mode, PlanAnswer, RunOptions } from "../../api/ingestTypes";
+import { FolderPicker } from "../../components/FolderPicker";
+import { LoadingSpinner } from "../../components/LoadingSpinner";
+
+const SOURCE: Record<string, string> = { "this run": "this run", settings: "Settings", rule: "automatic" };
+const LABEL: Record<string, string> = {
+  ontology_mode: "Ontology",
+  corpus: "Documents new classes come from",
+  pdf_tables: "Tables inside PDFs",
+  table_mining: "Table mining (financial documents)",
+  classes_from_tables: "Classes for the data tables",
+};
+
+/** A new run. CHOOSE FOR ME decides what it can and stops where it must ask;
+ * GUIDED asks every choice. Both ask for the spending limit, next to the
+ * estimate: a saved amount is only suggested. Nothing starts before Start. */
+export function NewRunPage() {
+  const navigate = useNavigate();
+  const settings = useQuery({ queryKey: ["ingestion-settings"], queryFn: ingestion.settings, retry: false });
+  const ontologies = useQuery({ queryKey: ["ontologies"], queryFn: ingestion.ontologies, retry: false });
+  const info = useQuery({ queryKey: ["ingestion-info"], queryFn: ingestion.info, retry: false });
+
+  const [mode, setMode] = useState<Mode>("choose-for-me");
+  const [useDocs, setUseDocs] = useState(true);
+  const [docs, setDocs] = useState<string | null>("");
+  const [useTables, setUseTables] = useState(false);
+  const [tables, setTables] = useState<string | null>("");
+  const [ontology, setOntology] = useState<"kept" | "core" | "folder" | "current">("core");
+  const [folder, setFolder] = useState<string>("");
+  const [keptConfirmed, setKeptConfirmed] = useState(false);
+  const [choices, setChoices] = useState<Partial<RunOptions>>({});
+  const [plan, setPlan] = useState<PlanAnswer | null>(null);
+  const [planning, setPlanning] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [limit, setLimit] = useState<string>("");
+  const [noLimit, setNoLimit] = useState(false);
+  const [starting, setStarting] = useState(false);
+
+  const stored = useMemo(
+    () => Object.fromEntries((settings.data?.settings ?? []).map((s) => [s.key, s.value])),
+    [settings.data],
+  );
+  const kept = stored["ingestion.keep_ontology"] as { folder: string; sha256: string } | null | undefined;
+  const keptNow = kept ? ontologies.data?.find((o) => o.name === kept.folder) : undefined;
+  const keptChanged = !!kept && !!ontologies.data && (!keptNow || keptNow.sha256 !== kept.sha256);
+  const suggested = (stored["ingestion.max_cost_usd"] as number | null) ?? plan?.saved_limit ?? null;
+
+  useEffect(() => {
+    if (kept) setOntology("kept");
+  }, [kept?.folder]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const options: RunOptions = {
+    mode,
+    documents: useDocs ? docs ?? "" : null,
+    tables: useTables ? tables ?? "" : null,
+    ontology: ontology === "kept" ? "folder" : ontology,
+    ontology_folder: ontology === "kept" ? kept?.folder : ontology === "folder" ? folder : null,
+    ...choices,
+  };
+  // Any change makes the plan out of date: it is made again before a start.
+  useEffect(() => setPlan(null), [JSON.stringify(options)]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const makePlan = async () => {
+    setPlanning(true);
+    setProblem(null);
+    try {
+      const answer = await ingestion.plan(options);
+      if (answer.error) setProblem(answer.error);
+      setPlan(answer);
+    } catch (e) {
+      setProblem(errorText(e));
+    } finally {
+      setPlanning(false);
+    }
+  };
+
+  const start = async () => {
+    setStarting(true);
+    setProblem(null);
+    try {
+      const r = await ingestion.start({
+        ...options,
+        ...(noLimit ? { no_cost_limit: true } : { max_cost_usd: Number(limit) }),
+      });
+      navigate(`/ingest/runs/${r.run}`);
+    } catch (e) {
+      setProblem(errorText(e));
+      setStarting(false);
+    }
+  };
+
+  const ready = plan && !plan.error && !plan.questions?.length;
+  const limitOk = noLimit ? mode === "guided" : Number(limit) > 0;
+  const blockedByKept = ontology === "kept" && keptChanged && !keptConfirmed;
+
+  return (
+    <div className="space-y-5 max-w-3xl">
+      <h1 className="text-xl font-semibold">New run</h1>
+
+      <section className="card space-y-3">
+        <h2 className="font-semibold">How</h2>
+        <div className="flex gap-2" role="radiogroup" aria-label="Mode">
+          {(["choose-for-me", "guided"] as Mode[]).map((m) => (
+            <button
+              key={m}
+              role="radio"
+              aria-checked={mode === m}
+              onClick={() => setMode(m)}
+              className={mode === m ? "btn-primary" : "btn"}
+            >
+              {m === "choose-for-me" ? "CHOOSE FOR ME" : "GUIDED"}
+            </button>
+          ))}
+        </div>
+        <p className="text-sm text-stone-600">
+          {mode === "choose-for-me"
+            ? "YEGI chooses what it can by fixed rules and shows why. It still stops for every review, for a GPU rental and for its spending limit."
+            : "You choose each step; YEGI shows what it would choose."}
+        </p>
+      </section>
+
+      <section className="card space-y-3">
+        <h2 className="font-semibold">What to read</h2>
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={useDocs} onChange={(e) => setUseDocs(e.target.checked)} /> Documents (PDF and
+          text)
+        </label>
+        {useDocs && <FolderPicker root="documents" value={docs} onChange={setDocs} />}
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={useTables} onChange={(e) => setUseTables(e.target.checked)} /> Data tables (CSV,
+          JSON, Parquet)
+        </label>
+        {useTables && (
+          <>
+            {info.data && !info.data.tables_separate && (
+              <p className="text-xs text-stone-500">
+                No separate tables folder is attached (YEGI_TABLES), so this is the documents folder: choose its tables
+                subfolder.
+              </p>
+            )}
+            <FolderPicker root="tables" value={tables} onChange={setTables} />
+          </>
+        )}
+      </section>
+
+      <section className="card space-y-3">
+        <h2 className="font-semibold">Ontology to start from</h2>
+        {kept && (
+          <label className="flex items-start gap-2 text-sm">
+            <input type="radio" checked={ontology === "kept"} onChange={() => setOntology("kept")} />
+            <span>
+              The kept one: <code>{kept.folder}</code> <span className="text-stone-500">(Settings)</span>
+            </span>
+          </label>
+        )}
+        {ontology === "kept" && keptChanged && (
+          <div className="rounded border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 space-y-2">
+            <p className="flex items-center gap-2">
+              <AlertTriangle className="h-4 w-4" />
+              {keptNow
+                ? "This ontology was changed after you kept it (its merged.json is different)."
+                : "This ontology folder is gone."}
+            </p>
+            {keptNow && (
+              <label className="flex items-center gap-2">
+                <input type="checkbox" checked={keptConfirmed} onChange={(e) => setKeptConfirmed(e.target.checked)} />
+                Use it as it is now
+              </label>
+            )}
+          </div>
+        )}
+        <label className="flex items-center gap-2 text-sm">
+          <input type="radio" checked={ontology === "core"} onChange={() => setOntology("core")} /> The core ontologies
+          only
+        </label>
+        <label className="flex items-center gap-2 text-sm">
+          <input type="radio" checked={ontology === "current"} onChange={() => setOntology("current")} /> The one the
+          live graph uses (to add documents to it)
+        </label>
+        <label className="flex items-center gap-2 text-sm">
+          <input type="radio" checked={ontology === "folder"} onChange={() => setOntology("folder")} /> Another reviewed
+          ontology
+        </label>
+        {ontology === "folder" && (
+          <select className="input" value={folder} onChange={(e) => setFolder(e.target.value)} aria-label="Ontology folder">
+            <option value="">Choose…</option>
+            {(ontologies.data ?? []).map((o) => (
+              <option key={o.name}>{o.name}</option>
+            ))}
+          </select>
+        )}
+      </section>
+
+      {mode === "guided" && (
+        <section className="card space-y-3">
+          <h2 className="font-semibold">Choices</h2>
+          <Choice
+            label="What happens to the ontology"
+            value={choices.ontology_mode ?? ""}
+            automatic={stored["ingestion.ontology_mode"] ? `Settings: ${stored["ingestion.ontology_mode"]}` : "ask me"}
+            options={[
+              ["keep", "keep: use it unchanged"],
+              ["expand-only", "expand-only: add classes, remove none"],
+              ["prune-expand", "prune-expand: also remove classes the documents do not use"],
+            ]}
+            onChange={(v) => setChoices({ ...choices, ontology_mode: (v || null) as RunOptions["ontology_mode"] })}
+          />
+          <Choice
+            label="Documents new classes come from"
+            value={choices.corpus ?? ""}
+            automatic="ask me"
+            options={[
+              ["full", "all of them"],
+              ["subset", "a chosen, representative part (cheaper)"],
+            ]}
+            onChange={(v) => setChoices({ ...choices, corpus: (v || null) as RunOptions["corpus"] })}
+          />
+          <Choice
+            label="Tables inside PDFs"
+            value={choices.pdf_tables === undefined || choices.pdf_tables === null ? "" : String(choices.pdf_tables)}
+            automatic="automatic"
+            options={[
+              ["true", "read them (paid vision for complex tables)"],
+              ["false", "skip them"],
+            ]}
+            onChange={(v) => setChoices({ ...choices, pdf_tables: v === "" ? null : v === "true" })}
+          />
+          <label className="flex items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={!!choices.financial}
+              onChange={(e) => setChoices({ ...choices, financial: e.target.checked })}
+            />
+            Financial documents (mine their tables)
+          </label>
+        </section>
+      )}
+
+      <div className="flex items-center gap-3">
+        <button className="btn-primary" onClick={makePlan} disabled={planning || blockedByKept}>
+          {plan ? "Make the plan again" : "Make the plan"}
+        </button>
+        <span className="text-xs text-stone-500">Nothing is paid for or stored.</span>
+      </div>
+      {planning && <LoadingSpinner label="Counting the documents and estimating…" />}
+      {problem && <p className="text-sm text-rose-700 whitespace-pre-wrap">{problem}</p>}
+
+      {plan?.questions?.length ? (
+        <section className="card space-y-3" aria-label="Questions">
+          <h2 className="font-semibold">Before the plan, choose</h2>
+          {plan.questions.map((q) => (
+            <Choice
+              key={q.key}
+              label={q.text.split("\n")[0]}
+              help={q.text.split("\n").slice(1).join("\n")}
+              value={String((choices as Record<string, unknown>)[q.key] ?? "")}
+              automatic="choose"
+              options={q.options.map((o) => [o, o])}
+              onChange={(v) =>
+                setChoices({
+                  ...choices,
+                  [q.key]: q.key === "confirm_prune_from_subset" ? v === "yes" : v || null,
+                })
+              }
+            />
+          ))}
+        </section>
+      ) : null}
+
+      {ready && plan.plan && (
+        <section className="card space-y-4" aria-label="Plan">
+          <h2 className="font-semibold">The plan</h2>
+          <p className="text-sm">{plan.plan.files_count} files to read.</p>
+          <Decisions decisions={plan.decisions ?? []} kept={ontology === "kept"} />
+          {!!plan.estimate_lines?.length && (
+            <pre className="text-sm bg-stone-50 rounded p-3 whitespace-pre-wrap">{plan.estimate_lines.join("\n")}</pre>
+          )}
+          {!!plan.warnings?.length && (
+            <ul className="text-sm text-amber-800 list-disc pl-5">
+              {plan.warnings.map((w) => (
+                <li key={w}>{w}</li>
+              ))}
+            </ul>
+          )}
+          {!!plan.readiness?.length && (
+            <details>
+              <summary className="text-sm cursor-pointer">This computer</summary>
+              <pre className="text-xs bg-stone-50 rounded p-3 whitespace-pre-wrap">{plan.readiness.join("\n")}</pre>
+            </details>
+          )}
+          {!!plan.not_used?.length && (
+            <details>
+              <summary className="text-sm cursor-pointer">{plan.not_used.length} files are not read</summary>
+              <ul className="text-xs list-disc pl-5">
+                {plan.not_used.map((n) => (
+                  <li key={n.path}>
+                    {n.path}: {n.reason}
+                  </li>
+                ))}
+              </ul>
+            </details>
+          )}
+          <details>
+            <summary className="text-sm cursor-pointer">{plan.stages?.length} steps</summary>
+            <ol className="text-xs list-decimal pl-5">
+              {plan.stages?.map((s) => <li key={s}>{s}</li>)}
+            </ol>
+          </details>
+
+          <div className="space-y-2 border-t border-stone-200 pt-4">
+            <label className="block text-sm font-medium" htmlFor="limit">
+              The most this run may cost (USD)
+            </label>
+            <div className="flex items-center gap-2">
+              <input
+                id="limit"
+                type="number"
+                min={0.01}
+                step="any"
+                className="input max-w-[10rem]"
+                value={limit}
+                disabled={noLimit}
+                onChange={(e) => setLimit(e.target.value)}
+              />
+              {suggested !== null && (
+                <button className="btn" onClick={() => setLimit(String(suggested))}>
+                  Use ${suggested} (saved)
+                </button>
+              )}
+              {mode === "guided" && (
+                <label className="flex items-center gap-2 text-sm">
+                  <input type="checkbox" checked={noLimit} onChange={(e) => setNoLimit(e.target.checked)} /> No limit
+                </label>
+              )}
+            </div>
+            <p className="text-xs text-stone-500">
+              Asked for every run. The run pauses before it would spend more; GPU time is approved separately, per
+              rental.
+            </p>
+          </div>
+          <button className="btn-primary" onClick={start} disabled={!limitOk || starting}>
+            Start
+          </button>
+        </section>
+      )}
+    </div>
+  );
+}
+
+function Choice({
+  label,
+  help,
+  value,
+  automatic,
+  options,
+  onChange,
+}: {
+  label: string;
+  help?: string;
+  value: string;
+  automatic: string;
+  options: [string, string][];
+  onChange: (v: string) => void;
+}) {
+  return (
+    <label className="block space-y-1">
+      <span className="text-sm font-medium">{label}</span>
+      <select className="input" value={value} onChange={(e) => onChange(e.target.value)}>
+        <option value="">({automatic})</option>
+        {options.map(([v, l]) => (
+          <option key={v} value={v}>
+            {l}
+          </option>
+        ))}
+      </select>
+      {help && <span className="block text-xs text-stone-500 whitespace-pre-wrap">{help}</span>}
+    </label>
+  );
+}
+
+function Decisions({ decisions, kept }: { decisions: Decision[]; kept: boolean }) {
+  const last = new Map(decisions.map((d) => [d.choice, d]));
+  return (
+    <table className="text-sm w-full">
+      <thead>
+        <tr className="text-left text-stone-500">
+          <th className="font-normal">Choice</th>
+          <th className="font-normal">Value</th>
+          <th className="font-normal">From</th>
+        </tr>
+      </thead>
+      <tbody>
+        {kept && (
+          <tr>
+            <td>Ontology to start from</td>
+            <td>the kept one</td>
+            <td>Settings</td>
+          </tr>
+        )}
+        {[...last.values()].map((d) => (
+          <tr key={d.choice} title={d.why}>
+            <td>{LABEL[d.choice] ?? d.choice}</td>
+            <td>{String(d.value)}</td>
+            <td className="flex items-center gap-1">
+              <CheckCircle2 className="h-3 w-3 text-emerald-600" />
+              <span>{SOURCE[d.source] ?? d.source}</span>
+              <span className="text-xs text-stone-400">— {d.why}</span>
+            </td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
