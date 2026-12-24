@@ -24,18 +24,23 @@ def db_url(monkeypatch: pytest.MonkeyPatch):
 
 @pytest.fixture
 async def db(db_url):
-    """An empty graph in the throwaway test database; yields `session_scope`."""
+    """An empty graph in the throwaway test database; yields `session_scope`.
+    Emptied again afterwards, so no test leaves rows for the next file."""
     from sqlalchemy import text
 
     from backend.app.db.engine import dispose_engine
     from backend.app.db.session import session_scope
 
-    async with session_scope() as s:
-        tables = (await s.execute(text(
-            "SELECT string_agg(format('graphrag.%I', tablename), ', ') FROM pg_tables WHERE schemaname = 'graphrag' "
-            "AND tablename NOT IN ('alembic_version', 'graph_version_state')"))).scalar()
-        await s.execute(text(f"TRUNCATE {tables} CASCADE"))
+    async def empty() -> None:
+        async with session_scope() as s:
+            tables = (await s.execute(text(
+                "SELECT string_agg(format('graphrag.%I', tablename), ', ') FROM pg_tables WHERE schemaname = 'graphrag' "
+                "AND tablename NOT IN ('alembic_version', 'graph_version_state')"))).scalar()
+            await s.execute(text(f"TRUNCATE {tables} CASCADE"))
+
+    await empty()
     yield session_scope
+    await empty()
     await dispose_engine()
 
 
