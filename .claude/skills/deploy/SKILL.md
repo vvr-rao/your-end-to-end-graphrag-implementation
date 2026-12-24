@@ -153,10 +153,11 @@ Report state transitions; if a build fails, surface the logs tail and diagnose
 ## Step 5 — Final manual step: connect the UI
 `render-init` prints the frontend URL. This one is a browser action the user must
 do themselves — you cannot. Tell them to:
-1. open the **frontend URL**,
-2. go to **Settings**, and
-3. paste their `BEARER_TOKEN` (the value from `.env`) so the UI can call the
-   backend API.
+1. open the **frontend URL** (the Settings popup opens by itself the first time),
+2. under **Connection**, paste their `BEARER_TOKEN` (the value from `.env`), and
+3. press **Save and check**: it should say "CHAT: token accepted (on Render)".
+   There is no INGESTION tab on Render. Profile and CHAT settings need the
+   deployed database at the newest migration (Step 0, b1).
 
 ## Step 6 — Record + confirm
 Once both services are live, read the URLs from `render-status` and record the

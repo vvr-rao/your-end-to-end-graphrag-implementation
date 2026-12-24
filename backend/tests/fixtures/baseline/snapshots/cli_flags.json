@@ -1732,6 +1732,15 @@
       "required": false
      }
     },
+    "reject-test": {
+     "run": {
+      "action": "StoreAction",
+      "choices": null,
+      "default": "None",
+      "nargs": "?",
+      "required": false
+     }
+    },
     "resolve": {
      "--charged": {
       "action": "StoreTrueAction",
@@ -1868,6 +1877,13 @@
       "nargs": "0",
       "required": false
      },
+     "--json": {
+      "action": "StoreTrueAction",
+      "choices": null,
+      "default": "False",
+      "nargs": "0",
+      "required": false
+     },
      "--max-cost-usd": {
       "action": "StoreAction",
       "choices": null,
@@ -1918,6 +1934,13 @@
       "action": "StoreAction",
       "choices": null,
       "default": "output_ontologies",
+      "nargs": "None",
+      "required": false
+     },
+     "--run-id": {
+      "action": "StoreAction",
+      "choices": null,
+      "default": "None",
       "nargs": "None",
       "required": false
      },

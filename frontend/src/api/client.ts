@@ -12,10 +12,14 @@ import type {
 
 export const LS_BEARER = "graphrag.bearer";
 export const LS_API_BASE = "graphrag.apiBase";
+export const LS_INGEST_BASE = "graphrag.ingestionBase";
 
 const BUILD_DEFAULT =
   (import.meta.env.VITE_API_BASE_URL as string | undefined) ||
   "http://localhost:8000";
+const INGEST_DEFAULT =
+  (import.meta.env.VITE_INGESTION_BASE_URL as string | undefined) ||
+  "http://localhost:8100";
 
 export class UnauthorizedError extends Error {
   constructor() {
@@ -38,6 +42,10 @@ export function getApiBase(): string {
   return localStorage.getItem(LS_API_BASE) || BUILD_DEFAULT;
 }
 
+export function getIngestionBase(): string {
+  return localStorage.getItem(LS_INGEST_BASE) || INGEST_DEFAULT;
+}
+
 export function getBearer(): string {
   return localStorage.getItem(LS_BEARER) || "";
 }
@@ -46,11 +54,29 @@ export function clearAuth(): void {
   localStorage.removeItem(LS_BEARER);
 }
 
+/** The server's own sentence for a refused request ({"detail": ...}), else its text. */
+export function errorText(e: unknown): string {
+  if (e instanceof UnauthorizedError) return "The token was refused. Check it in Settings.";
+  if (e instanceof ApiError) {
+    try {
+      const d = JSON.parse(e.body).detail;
+      if (typeof d === "string") return d;
+      if (Array.isArray(d)) return d.map((x) => x.msg ?? String(x)).join("; ");
+    } catch {
+      /* not JSON */
+    }
+    return e.body.slice(0, 500) || `Error ${e.status}`;
+  }
+  if (e instanceof TypeError) return "The server cannot be reached. Is it running, and is its address right in Settings?";
+  return (e as Error)?.message ?? String(e);
+}
+
 async function request<T>(
   path: string,
   init: RequestInit = {},
+  baseUrl?: string,
 ): Promise<T> {
-  const base = getApiBase().replace(/\/$/, "");
+  const base = (baseUrl ?? getApiBase()).replace(/\/$/, "");
   const bearer = getBearer();
   const headers: Record<string, string> = {
     ...(init.headers as Record<string, string> | undefined),
@@ -62,7 +88,6 @@ async function request<T>(
 
   const resp = await fetch(`${base}${path}`, { ...init, headers });
   if (resp.status === 401) {
-    clearAuth();
     throw new UnauthorizedError();
   }
   if (!resp.ok) {
@@ -74,8 +99,41 @@ async function request<T>(
 
 // ---- API surface used by the UI ------------------------------------------
 
+export interface SettingInfo {
+  key: string;
+  group: string;
+  kind: "text" | "email" | "choice" | "integer" | "number" | "boolean" | "ontology";
+  label: string;
+  help: string;
+  options: (string | number)[];
+  min: number | null;
+  max: number | null;
+  default: unknown;
+  value: unknown;
+  changed: boolean;
+  section: string;
+}
+
+export interface SettingsAnswer {
+  settings: SettingInfo[];
+  note: string;
+  deployment?: "local" | "render";
+}
+
 export const api = {
   health: () => request<{ status: string; database?: string }>("/health"),
+
+  /** 401 with a wrong token; the deployment tells the UI whether INGESTION exists. */
+  authCheck: (bearer?: string, base?: string) =>
+    request<{ ok: boolean; deployment: "local" | "render" }>(
+      "/auth/check",
+      bearer === undefined ? {} : { headers: { Authorization: `Bearer ${bearer}` } },
+      base,
+    ),
+
+  chatSettings: () => request<SettingsAnswer>("/settings"),
+  saveChatSettings: (values: Record<string, unknown>) =>
+    request<SettingsAnswer>("/settings", { method: "PUT", body: JSON.stringify({ values }) }),
 
   ask: (body: AskRequest) =>
     request<AskResponse>("/qa", {
@@ -119,3 +177,64 @@ export const api = {
       `/conversations/${encodeURIComponent(iri)}`,
     ),
 };
+
+// ---- INGESTION (local installs only) --------------------------------------
+
+function ingest<T>(path: string, init: RequestInit = {}): Promise<T> {
+  return request<T>(path, init, getIngestionBase());
+}
+
+const post = (body?: unknown): RequestInit => ({
+  method: "POST",
+  body: JSON.stringify(body ?? {}),
+});
+
+export const ingestion = {
+  health: (base?: string) =>
+    request<{ status: string; service: string }>("/health", {}, base ?? getIngestionBase()),
+  info: () => ingest<import("./ingestTypes").Info>("/info"),
+  folders: (root: "documents" | "tables", path: string) =>
+    ingest<import("./ingestTypes").FolderListing>(
+      `/folders?root=${root}&path=${encodeURIComponent(path)}`,
+    ),
+  ontologies: () => ingest<{ name: string; sha256: string }[]>("/ontologies"),
+  settings: () => ingest<SettingsAnswer>("/settings"),
+  saveSettings: (values: Record<string, unknown>) =>
+    ingest<SettingsAnswer>("/settings", { method: "PUT", body: JSON.stringify({ values }) }),
+  plan: (o: import("./ingestTypes").RunOptions) =>
+    ingest<import("./ingestTypes").PlanAnswer>("/plan", post(o)),
+  start: (o: import("./ingestTypes").StartRequest) => ingest<{ run: string }>("/runs", post(o)),
+  runs: () => ingest<import("./ingestTypes").RunRow[]>("/runs"),
+  run: (id: string) => ingest<import("./ingestTypes").RunDetail>(`/runs/${id}`),
+  act: (id: string, action: string, body?: Record<string, unknown>) =>
+    ingest<{ output?: string; started?: boolean }>(`/runs/${id}/${action}`, post(body)),
+  ontology: (id: string, q: string, newOnly: boolean, offset = 0, limit = 200) =>
+    ingest<import("./ingestTypes").OntologyPage>(
+      `/runs/${id}/ontology?q=${encodeURIComponent(q)}&new_only=${newOnly}&offset=${offset}&limit=${limit}`,
+    ),
+  editOntology: (id: string, edits: import("./ingestTypes").Edit[]) =>
+    ingest<{ folder: string; changes: string[] }>(`/runs/${id}/ontology/edits`, post({ edits })),
+  owlAddress: (id: string) => `${getIngestionBase().replace(/\/$/, "")}/runs/${id}/ontology/merged.owl`,
+  uploadOwl: (id: string, file: File) =>
+    ingest<{ changes: string[]; unsupported: string[] }>(`/runs/${id}/ontology/merged.owl`, {
+      method: "PUT",
+      body: file,
+      headers: { "Content-Type": "application/rdf+xml" },
+    }),
+  documents: () => ingest<import("./ingestTypes").DocumentsAnswer>("/documents"),
+  deleteDocument: (iri: string, hard: boolean) =>
+    ingest<{ output: string }>(`/documents/${encodeURIComponent(iri)}?hard=${hard}`, { method: "DELETE" }),
+};
+
+/** Downloads a file that needs the token (a plain link cannot send it). */
+export async function downloadWithToken(url: string, filename: string): Promise<void> {
+  const resp = await fetch(url, { headers: { Authorization: `Bearer ${getBearer()}` } });
+  if (resp.status === 401) throw new UnauthorizedError();
+  if (!resp.ok) throw new ApiError(resp.status, await resp.text());
+  const blob = await resp.blob();
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(a.href);
+}

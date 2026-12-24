@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 import { Send } from "lucide-react";
@@ -9,13 +9,18 @@ import { LoadingSpinner } from "../components/LoadingSpinner";
 import { NotSaved } from "../components/NotSaved";
 import { TablesToggle, useTablesPreference } from "../components/TablesToggle";
 import type { Mode, TurnResponse } from "../api/types";
+import { useChatDefaults } from "../lib/chatDefaults";
 
 /** Asking a question creates a new conversation (so it shows up in
  * /conversations) and adds the first turn. */
 export function AskPage() {
   const navigate = useNavigate();
   const [question, setQuestion] = useState("");
+  const defaults = useChatDefaults();
   const [mode, setMode] = useState<Mode>("deep_research");
+  useEffect(() => {
+    if (defaults.mode) setMode(defaults.mode);
+  }, [defaults.mode]);
   const [tables, setTables] = useTablesPreference();
   const [result, setResult] = useState<TurnResponse | null>(null);
 
@@ -27,7 +32,7 @@ export function AskPage() {
       return api.conversationTurn(conv.iri, {
         question,
         mode,
-        max_cost_usd: 0.2,
+        ...defaults.request,
         use_structured_data: tables,
       });
     },

@@ -21,7 +21,9 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi_mcp import FastApiMCP
 
-from backend.app.api import browse, conversations as conv_routes, qa, trace
+from backend.app.api import browse, qa, trace
+from backend.app.api import conversations as conv_routes
+from backend.app.api import settings as settings_routes
 from backend.app.api.middleware.auth import BearerAuthMiddleware
 from backend.app.api.middleware.updating import GraphUpdatingMiddleware
 from backend.app.core.config import get_settings
@@ -52,8 +54,14 @@ app = FastAPI(
 
 log = logging.getLogger(__name__)
 _settings = get_settings()
-# Inside the login check: the status is not shown to callers without a token.
+# Middleware added last runs first. From the outside in: CORS, the token check,
+# the "updating" status. CORS outermost, so a 401 carries CORS headers too and a
+# browser reports a wrong token as one, not as "Failed to fetch". The status is
+# not shown to callers without a token.
 app.add_middleware(GraphUpdatingMiddleware)
+# Auth: every route except /health and the OpenAPI docs requires a
+# bearer token matching settings.bearer_token.
+app.add_middleware(BearerAuthMiddleware)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=_settings.frontend_origins,
@@ -61,9 +69,6 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
-# Auth: every route except /health and the OpenAPI docs requires a
-# bearer token matching settings.bearer_token.
-app.add_middleware(BearerAuthMiddleware)
 
 
 @app.get("/health", operation_id="health")
@@ -73,11 +78,21 @@ async def health() -> dict[str, str]:
     return {"status": "ok", "database": last_status()}
 
 
+@app.get("/auth/check", operation_id="auth_check")
+async def auth_check() -> dict[str, object]:
+    """Reached only with the right token (the middleware answers 401 otherwise):
+    the Settings popup checks a token with it. `deployment`: render or local."""
+    import os
+
+    return {"ok": True, "deployment": "render" if os.environ.get("RENDER") else "local"}
+
+
 # Phase 2 / Milestone H: GraphRAG routes.
 app.include_router(qa.router)
 app.include_router(conv_routes.router)
 app.include_router(trace.router)
 app.include_router(browse.router)
+app.include_router(settings_routes.router)
 
 class _QuotingFastApiMCP(FastApiMCP):
     """Percent-encode path parameters before httpx parses the URL.
@@ -114,6 +129,7 @@ mcp = _QuotingFastApiMCP(
     app,
     name="your-end-to-end-graphrag-implementation",
     description="Ontology + document GraphRAG operations exposed as MCP tools.",
-    exclude_operations=["health"],   # /health is not useful as an agent tool
+    # Not agent tools: health, the token check, and the user's settings.
+    exclude_operations=["health", "auth_check", "settings_get", "settings_put"],
 )
 mcp.mount_http()                     # MCP Streamable HTTP transport at /mcp

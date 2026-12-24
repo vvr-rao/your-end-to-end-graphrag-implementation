@@ -728,6 +728,89 @@ def test_guided_waits_for_the_ontology_and_applies_edits(short: Short) -> None:
     assert folder != short.merged and str(new) in (folder / "merged.json").read_text(encoding="utf-8")
 
 
+# --- the test in the working copy: never continued from with other settings ----
+
+TESTED = ["copy-database", "copy-for-test", "test: register-documents", "review-test", "register-documents",
+          "check-graph", "publish"]
+
+
+def _attempts(world: World, name: str) -> int:
+    return world.control("SELECT attempts FROM stages WHERE run_id = :r AND name = :n", r=world.run()["id"], n=name)[0][
+        "attempts"]
+
+
+def _before(world: Short) -> int:
+    """Documents the graph had before the run (the test database may hold some)."""
+    return int(world.sql("SELECT count(*) FROM graphrag.documents", urlparse(DSN).path[1:]))
+
+
+def _work_documents(world: Short) -> int:
+    """Documents the run has added to its working copy so far."""
+    from backend.app.ingestion.databases import names
+
+    work = names(GRAPH, world.run()["id"])["work"]
+    return int(world.sql("SELECT count(*) FROM graphrag.documents", work)) - _before(world)
+
+
+def _finished_once(world: Short) -> None:
+    """Every document once in the live graph (a document the test database already
+    held from the same file is updated, not added twice)."""
+    assert world.sql("SELECT count(*) FROM graphrag.documents") == 3
+    assert world.sql("SELECT count(DISTINCT file_path) FROM graphrag.documents") == 3
+
+
+def test_a_rejected_test_is_discarded_and_run_again(short: Short) -> None:
+    assert short.begin(TESTED, guided=True) == 3
+    assert short.run()["problem"]["stage"] == "review-test" and short.run()["plan"]["test_in_working_copy"]
+    assert _work_documents(short) == 2
+    assert short.ingest("reject-test") == 3  # run again, and waiting for the review again
+    assert short.run()["problem"]["stage"] == "review-test"
+    assert _attempts(short, "copy-database") == 2 and _attempts(short, "test: register-documents") == 2
+    assert _work_documents(short) == 2  # a fresh copy: the first test's documents are gone, not doubled
+    assert any("runs again: you rejected" in e["message"] for e in short.control("SELECT message FROM events"))
+    assert short.ingest("approve") == 0
+    _finished_once(short)
+    assert short.ingest("reject-test") == 1  # only while its review is waiting
+
+
+def test_a_test_made_with_other_settings_is_never_continued_from(short: Short) -> None:
+    assert short.begin(TESTED, guided=True) == 3
+    models = Path(short.run()["folder"]) / "models.yaml"
+    changed = yaml.safe_load(models.read_text(encoding="utf-8"))
+    next(iter(changed["tasks"].values()))["temperature"] = 0.7
+    models.write_text(yaml.safe_dump(changed), encoding="utf-8")
+    # Approving the old test does not carry over: it runs again and waits for a new review.
+    assert short.ingest("approve") == 3
+    assert short.run()["problem"]["stage"] == "review-test"
+    assert _attempts(short, "copy-database") == 2 and _attempts(short, "test: register-documents") == 2
+    assert any("changed after its test" in e["message"] for e in short.control("SELECT message FROM events"))
+    assert short.ingest("approve") == 0
+    _finished_once(short)
+
+
+def test_fewer_requests_at_a_time_is_not_another_setting(short: Short) -> None:
+    """The engine itself lowers `concurrency` under memory pressure: speed, not results."""
+    assert short.begin(TESTED, guided=True) == 3
+    path = Path(short.run()["folder"]) / "config.yaml"
+    config = yaml.safe_load(path.read_text(encoding="utf-8"))
+    config["concurrency"] = {k: 3 for k in config["concurrency"]}
+    path.write_text(yaml.safe_dump(config), encoding="utf-8")
+    assert short.ingest("approve") == 0
+    assert _attempts(short, "copy-database") == 1 and _attempts(short, "test: register-documents") == 1
+    _finished_once(short)
+
+
+def test_a_test_in_a_separate_copy_runs_again_alone(short: Short) -> None:
+    """The working copy has nothing of the test, so only the test is repeated."""
+    short.configure(test_in_working_copy_from=1.1)
+    assert short.begin(TESTED, guided=True) == 3
+    assert not short.run()["plan"]["test_in_working_copy"]
+    assert short.ingest("reject-test") == 3
+    assert _attempts(short, "copy-database") == 1 and _attempts(short, "test: register-documents") == 2
+    assert short.ingest("approve") == 0
+    _finished_once(short)
+
+
 def test_guided_never_decides_by_itself(short: Short) -> None:
     assert short.start("--ontology-folder", short.merged, ontology=False) == 1
     assert short.start("--ontology-folder", short.merged, "--choose-for-me", ontology=False) == 1  # no spending limit

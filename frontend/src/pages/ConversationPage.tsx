@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useParams, Link } from "react-router-dom";
 import { Send } from "lucide-react";
@@ -8,13 +8,18 @@ import { LoadingSpinner } from "../components/LoadingSpinner";
 import { NotSaved } from "../components/NotSaved";
 import { TablesToggle, useTablesPreference } from "../components/TablesToggle";
 import type { ConversationTurn, Mode } from "../api/types";
+import { useChatDefaults } from "../lib/chatDefaults";
 
 export function ConversationPage() {
   const { iri = "" } = useParams<{ iri: string }>();
   const decoded = decodeURIComponent(iri);
   const qc = useQueryClient();
   const [followUp, setFollowUp] = useState("");
+  const defaults = useChatDefaults();
   const [mode, setMode] = useState<Mode>("deep_research");
+  useEffect(() => {
+    if (defaults.mode) setMode(defaults.mode);
+  }, [defaults.mode]);
   const [tables, setTables] = useTablesPreference();
 
   const conv = useQuery({
@@ -27,7 +32,7 @@ export function ConversationPage() {
       api.conversationTurn(decoded, {
         question: followUp,
         mode,
-        max_cost_usd: 0.2,
+        ...defaults.request,
         use_structured_data: tables,
       }),
     onSuccess: () => {

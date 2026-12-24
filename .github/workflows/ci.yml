@@ -80,6 +80,66 @@ jobs:
           systemd-run --user --scope -q -p MemoryMax=1G -p MemorySwapMax=0 \
             uv run --python 3.12 pytest -rs -s backend/tests/baseline/test_ingest_run.py -k larger_than_memory
 
+  # The web app: its production build, then Playwright in Chrome.
+  #   mocked: every screen, review gate and error action against invented answers;
+  #   live:   the real CHAT and INGESTION services with fake provider keys and no
+  #           .env; no key may appear in a page, storage, the console, any request
+  #           or reply, or the servers' logs. A plan makes no model call: nothing paid.
+  ui:
+    name: web app (Playwright)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg17
+        env:
+          POSTGRES_USER: yegi
+          POSTGRES_PASSWORD: yegi
+          POSTGRES_DB: yegi_e2e_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U yegi -d yegi_e2e_test"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - name: Set up Python
+        run: uv python install 3.12
+      - name: Install dependencies
+        run: uv sync --dev --python 3.12
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install the web app's packages and Chrome
+        working-directory: frontend
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+      - name: Build the web app
+        working-directory: frontend
+        run: npm run build
+      - name: Mocked screens
+        working-directory: frontend
+        run: npx playwright test --project=mocked
+      - name: Live services with fake keys
+        env:
+          E2E_DSN: postgresql://yegi:yegi@localhost:5432/yegi_e2e_test
+        run: bash scripts/ci/ui_live.sh
+      - name: Keep the report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: |
+            frontend/playwright-report
+            frontend/test-results
+          retention-days: 7
+
   cross-platform-helpers:
     # Verify the cross-platform skill helpers + durable-run harness on all three
     # OSes. Scoped to the helper tests (not the full suite) so it proves the
@@ -182,6 +242,8 @@ jobs:
           backend/tests/unit/test_csv_problems.py
           backend/tests/unit/test_rented_models.py
           backend/tests/unit/test_chat_module_boundary.py
+          backend/tests/unit/test_auth_cors.py
+          backend/tests/unit/test_ingestion_api.py
 
       # Baseline of today's behaviour: presets, cache keys, CLI flags, REST and
       # MCP surface, a small ontology build, and known defects (strict xfail).

@@ -123,6 +123,7 @@ class Engine:
         try:
             await self.control.update(self.id, status="running", problem=None)
             await self._verify_resumable()
+            await self._retest_if_stale()
             await self.control.close_open_charges(self.id)
             config = yaml.safe_load((self.folder / "config.yaml").read_text(encoding="utf-8")) or {}
             limits = (config.get("ingestion") or {}).get("stage_limits_usd") or {}
@@ -188,6 +189,42 @@ class Engine:
                         con, self.names["previous"]):
                     raise Stop("failed", "error", f"The working copy {self.names['work']} is gone. "
                                                   "End this run with `ingest cancel` and start again.")
+
+    async def _retest_if_stale(self) -> None:
+        """Never continue from a test made with other settings: when the run's plan
+        or settings changed after its test, or the test was rejected, the test's
+        results are discarded (with the working copy when the test ran in it, or
+        when later steps already used them) and the test runs again."""
+        if self.state.get("published") or not (made := self.state.get("test_fingerprint")):
+            return
+        why = self.state.get("retest")
+        if why is None and made != results_fingerprint(self.plan, self.folder):
+            why = "the run's plan or settings changed after its test"
+        if why is None:
+            return
+        if not self.copies:
+            raise Stop("failed", "error", f"The test must run again ({why}), but it was written into the graph itself "
+                                          "(this server cannot hold a copy), so it cannot be taken back. End this run "
+                                          f"with `ingest cancel {self.id}`; restore the graph from a backup if needed.")
+        rows = await self.control.stages(self.id)
+        names = [r["name"] for r in rows]
+        done = {r["name"] for r in rows if r["status"] in ("completed", "completed with warnings", "skipped")}
+        after_test = names[names.index("review-test") + 1:] if "review-test" in names else []
+        whole = self.test_in_work or bool(done & set(after_test))
+        start = names.index("copy-database" if whole else "copy-for-test")
+        async with databases.admin(self.live) as con:
+            await databases.drop(con, self.names["smoke"])
+            if whole:
+                await databases.drop(con, self.names["work"])
+        for name in names[start:]:
+            await self.control.end_stage(self.id, name, "pending")
+        await self.control.all("DELETE FROM approvals WHERE run_id = :r AND kind = 'review-test'", r=self.id)
+        self.state = {k: v for k, v in self.state.items()
+                      if k not in ("retest", "test_fingerprint", "test_documents", *(("copied",) if whole else ()))}
+        await self.control.all("UPDATE runs SET state = state - 'retest' - 'test_fingerprint' - 'test_documents'"
+                               + (" - 'copied'" if whole else "") + " WHERE id = :r", r=self.id)
+        await self.control.event(self.id, "retest", f"The test runs again: {why}. Its results were discarded"
+                                 + (", with the working copy." if whole else "."))
 
     async def _release_gpu(self, why: str) -> None:
         """Never raises: a GPU that cannot be confirmed stopped is told about loudly instead."""
@@ -607,7 +644,8 @@ class Engine:
         chosen = fresh[:self.plan["test_documents"]]
         where = ("in the working copy: the full run continues from it, so its work is not paid for again"
                  if self.copies and self.test_in_work else "in a separate copy")
-        return Check(True, f"the test uses {len(chosen)} documents, {where}", state={"test_documents": chosen})
+        return Check(True, f"the test uses {len(chosen)} documents, {where}", state={
+            "test_documents": chosen, "test_fingerprint": results_fingerprint(self.plan, self.folder)})
 
     async def _check_graph(self) -> Check:
         if problems := await databases.broken(self.work_dsn):
@@ -675,6 +713,26 @@ class Engine:
         await set_status(True, "The knowledge graph is being updated.")
         await self.remember(chat_stopped=True)
         await self.control.event(self.id, "chat", "CHAT is stopped until the graph is complete")
+
+
+# Plan entries that do not change what a stage writes: the limit, where the files
+# are mounted, what was shown about the run. Anything else that changes after the
+# test makes its results stale.
+_NOT_RESULTS = frozenset({"max_cost_usd", "sources", "estimate", "gpu", "readiness", "sample", "decisions",
+                          "figures", "limits", "quota_bytes", "batch_size", "accept_ontologies", "output"})
+
+
+def results_fingerprint(plan: dict[str, Any], folder: Path) -> str:
+    """What a test's results depend on: the plan, and the run's settings except
+    `concurrency` (the engine lowers it under memory pressure; it changes the speed,
+    not the results)."""
+    import hashlib
+
+    config = yaml.safe_load((folder / "config.yaml").read_text(encoding="utf-8")) or {}
+    config.pop("concurrency", None)
+    models = yaml.safe_load((folder / "models.yaml").read_text(encoding="utf-8")) or {}
+    used = {k: v for k, v in plan.items() if k not in _NOT_RESULTS}
+    return hashlib.sha256(json.dumps([used, config, models], sort_keys=True, default=str).encode()).hexdigest()
 
 
 _PAUSE = {"gpu", "credit", "key", "model", "outage", "request", "budget", "price", "memory", "killed", "disk",
