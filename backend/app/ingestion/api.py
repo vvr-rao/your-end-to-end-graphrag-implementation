@@ -597,31 +597,132 @@ async def download_owl(run_id: str) -> FileResponse:
     return FileResponse(folder / "merged.owl", media_type="application/rdf+xml", filename=f"{folder.name}.owl")
 
 
+# Measured: parsing RDF/XML with rdflib takes about 8 times the file's size in
+# memory (a 21 MB merged.owl: 167 MB). Comparing an upload holds two graphs, the
+# reference copy and the upload, so the limit leaves room for both.
+OWL_MEMORY_PER_BYTE = 10
+OWL_MEMORY_SHARE = 0.8         # of the memory free now; the rest stays for running runs
+OWL_UPLOAD_MAX = 500 * 2**20   # whatever the memory
+OWL_UNKNOWN_MEMORY = 100 * 2**20  # when free memory cannot be read
+_UPLOADS = asyncio.Lock()      # one comparison at a time: two would need twice the memory
+
+
+def _mb(n: int) -> str:
+    return f"{n / 2**20:,.0f} MB" if n < 2**30 else f"{n / 2**30:,.1f} GB"
+
+
+def free_memory() -> int | None:
+    """Bytes free for this service now: the container's limit minus what it uses,
+    when it has one, and never more than the host has free. None when unknown."""
+    from backend.app.ingestion import machine
+
+    host = machine.host_memory()
+    group = machine.container()
+    if group is not None and group.memory_limit:
+        used = machine.memory_used(group) if group.memory_file else group.memory_used
+        free = group.memory_limit - (used or 0)
+        return max(0, min(free, host[0]) if host else free)
+    return host[0] if host else None
+
+
+def _reference_size(folder: Path) -> int:
+    """Uncompressed size of the copy an upload is compared with."""
+    from backend.app.services import folder_io
+
+    exported = folder / folder_io.EXPORTED_OWL
+    if exported.exists():
+        with exported.open("rb") as fh:  # gzip keeps the size (mod 4 GB) in its last 4 bytes
+            fh.seek(-4, os.SEEK_END)
+            return int.from_bytes(fh.read(4), "little")
+    owl = folder / folder_io.MERGED_OWL
+    return owl.stat().st_size if owl.exists() else 0
+
+
+def owl_upload_limit(folder: Path) -> tuple[int, str]:
+    """(largest upload in bytes, why). Set by the memory free now."""
+    free = free_memory()
+    if free is None:
+        return OWL_UNKNOWN_MEMORY, "the free memory cannot be read here"
+    limit = int(free * OWL_MEMORY_SHARE / OWL_MEMORY_PER_BYTE) - _reference_size(folder)
+    why = (f"{_mb(free)} of memory is free in the ingestion service, and comparing an OWL file with the "
+           f"ontology under review holds both in memory, about {OWL_MEMORY_PER_BYTE} times their size")
+    return max(0, min(limit, OWL_UPLOAD_MAX)), why
+
+
+def _too_large(size: int | None, limit: int, why: str) -> HTTPException:
+    this = f"This file is {_mb(size)}" if size is not None else "This file is larger than that"
+    return HTTPException(status.HTTP_413_CONTENT_TOO_LARGE,
+                         f"{this}; at most {_mb(limit)} can be compared now: {why}. Give the ingestion container "
+                         f"more memory (Docker Desktop: Settings, Resources), stop other programs, or make the "
+                         f"changes with reject, rename and move on this page.")
+
+
+def _place(source: Path, target: Path) -> None:
+    """Put `source` at `target` in one step, also from another disk or volume."""
+    import shutil
+
+    try:
+        os.replace(source, target)
+    except OSError:  # another device: copy next to the target, then rename
+        nearby = target.with_name(target.name + ".upload")
+        shutil.copyfile(source, nearby)
+        os.replace(nearby, target)
+        source.unlink(missing_ok=True)
+
+
 @router.put("/runs/{run_id}/ontology/merged.owl")
 async def upload_owl(run_id: str, request: Request) -> dict[str, Any]:
-    """The file edited in Protégé. It must parse; the changes are listed, and
-    applied only when the review is approved with apply_edits."""
-    from rdflib import Graph
+    """The file edited in Protégé. Streamed to a file in the run's folder (never
+    held in memory), refused above what the memory free now can compare, and read
+    once, by the comparison. The changes are listed, and applied only when the
+    review is approved with apply_edits; a file that cannot be read leaves the
+    ontology as it was."""
+    import secrets
 
+    from backend.app.services import folder_io
     from backend.app.services.ontology_edits import OntologyEditError, find_edits
 
-    _, folder = await _reviewed(run_id, editing=True)
-    body = await request.body()
-    if not body or len(body) > 500 * 2**20:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Send the OWL file (at most 500 MB).")
-    try:
-        Graph().parse(data=body, format="xml")
-    except Exception as exc:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, f"This is not an OWL (RDF/XML) file: {exc}") from exc
-    target = folder / "merged.owl"
-    temporary = target.with_suffix(".upload")
-    temporary.write_bytes(body)
-    os.replace(temporary, target)
-    try:
-        changes = find_edits(folder)
-    except OntologyEditError as exc:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(exc)) from exc
-    return {"changes": changes.lines(), "unsupported": list(changes.unsupported)}
+    row, folder = await _reviewed(run_id, editing=True)
+    limit, why = owl_upload_limit(folder)
+    declared = request.headers.get("content-length")
+    if declared and declared.isdigit() and int(declared) > limit:
+        raise _too_large(int(declared), limit, why)
+    if _UPLOADS.locked():
+        raise HTTPException(status.HTTP_409_CONFLICT, "Another OWL file is being compared; try again when it is done.")
+    async with _UPLOADS:
+        run_folder = Path(row["folder"])
+        run_folder.mkdir(parents=True, exist_ok=True)
+        received = run_folder / f"upload-{secrets.token_hex(4)}.owl.part"
+        size = 0
+        try:
+            with received.open("wb") as out:
+                async for piece in request.stream():
+                    size += len(piece)
+                    if size > limit:
+                        raise _too_large(None, limit, why)
+                    out.write(piece)
+            if size == 0:
+                raise HTTPException(status.HTTP_400_BAD_REQUEST, "Send the OWL file.")
+            target = folder / folder_io.MERGED_OWL
+            before = target.with_name(target.name + ".before-upload")
+            if target.exists():
+                os.replace(target, before)
+            try:
+                await run_in_threadpool(_place, received, target)
+                changes = await run_in_threadpool(find_edits, folder)
+            except OntologyEditError as exc:
+                if before.exists():
+                    os.replace(before, target)
+                raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT,
+                                    f"This is not an OWL (RDF/XML) file YEGI can compare: {exc}") from exc
+            except BaseException:
+                if before.exists():
+                    os.replace(before, target)
+                raise
+            before.unlink(missing_ok=True)
+        finally:
+            received.unlink(missing_ok=True)
+    return {"changes": changes.lines(), "unsupported": list(changes.unsupported), "size": size}
 
 
 # --- routes: documents ------------------------------------------------------------------

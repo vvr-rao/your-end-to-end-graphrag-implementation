@@ -207,3 +207,139 @@ def test_chat_settings_are_not_mcp_tools() -> None:
 
     names = {t.name for t in mcp.tools}
     assert not names & {"settings_get", "settings_put", "auth_check"}
+
+
+# --- the OWL file edited in Protégé -------------------------------------------------
+
+OWL = b"""<?xml version="1.0"?>
+<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns:owl="http://www.w3.org/2002/07/owl#">
+  <owl:Class rdf:about="https://example.org/onto#%s"/>
+</rdf:RDF>
+"""
+
+
+@pytest.fixture
+def review(client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """A run waiting at its ontology review, without a database: its ontology
+    folder and its run folder, and a comparison that records what it saw."""
+    import backend.app.ingestion.api as api
+    from backend.app.services import ontology_edits
+
+    ontology, run = tmp_path / "v1-expand-only", tmp_path / "runs" / "r1"
+    ontology.mkdir()
+    (ontology / "merged.owl").write_bytes(OWL % b"Before")
+
+    async def reviewed(run_id: str, *, editing: bool):
+        return {"id": run_id, "folder": str(run)}, ontology
+
+    seen: dict = {}
+
+    class Changes:
+        unsupported: list = []
+
+        def lines(self) -> list[str]:
+            return ["one change"]
+
+    def compare(folder: Path):
+        seen["owl"] = (folder / "merged.owl").read_bytes()
+        if b"rdf:RDF" not in seen["owl"]:
+            raise ontology_edits.OntologyEditError("merged.owl cannot be read")
+        return Changes()
+
+    monkeypatch.setattr(api, "_reviewed", reviewed)
+    monkeypatch.setattr(ontology_edits, "find_edits", compare)
+    monkeypatch.setattr(api, "free_memory", lambda: 1024 * 2**20)
+    return {"client": client, "ontology": ontology, "run": run, "seen": seen, "api": api}
+
+
+def _put(review: dict, body, **headers: str):
+    return review["client"].put("/runs/r1/ontology/merged.owl", content=body,
+                                headers={"Authorization": f"Bearer {TOKEN}", **headers})
+
+
+def test_an_upload_is_streamed_to_the_run_folder_and_compared(review: dict, monkeypatch: pytest.MonkeyPatch) -> None:
+    from starlette.requests import Request
+
+    async def whole(self):  # the whole body in memory: what a large file must never cost
+        raise AssertionError("the upload was read into memory")
+
+    monkeypatch.setattr(Request, "body", whole)
+    written = []
+    real_open = Path.open
+
+    def opened(self: Path, mode: str = "r", *a, **k):
+        if "w" in mode and self.suffix == ".part":
+            written.append(self.parent)
+        return real_open(self, mode, *a, **k)
+
+    monkeypatch.setattr(Path, "open", opened)
+    r = _put(review, OWL % b"After")
+    assert r.status_code == 200, r.text
+    assert r.json()["changes"] == ["one change"] and r.json()["size"] == len(OWL % b"After")
+    assert written == [review["run"]]  # streamed to a file in the run's folder
+    assert review["seen"]["owl"] == OWL % b"After"  # and compared from the file
+    assert (review["ontology"] / "merged.owl").read_bytes() == OWL % b"After"
+    assert not list(review["run"].glob("*.part")) and not list(review["ontology"].glob("*.before-upload"))
+
+
+def test_an_upload_larger_than_memory_allows_is_refused_before_it_is_read(review: dict,
+                                                                         monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(review["api"], "free_memory", lambda: 10 * 2**20)  # 10 MB free -> at most ~0.8 MB
+    big = OWL % (b"x" * (2 * 2**20))
+    r = _put(review, big)
+    assert r.status_code == 413
+    said = r.json()["detail"]
+    assert "This file is 2 MB" in said and "at most 1 MB" in said and "10 MB of memory is free" in said
+    assert "more memory" in said
+    assert (review["ontology"] / "merged.owl").read_bytes() == OWL % b"Before"
+    assert "owl" not in review["seen"]  # never compared
+
+
+def test_an_upload_without_its_size_is_stopped_at_the_limit(review: dict, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(review["api"], "free_memory", lambda: 10 * 2**20)
+    sent = []
+
+    def pieces():
+        for _ in range(64):  # 4 MB in all, in 64 KB pieces, with no Content-Length
+            sent.append(1)
+            yield b"x" * 65536
+
+    r = _put(review, pieces())
+    assert r.status_code == 413 and "larger than that" in r.json()["detail"]
+    assert not list(review["run"].glob("*.part"))
+    assert (review["ontology"] / "merged.owl").read_bytes() == OWL % b"Before"
+
+
+def test_a_file_that_cannot_be_read_leaves_the_ontology_as_it_was(review: dict) -> None:
+    r = _put(review, b"not an ontology")
+    assert r.status_code == 422 and "cannot be read" in r.json()["detail"]
+    assert (review["ontology"] / "merged.owl").read_bytes() == OWL % b"Before"
+    assert not list(review["run"].glob("*.part")) and not list(review["ontology"].glob("*.before-upload"))
+
+
+def test_the_upload_limit_follows_the_free_memory(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import gzip
+
+    import backend.app.ingestion.api as api
+    from backend.app.ingestion import machine
+
+    folder = tmp_path / "v1"
+    folder.mkdir()
+    with gzip.open(folder / "merged.exported.owl.gz", "wb") as fh:  # the reference copy: 20 MB unpacked
+        fh.write(b"x" * (20 * 2**20))
+    monkeypatch.setattr(api, "free_memory", lambda: 1024 * 2**20)
+    limit, why = api.owl_upload_limit(folder)
+    assert limit == int(1024 * 2**20 * 0.8 / 10) - 20 * 2**20 and "1.0 GB of memory is free" in why
+    monkeypatch.setattr(api, "free_memory", lambda: 64 * 2**30)
+    assert api.owl_upload_limit(folder)[0] == 500 * 2**20  # never above 500 MB
+    monkeypatch.setattr(api, "free_memory", lambda: None)
+    assert api.owl_upload_limit(folder) == (100 * 2**20, "the free memory cannot be read here")
+    monkeypatch.setattr(api, "free_memory", lambda: 100 * 2**20)
+    assert api.owl_upload_limit(folder)[0] == 0  # the reference copy alone fills it
+
+    # The container's limit counts, not the host's memory.
+    monkeypatch.undo()
+    monkeypatch.setattr(machine, "host_memory", lambda *a: (8 * 2**30, 16 * 2**30))
+    monkeypatch.setattr(machine, "container", lambda *a: machine.Container(
+        memory_limit=2**30, memory_used=600 * 2**20, cpus=None, oom_kills=0, version="v2"))
+    assert api.free_memory() == 2**30 - 600 * 2**20

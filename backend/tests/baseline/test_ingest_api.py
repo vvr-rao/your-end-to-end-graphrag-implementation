@@ -103,6 +103,18 @@ def test_ontology_edits_need_a_waiting_review_and_make_a_new_folder(short: Short
     owl = api.get(f"/runs/{run['id']}/ontology/merged.owl", headers=AUTH)
     assert owl.status_code == 200 and b"Renamed by the test" in owl.content
 
+    # The file edited in Protégé: streamed, compared for real, and a file that
+    # cannot be read leaves the ontology as it was.
+    edited = owl.content.replace(b"Renamed by the test", b"Renamed in Protege")
+    up = api.put(f"/runs/{run['id']}/ontology/merged.owl", headers=AUTH, content=edited)
+    assert up.status_code == 200, up.text
+    assert any("Renamed in Protege" in line for line in up.json()["changes"])
+    bad = api.put(f"/runs/{run['id']}/ontology/merged.owl", headers=AUTH, content=b"<rdf:RDF")
+    assert bad.status_code == 422 and (folder / "merged.owl").read_bytes() == edited
+    assert not list(Path(run["folder"]).glob("*.part")) and not list(folder.glob("*.before-upload"))
+    again = api.put(f"/runs/{run['id']}/ontology/merged.owl", headers=AUTH, content=owl.content)
+    assert again.status_code == 200 and again.json()["changes"] == []  # as exported: nothing to apply
+
     assert short.ingest("approve") == 0  # the run goes on with the edited folder
     assert api.post(f"/runs/{run['id']}/ontology/edits", headers=AUTH, json={"edits": edits}).status_code == 409
 
