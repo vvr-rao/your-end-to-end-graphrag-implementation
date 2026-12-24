@@ -258,6 +258,17 @@ def test_reports_go_to_a_volume_the_image_user_can_write() -> None:
     assert "for v in cache runs ontologies build" in (ROOT / "docker" / "backup.sh").read_text(encoding="utf-8")
 
 
+def test_uploaded_files_live_in_a_volume_that_is_backed_up() -> None:
+    services = COMPOSE["services"]
+    assert services["ingestion"]["environment"]["YEGI_UPLOADS_DIR"] == "/data/staging"
+    assert any(str(v).endswith(":/data/staging") for v in services["ingestion"]["volumes"])
+    assert "yegi_staging:/volumes/staging:ro" in services["backup"]["volumes"]
+    assert "yegi_staging:/volumes/staging" in services["restore"]["volumes"]
+    assert "for v in cache runs ontologies build staging" in (ROOT / "docker" / "backup.sh").read_text(encoding="utf-8")
+    ingestion = dict(_stages(BACKEND))["ingestion"]
+    assert "/data/staging" in ingestion  # made in the image, owned by its user
+
+
 def test_the_ingestion_image_has_modal_and_chat_does_not() -> None:
     stages = dict(_stages(BACKEND))
     assert "--extra modal" in stages["ingestion-packages"]

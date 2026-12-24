@@ -21,6 +21,8 @@ export interface RunOptions {
   mode: Mode;
   documents?: string | null;
   tables?: string | null;
+  documents_root?: "documents" | "uploads";
+  tables_root?: "tables" | "uploads";
   ontology: "core" | "folder" | "current";
   ontology_folder?: string | null;
   ontology_mode?: "keep" | "expand-only" | "prune-expand" | null;
@@ -200,6 +202,34 @@ export interface DeletionImpact {
   entities_kept_by: Record<string, number>;
   relationships_removed: number;
   relationships_kept: number;
+  effects: string[];
+}
+
+export interface UploadsAnswer {
+  root: string;
+  folders: { name: string; size: number; files: { name: string; size: number }[] }[];
+  largest_file: number;
+  free: number | null;
+}
+
+export interface TableRow {
+  name: string;
+  source: string | null;
+  rows: number | null;
+  columns: number;
+  queries: number;
+  description: string;
+  loaded: boolean;
+  created_at: string | null;
+}
+
+export interface TableImpact {
+  name: string;
+  source: string | null;
+  rows: number | null;
+  queries: number;
+  links: Record<string, number>;
+  saved_answers: number;
   effects: string[];
 }
 

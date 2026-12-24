@@ -320,6 +320,39 @@ async def _finished(c: Context, report: dict[str, Any]) -> Check:
     return Check(True, "done")
 
 
+# --- table metadata review (GUIDED) ---------------------------------------------
+
+TABLE_METADATA = "table-metadata"  # in the run's folder: one Markdown file per table
+
+
+def table_metadata_files(folder: Path) -> dict[str, str]:
+    """file name -> sha256 of the review folder's Markdown files."""
+    from backend.app.services.versioning import sha256_of_file
+
+    where = folder / TABLE_METADATA
+    return {p.name: sha256_of_file(p) for p in sorted(where.glob("*.md"))} if where.is_dir() else {}
+
+
+def changed_table_metadata(folder: Path, exported: dict[str, str]) -> list[str]:
+    """The files changed since the export (a removed file counts as unchanged:
+    removing a file never removes a table)."""
+    now = table_metadata_files(folder)
+    return [name for name, sha in now.items() if exported.get(name) != sha]
+
+
+async def _table_metadata_exported(c: Context, report: dict[str, Any]) -> Check:
+    files = table_metadata_files(c.folder)
+    return Check(bool(files), f"{len(files)} tables written to {c.folder / TABLE_METADATA}" if files
+                 else "no table metadata was written", state={"table_metadata": files, "table_metadata_apply": False})
+
+
+def _no_table_edits(c: Context) -> str | None:
+    # Only the files changed since they were written (and checked when approved).
+    if not c.state.get("table_metadata_apply"):
+        return "no changes to apply"
+    return None if changed_table_metadata(c.folder, c.state.get("table_metadata") or {}) else "no changes to apply"
+
+
 # --- the whole list ---------------------------------------------------------
 
 EVALUATION_REPORT = "evaluation-questions.json"  # in the run's folder
@@ -337,6 +370,12 @@ COMMANDS: dict[str, Stage] = {
         _table_classes),
     "load-table-classes": Stage(_load_ontology, _ontology_loaded, skip=_no_table_classes),
     "relink-tables": Stage(lambda c: ["table-metadata-refine", "--relink"], _finished, skip=_no_table_classes),
+    "export-table-metadata": Stage(lambda c: ["table-metadata-export", "-o", str(c.folder / TABLE_METADATA)],
+                                   _table_metadata_exported),
+    # Checked again when approved (a dry run); applied only with your --apply-edits.
+    "apply-table-metadata": Stage(lambda c: ["table-metadata-import", *(
+        str(c.folder / TABLE_METADATA / n) for n in changed_table_metadata(c.folder, c.state.get("table_metadata") or {}))],
+                                  _finished, skip=_no_table_edits),
     "enrich-time": Stage(lambda c: ["enrich-time"], _dates_linked),
     "enrich-geo": Stage(lambda c: ["enrich-geo"], _places_linked),
     "embed-relationships": Stage(lambda c: ["embed-relationships"], _relationships_embedded),
@@ -373,6 +412,8 @@ def stage_names(plan: dict[str, Any]) -> list[str]:
     if plan["test_run"]:
         out += ["copy-for-test", *[TEST + s for s in build], "review-test"]
     out += build
+    if tables and plan.get("mode") == "guided":  # required in GUIDED; CHOOSE FOR ME uses the checked catalog as is
+        out += ["export-table-metadata", "review-table-metadata", "apply-table-metadata"]
     if plan["classes_from_tables"]:
         out += ["add-table-classes", "review-table-classes", "load-table-classes", "relink-tables"]
     out += ["mine-aliases", "graph-stats"]

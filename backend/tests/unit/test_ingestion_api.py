@@ -540,3 +540,96 @@ def test_restore_and_the_deletion_preview_wait_for_an_unfinished_run(client: Tes
     _fake(monkeypatch, FakeControl({}))
     refused = client.post(f"/documents/{path}/restore", headers=auth)
     assert refused.status_code == 409 and "replaced by a newer version" in refused.json()["detail"]
+
+
+# --- files uploaded in the browser ---------------------------------------------------
+
+AUTH = {"Authorization": f"Bearer {TOKEN}"}
+
+
+@pytest.fixture
+def uploads(client: TestClient, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
+    import backend.app.ingestion.api as api
+
+    root = tmp_path / "uploads"
+    monkeypatch.setenv("YEGI_UPLOADS_DIR", str(root))
+    monkeypatch.setattr(api, "upload_limits", lambda: (1000, 0))
+
+    async def nobody(folder: Path) -> list[str]:
+        return []
+
+    monkeypatch.setattr(api, "_runs_reading", nobody)
+    return root
+
+
+def test_an_upload_is_streamed_to_its_folder_and_never_replaces_a_file(client: TestClient, uploads: Path) -> None:
+    r = client.put("/uploads/batch 1/report.pdf", content=b"%PDF-1.4 hello", headers=AUTH)
+    assert r.status_code == 200 and r.json()["size"] == 14
+    assert (uploads / "batch 1" / "report.pdf").read_bytes() == b"%PDF-1.4 hello"
+    again = client.put("/uploads/batch 1/report.pdf", content=b"other", headers=AUTH)
+    assert again.status_code == 409 and (uploads / "batch 1" / "report.pdf").read_bytes() == b"%PDF-1.4 hello"
+    listed = client.get("/uploads", headers=AUTH).json()
+    assert listed["folders"] == [{"name": "batch 1", "files": [{"name": "report.pdf", "size": 14}], "size": 14}]
+    assert [p.name for p in (uploads / "batch 1").iterdir()] == ["report.pdf"]  # no part file left
+    folder = client.get("/folders", params={"root": "uploads", "path": "batch 1"}, headers=AUTH).json()
+    assert folder["files"]["pdf"] == 1
+    assert client.delete("/uploads/batch 1/report.pdf", headers=AUTH).status_code == 200
+    assert client.delete("/uploads/batch 1", headers=AUTH).status_code == 200 and not (uploads / "batch 1").exists()
+
+
+@pytest.mark.parametrize("path", ["/uploads/a/..%2F..%2Fescape.pdf", "/uploads/..%2Fx/a.pdf", "/uploads/a/.hidden.pdf",
+                                  "/uploads/a/run.exe", "/uploads/a/b%5Cc.pdf", "/uploads/a/c%3A.pdf"])
+def test_names_that_could_leave_the_folder_or_hide_are_refused(client: TestClient, uploads: Path, path: str,
+                                                              tmp_path: Path) -> None:
+    r = client.put(path, content=b"x", headers=AUTH)
+    assert r.status_code in (400, 404), r.text
+    written = [p for p in tmp_path.rglob("*") if p.is_file() and p.suffix in (".pdf", ".exe")
+               and p != tmp_path / "documents" / "reports" / "a.pdf"]
+    assert written == []
+
+
+def test_a_file_too_large_is_refused_and_nothing_is_kept(client: TestClient, uploads: Path) -> None:
+    def chunks():
+        for _ in range(3):
+            yield b"x" * 600
+
+    r = client.put("/uploads/a/big.txt", content=chunks(), headers=AUTH)  # streamed, no length given
+    assert r.status_code == 413 and "upload_max_mb" in r.json()["detail"]
+    assert list((uploads / "a").iterdir()) == []
+    declared = client.put("/uploads/a/big.txt", content=b"x" * 1500, headers=AUTH)
+    assert declared.status_code == 413
+
+
+def test_the_disk_reserve_lowers_the_limit(client: TestClient, uploads: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import shutil
+
+    import backend.app.ingestion.api as api
+
+    free = shutil.disk_usage(uploads.parent).free
+    monkeypatch.setattr(api, "upload_limits", lambda: (free * 10, free - 100))
+    r = client.put("/uploads/a/b.txt", content=b"x" * 500, headers=AUTH)
+    assert r.status_code == 413 and "min_free_disk_mb" in r.json()["detail"]
+
+
+def test_a_folder_a_run_reads_cannot_change(client: TestClient, uploads: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import backend.app.ingestion.api as api
+
+    (uploads / "a").mkdir(parents=True)
+    (uploads / "a" / "x.txt").write_text("x", encoding="utf-8")
+
+    async def busy(folder: Path) -> list[str]:
+        return ["r1"]
+
+    monkeypatch.setattr(api, "_runs_reading", busy)
+    assert client.put("/uploads/a/y.txt", content=b"y", headers=AUTH).status_code == 409
+    assert client.delete("/uploads/a/x.txt", headers=AUTH).status_code == 409
+    assert client.delete("/uploads/a", headers=AUTH).status_code == 409 and (uploads / "a" / "x.txt").exists()
+
+
+def test_a_run_can_start_on_uploaded_files(client: TestClient, uploads: Path) -> None:
+    import backend.app.ingestion.api as api
+
+    (uploads / "a").mkdir(parents=True)
+    args = api._start_args(api.RunOptions(mode="choose-for-me", documents="a", documents_root="uploads",
+                                          max_cost_usd=1))
+    assert args[args.index("--documents") + 1] == str((uploads / "a").resolve())

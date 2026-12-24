@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import hashlib
 import json
 import os
 import re
@@ -36,7 +37,16 @@ from backend.app.ingestion.control import (
 )
 from backend.app.ingestion.gpu_steps import GpuSteps
 from backend.app.ingestion.rules import CHOOSE_FOR_ME
-from backend.app.ingestion.stages import COMMANDS, TEST, Check, Context, Stage, new_documents
+from backend.app.ingestion.stages import (
+    COMMANDS,
+    TABLE_METADATA,
+    TEST,
+    Check,
+    Context,
+    Stage,
+    new_documents,
+    table_metadata_files,
+)
 from backend.app.services import supervised
 
 _DATABASE_LOST = re.compile(
@@ -592,6 +602,14 @@ class Engine:
         if name == "review-test":
             return "test", (f"The test run is finished: {len(self.state['test_documents'])} documents. "
                             f"Its results are in `ingest status {self.id}`.")
+        if name == "review-table-metadata":
+            files = table_metadata_files(self.folder)
+            subject = hashlib.sha256(json.dumps(files, sort_keys=True).encode()).hexdigest()
+            return subject, (
+                f"Check the metadata of the {len(files)} data tables in {self.folder / TABLE_METADATA}: one Markdown "
+                "file per table, with its columns and the queries answers may use. To change a query, edit its "
+                "```json spec (the ```sql is made from it). Changes are checked, then used with --apply-edits; "
+                "without it they are only listed.")
         folder = Path(self.state["ontology"])
         return sha256_of_file(folder / "merged.json"), (
             f"Open {folder / 'merged.owl'} in Protégé and check the classes. To use changes you saved there, add "

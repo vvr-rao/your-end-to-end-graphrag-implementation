@@ -14,11 +14,20 @@ the browser is closed; what it does is read from the control database.
     POST /runs/{id}/{action}         approve, reject-test, resume, preview-again, pause, cancel, resolve, rollback
     GET  /runs/{id}/review           the chosen subset, or the test run's cost and the revised estimate
     GET  /runs/{id}/evaluation       the results of the run's test set
+    GET  /runs/{id}/table-metadata   the tables' metadata under review (Markdown, one file per table)
+    PUT  /runs/{id}/table-metadata/{file}  save one edited file (used when approved with apply_edits)
     GET  /testsets                   test sets a run can be evaluated with
     GET  /runs/{id}/ontology         the classes under review (new ones first)
     POST /runs/{id}/ontology/edits   reject, rename or move classes: a new version folder
     GET/PUT /runs/{id}/ontology/merged.owl   download for Protégé, upload the edited file
     GET  /documents                  the documents in the live graph, and those a run could not read
+    GET  /uploads                    files uploaded in the browser, by folder
+    PUT  /uploads/{folder}/{file}    upload one file (streamed; refused when the disk would be too full)
+    DELETE /uploads/{folder}[/{file}]  remove uploaded files (not what the graph holds)
+    GET  /tables                     the data tables in the live graph
+    GET  /tables/{name}/metadata     one table's metadata (Markdown)
+    GET  /tables/{name}/impact       what deleting it would change (reads only)
+    DELETE /tables/{name}            remove it with its metadata (the file stays)
     GET  /documents/{iri}/impact     what deleting it would change and keep (reads only)
     POST /documents/{iri}/restore    use a soft-deleted document again (nothing paid for the document itself)
     DELETE /documents/{iri}          remove one from YEGI (the original file stays)
@@ -29,6 +38,8 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import re
+import shutil
 import subprocess
 import sys
 import time
@@ -39,7 +50,7 @@ from typing import Any, Literal
 import yaml
 from fastapi import APIRouter, HTTPException, Query, Request, status
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, PlainTextResponse
 from pydantic import BaseModel, Field
 
 from backend.app.core.config import REPO_ROOT, app_config_path, config_file, get_settings, models_config_path
@@ -67,12 +78,14 @@ def roots() -> dict[str, Path]:
     # run from source, else the documents folder (the image has no eval_questions).
     bundled = REPO_ROOT / "eval_questions" / "testsets"
     testsets = Path(os.environ.get("YEGI_TESTSETS_DIR") or (bundled if bundled.is_dir() else documents)).resolve()
-    return {"documents": documents, "tables": tables, "testsets": testsets}
+    # Files uploaded in the browser: a volume of their own in the containers.
+    uploads = Path(os.environ.get("YEGI_UPLOADS_DIR") or REPO_ROOT / ".runs" / "uploads").resolve()
+    return {"documents": documents, "tables": tables, "testsets": testsets, "uploads": uploads}
 
 
 def _inside(root: str, relative: str | None) -> Path:
-    if root not in ("documents", "tables", "testsets"):
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, "root is documents, tables or testsets")
+    if root not in ("documents", "tables", "testsets", "uploads"):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "root is documents, tables, testsets or uploads")
     base = roots()[root]
     path = (base / (relative or "")).resolve()
     if path != base and base not in path.parents:
@@ -175,6 +188,10 @@ class RunOptions(BaseModel):
     mode: Literal["choose-for-me", "guided"]
     documents: str | None = Field(None, description="A folder under the documents root, relative to it.")
     tables: str | None = Field(None, description="A folder under the tables root, relative to it.")
+    documents_root: Literal["documents", "uploads"] = Field(
+        "documents", description="Where `documents` is: the attached documents folder, or the uploaded files.")
+    tables_root: Literal["tables", "uploads"] = Field(
+        "tables", description="Where `tables` is: the attached tables folder, or the uploaded files.")
     ontology: Literal["core", "folder", "current"] = "core"
     ontology_folder: str | None = Field(None, description="A version folder in output_ontologies (its name).")
     ontology_mode: Literal["keep", "expand-only", "prune-expand"] | None = None
@@ -226,9 +243,9 @@ class SettingsChange(BaseModel):
 def _start_args(o: RunOptions) -> list[str]:
     args = ["start", "--output-dir", str(_output_dir())]
     if o.documents is not None:
-        args += ["--documents", str(_inside("documents", o.documents))]
+        args += ["--documents", str(_inside(o.documents_root, o.documents))]
     if o.tables is not None:
-        args += ["--structured-data", str(_inside("tables", o.tables))]
+        args += ["--structured-data", str(_inside(o.tables_root, o.tables))]
     if o.documents is None and o.tables is None:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Choose a documents folder, a tables folder or both.")
     if o.ontology == "core":
@@ -281,8 +298,10 @@ async def info() -> dict[str, Any]:
 
 
 @router.get("/folders")
-async def folders(root: Literal["documents", "tables"] = "documents", path: str = "") -> dict[str, Any]:
+async def folders(root: Literal["documents", "tables", "uploads"] = "documents", path: str = "") -> dict[str, Any]:
     folder = _inside(root, path)
+    if root == "uploads" and not path:
+        folder.mkdir(parents=True, exist_ok=True)
     if not folder.is_dir():
         raise HTTPException(status.HTTP_404_NOT_FOUND, f"There is no folder {path or '/'} in the {root} folder.")
     base = roots()[root]
@@ -676,6 +695,192 @@ async def act(run_id: str, action: str, body: ActionRequest | None = None) -> di
     return {"run": run_id, "action": action, "output": text}
 
 
+# --- routes: files uploaded in the browser --------------------------------------------
+#
+# For permanent ingestion from a computer the documents folder is not attached
+# to (or a few files): uploads go to a folder of their own, and a run is then
+# started on it like on any folder. Each file is streamed to disk, never held in
+# memory, and refused when it would leave less than the free disk a run needs.
+
+UPLOAD_KINDS = {".pdf", ".txt", ".csv", ".tsv", ".json", ".jsonl", ".ndjson", ".parquet"}
+_UNSAFE = re.compile(r'[\\/:*?"<>|\x00-\x1f]')
+
+
+def _upload_name(name: str, what: str) -> str:
+    name = name.strip()
+    if not name or name in (".", "..") or name.startswith(".") or _UNSAFE.search(name) or len(name) > 120:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, f"{what} {name!r} cannot be used: no slashes, no leading dot, "
+                                                         "at most 120 characters.")
+    return name
+
+
+def _upload_folder(name: str) -> Path:
+    root = roots()["uploads"]
+    folder = (root / _upload_name(name, "The folder name")).resolve()
+    if folder.parent != root:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, f"{name} is outside the uploads folder")
+    return folder
+
+
+def upload_limits() -> tuple[int, int]:
+    """(largest file, free disk to keep), in bytes, from the settings."""
+    from backend.app.ingestion.engine import settings_for_runs
+
+    settings = settings_for_runs()
+    return (int(settings.get("upload_max_mb", 2048)) * 2**20, int(settings.get("min_free_disk_mb", 500)) * 10**6)
+
+
+async def _runs_reading(folder: Path) -> list[str]:
+    control = await Control.open()
+    try:
+        rows = await control.all("SELECT id, plan FROM runs WHERE finished_at IS NULL AND status NOT IN "
+                                 "('completed', 'completed with warnings', 'cancelled')")
+    finally:
+        await control.close()
+    return [r["id"] for r in rows for key in ("documents", "tables")
+            if (r["plan"] or {}).get(key) and Path(r["plan"][key]).resolve().is_relative_to(folder)]
+
+
+@router.get("/uploads")
+async def uploads() -> dict[str, Any]:
+    root = roots()["uploads"]
+    found = []
+    if root.is_dir():
+        for folder in sorted(p for p in root.iterdir() if p.is_dir() and not p.name.startswith(".")):
+            files = [{"name": f.name, "size": f.stat().st_size} for f in sorted(folder.iterdir())
+                     if f.is_file() and not f.name.startswith(".")]
+            found.append({"name": folder.name, "files": files, "size": sum(f["size"] for f in files)})
+    largest, keep = upload_limits()
+    return {"root": str(root), "folders": found, "largest_file": largest,
+            "free": max(0, shutil.disk_usage(root if root.is_dir() else root.parent).free - keep) if
+            (root if root.is_dir() else root.parent).exists() else None}
+
+
+@router.put("/uploads/{folder}/{name}")
+async def upload_file(folder: str, name: str, request: Request) -> dict[str, Any]:
+    """One file, streamed. A file already there is not replaced: delete it first."""
+    import secrets
+
+    target_folder = _upload_folder(folder)
+    name = _upload_name(name, "The file name")
+    if Path(name).suffix.lower() not in UPLOAD_KINDS:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, f"{name}: only {', '.join(sorted(UPLOAD_KINDS))} files are read.")
+    if await _runs_reading(target_folder):
+        raise HTTPException(status.HTTP_409_CONFLICT, "An unfinished run reads this folder; upload to another one.")
+    target = target_folder / name
+    if target.exists():
+        raise HTTPException(status.HTTP_409_CONFLICT, f"{folder}/{name} is there already; delete it first to replace it.")
+    largest, keep = upload_limits()
+    target_folder.mkdir(parents=True, exist_ok=True)
+    room = shutil.disk_usage(target_folder).free - keep
+    limit = min(largest, max(0, room))
+    declared = request.headers.get("content-length")
+    if declared and declared.isdigit() and int(declared) > limit:
+        raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, _no_room(int(declared), largest, room))
+    part = target_folder / f".{secrets.token_hex(4)}.part"
+    size = 0
+    try:
+        with part.open("wb") as out:
+            async for piece in request.stream():
+                size += len(piece)
+                if size > limit:
+                    raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, _no_room(None, largest, room))
+                out.write(piece)
+        if size == 0:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, "The file is empty.")
+        if target.exists():  # another upload of the same name finished first
+            raise HTTPException(status.HTTP_409_CONFLICT, f"{folder}/{name} is there already.")
+        os.replace(part, target)
+    finally:
+        part.unlink(missing_ok=True)
+    return {"folder": target_folder.name, "name": name, "size": size}
+
+
+def _no_room(size: int | None, largest: int, room: int) -> str:
+    what = f"The file ({size / 2**20:,.0f} MB)" if size else "The file"
+    if room < largest:
+        return (f"{what} does not fit: {max(0, room) / 2**20:,.0f} MB can be used before the disk is too full for a "
+                "run (ingestion.min_free_disk_mb). Free some space first.")
+    return f"{what} is larger than {largest / 2**20:,.0f} MB (ingestion.upload_max_mb)."
+
+
+@router.delete("/uploads/{folder}/{name}")
+async def delete_upload(folder: str, name: str) -> dict[str, Any]:
+    target_folder = _upload_folder(folder)
+    target = target_folder / _upload_name(name, "The file name")
+    if await _runs_reading(target_folder):
+        raise HTTPException(status.HTTP_409_CONFLICT, "An unfinished run reads this folder.")
+    if not target.is_file():
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f"There is no {folder}/{name}.")
+    target.unlink()
+    return {"deleted": f"{folder}/{name}"}
+
+
+@router.delete("/uploads/{folder}")
+async def delete_upload_folder(folder: str) -> dict[str, Any]:
+    """The uploaded files only. Documents and tables already in the graph stay:
+    the graph keeps their text and rows."""
+    target = _upload_folder(folder)
+    if busy := await _runs_reading(target):
+        raise HTTPException(status.HTTP_409_CONFLICT, f"Run {busy[0]} is unfinished and reads this folder.")
+    if not target.is_dir():
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f"There is no upload folder {folder}.")
+    await run_in_threadpool(shutil.rmtree, target)
+    return {"deleted": folder}
+
+
+# --- routes: the table metadata under review --------------------------------------------
+
+TABLE_METADATA_MAX = 2 * 1024 * 1024  # one table's Markdown file; they are a few kB
+
+
+async def _table_review(run_id: str, *, editing: bool) -> tuple[dict[str, Any], Path]:
+    from backend.app.ingestion.stages import TABLE_METADATA
+
+    control = await Control.open()
+    try:
+        row = await control.one("SELECT * FROM runs WHERE id = :r", r=run_id)
+    finally:
+        await control.close()
+    if row is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f"There is no run {run_id}.")
+    folder = Path(row["folder"]) / TABLE_METADATA
+    if not folder.is_dir():
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "This run has no table metadata to review.")
+    waiting = row["status"] == "awaiting user" and (row["problem"] or {}).get("stage") == "review-table-metadata"
+    if editing and (not waiting or (row["lease_until"] and row["lease_until"] > datetime.now(UTC))):
+        raise HTTPException(status.HTTP_409_CONFLICT, "The table metadata can be changed only while its review is waiting.")
+    return row, folder
+
+
+@router.get("/runs/{run_id}/table-metadata")
+async def table_metadata(run_id: str) -> dict[str, Any]:
+    """The tables' Markdown files, and which you changed since they were written."""
+    from backend.app.ingestion.stages import changed_table_metadata
+
+    row, folder = await _table_review(run_id, editing=False)
+    changed = set(changed_table_metadata(folder.parent, row["state"].get("table_metadata") or {}))
+    files = [{"name": p.name, "table": p.stem, "changed": p.name in changed,
+              "text": p.read_text(encoding="utf-8", errors="replace")} for p in sorted(folder.glob("*.md"))]
+    return {"folder": str(folder), "files": files}
+
+
+class TableMetadataText(BaseModel):
+    text: str = Field(..., max_length=TABLE_METADATA_MAX)
+
+
+@router.put("/runs/{run_id}/table-metadata/{name}")
+async def save_table_metadata(run_id: str, name: str, body: TableMetadataText) -> dict[str, Any]:
+    """Saves one table's edited Markdown. It is checked when the review is
+    approved with apply_edits; until then nothing in the graph changes."""
+    _, folder = await _table_review(run_id, editing=True)
+    target = folder / name
+    if "/" in name or "\\" in name or not name.endswith(".md") or not target.is_file():
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f"{name} is not one of the run's table files.")
+    atomic_write_text(target, body.text)
+    return {"name": name, "size": len(body.text.encode("utf-8"))}
+
+
 # --- routes: the ontology under review ------------------------------------------------
 
 async def _reviewed(run_id: str, *, editing: bool) -> tuple[dict[str, Any], Path]:
@@ -963,6 +1168,40 @@ async def _on_the_graph(work: Any) -> Any:
         raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from exc
     finally:
         await dispose_engine()
+
+
+@router.get("/tables")
+async def data_tables() -> dict[str, Any]:
+    """The data tables in the live graph."""
+    from backend.app.services.structured.table_admin import list_tables
+
+    return {"tables": await _on_the_graph(list_tables())}
+
+
+@router.get("/tables/{name}/metadata", response_class=PlainTextResponse)
+async def data_table_metadata(name: str) -> str:
+    """One table's metadata, as the Markdown the review shows."""
+    from backend.app.services.structured.table_admin import table_markdown
+
+    return await _on_the_graph(table_markdown(name))
+
+
+@router.get("/tables/{name}/impact")
+async def data_table_impact(name: str) -> dict[str, Any]:
+    """What deleting the table changes. Reads only."""
+    from backend.app.services.structured.table_admin import deletion_impact
+
+    return await _on_the_graph(deletion_impact(name))
+
+
+@router.delete("/tables/{name}")
+async def delete_data_table(name: str) -> dict[str, Any]:
+    """Removes the table, its metadata and its links; the file is never touched.
+    Not while a run is unfinished: publishing it would bring the table back."""
+    from backend.app.services.structured.table_admin import delete_table
+
+    await _no_unfinished_run()
+    return await _on_the_graph(delete_table(name))
 
 
 @router.get("/documents/{iri:path}/impact")

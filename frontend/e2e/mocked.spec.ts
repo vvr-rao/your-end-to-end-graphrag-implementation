@@ -535,3 +535,93 @@ test("costs show the tokens per step and model, with the cached part", async ({ 
   await expect(table.getByText("8,000")).toBeVisible();
   await expect(table.getByText("not recorded")).toBeVisible();
 });
+
+// --- M7c: table metadata review, data tables, uploads ----------------------------------
+
+const MD = "# Table `prices`\n\n## Description\n\nCommodity prices.\n";
+
+test("the table metadata review: a file is edited, saved, then approved with its check", async ({ page }) => {
+  const saved: string[] = [];
+  const m = await runPage(page, { ...RUN, problem: { kind: "review", stage: "review-table-metadata", message: "Check the table metadata." } });
+  m.ingest["GET /runs/{id}/table-metadata"] = () => ({
+    folder: "/app/.runs/ingest/x/table-metadata",
+    files: [{ name: "prices.md", table: "prices", changed: saved.length > 0, text: saved.at(-1) ?? MD }],
+  });
+  m.ingest["PUT /runs/{id}/table-metadata/{name}"] = (_r, _u, body) => {
+    saved.push((body as { text: string }).text);
+    return { name: "prices.md", size: 10 };
+  };
+  await page.reload();
+  const gate = page.getByRole("region", { name: "Waiting for you" });
+  const review = gate.getByRole("region", { name: "Table metadata review" });
+  await review.getByRole("button", { name: "Open" }).click();
+  const box = review.getByLabel("Metadata of prices");
+  await expect(box).toHaveValue(MD);
+  await box.fill(MD.replace("Commodity prices.", "Monthly commodity prices."));
+  await review.getByRole("button", { name: "Save" }).click();
+  await expect(review.getByText(/Saved prices.md/)).toBeVisible();
+  await expect(review.getByText("changed")).toBeVisible();
+  expect(saved).toEqual([MD.replace("Commodity prices.", "Monthly commodity prices.")]);
+  expect(actions(m)).toHaveLength(0); // saving approves nothing
+  await gate.getByLabel("Check and apply my changes to the table metadata").check();
+  await gate.getByRole("button", { name: "Approve" }).click();
+  const approve = actions(m).find((c) => c.path.endsWith("/approve"))!;
+  expect((approve.body as { apply_edits: boolean }).apply_edits).toBe(true);
+});
+
+test("data tables: the metadata is shown, and a deletion says what it changes first", async ({ page }) => {
+  const m = await mock(page);
+  m.ingest["GET /documents"] = () => ({ ...DOCUMENTS, run_unfinished: null });
+  let tables = [{ name: "prices", source: "worldbank/prices.csv", rows: 58822, columns: 6, queries: 9,
+                  description: "Commodity prices.", loaded: true, created_at: null }];
+  m.ingest["GET /tables"] = () => ({ tables });
+  m.ingest["GET /tables/{name}/metadata"] = (route) =>
+    route.fulfill({ status: 200, headers: { ...CORS, "content-type": "text/plain" }, body: MD });
+  m.ingest["GET /tables/{name}/impact"] = () => ({
+    name: "prices", source: "worldbank/prices.csv", rows: 58822, queries: 9, links: { tableColumn: 4 }, saved_answers: 2,
+    effects: ["The table and its 58822 rows are removed from the graph database.",
+              "The file itself is not touched. Loading it again reuses the profile already made (no profiling cost)."],
+  });
+  m.ingest["DELETE /tables/{name}"] = () => {
+    tables = [];
+    return { name: "prices" };
+  };
+  await withToken(page);
+  await page.goto("/ingest/tables");
+  const row = page.locator("tr", { hasText: "prices" });
+  await expect(row.getByRole("cell", { name: "58,822" })).toBeVisible();
+  await row.getByRole("button", { name: "Metadata" }).click();
+  await expect(page.getByRole("region", { name: "Metadata of prices" }).getByText("Commodity prices.")).toBeVisible();
+  await row.getByRole("button", { name: "Delete" }).click();
+  const preview = page.getByRole("region", { name: "What deleting the table changes" });
+  await expect(preview.getByText(/The file itself is not touched/)).toBeVisible();
+  expect(m.calls.some((c) => c.method === "DELETE")).toBe(false);
+  await preview.getByRole("button", { name: "Delete the table" }).click();
+  await expect(page.getByText("Deleted prices.")).toBeVisible();
+  await expect(page.getByText("No data tables are loaded.")).toBeVisible();
+});
+
+test("files are uploaded to a folder, and a run reads them as uploaded files", async ({ page }) => {
+  const m = await mock(page);
+  const got: string[] = [];
+  m.ingest["GET /uploads"] = () => ({ root: "/data/staging", largest_file: 2048 * 2 ** 20, free: 5 * 2 ** 30,
+    folders: got.length ? [{ name: "batch", size: 9, files: got.map((n) => ({ name: n, size: 9 })) }] : [] });
+  m.ingest["PUT /uploads/{folder}/{name}"] = (_r, url) => {
+    got.push(decodeURIComponent(url.pathname.split("/").at(-1)!));
+    return { folder: "batch", name: got.at(-1), size: 9 };
+  };
+  await withToken(page);
+  await page.goto("/ingest/new");
+  const panel = page.getByRole("region", { name: "Upload files" });
+  await panel.getByLabel("Upload folder name").fill("batch");
+  await panel.getByLabel("Files to upload").setInputFiles([
+    { name: "a.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4 x") },
+    { name: "b.txt", mimeType: "text/plain", buffer: Buffer.from("some text") },
+  ]);
+  await panel.getByRole("button", { name: "Upload", exact: true }).click();
+  await expect(panel.getByText(/Uploaded 2 file\(s\) to batch/)).toBeVisible();
+  expect(got).toEqual(["a.pdf", "b.txt"]);
+  await page.getByRole("radiogroup", { name: "Where the documents are" }).getByLabel("uploaded files").check();
+  await expect(page.getByRole("button", { name: "uploaded files" })).toBeVisible(); // the picker's top folder
+  await expect.poll(() => m.calls.some((c) => c.path === "/folders" && c.method === "GET")).toBe(true);
+});

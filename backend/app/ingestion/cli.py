@@ -5,9 +5,11 @@ import argparse
 import asyncio
 import contextlib
 import json
+import os
 import re
 import shutil
 import signal
+import subprocess
 import sys
 from collections import Counter
 from pathlib import Path
@@ -96,7 +98,7 @@ def add_parser(sub: Any) -> None:
             billed.add_argument("--charged", action="store_true", help="They were billed: count them as spent.")
             billed.add_argument("--not-charged", action="store_true", help="They were not: release what is held for them.")
         if name == "approve":
-            a.add_argument("--apply-edits", action="store_true", help="Apply the changes made in Protégé after listing them.")
+            a.add_argument("--apply-edits", action="store_true", help="Apply the changes made in Protégé (or in the table metadata files) after listing and checking them.")
             a.add_argument("--gpu-hours", type=float, metavar="HOURS",
                            help="For a GPU: the longest it may run, its start included. It is then stopped.")
             a.add_argument("--unprotected", action="store_true",
@@ -624,6 +626,8 @@ async def _approve(args: argparse.Namespace) -> int:
             return await _work(control, run["id"])
         if stage.endswith("ontology") or stage == "review-table-classes":
             await _apply_edits(control, run, args.apply_edits)
+        if stage == "review-table-metadata":
+            await _check_table_edits(control, run, args.apply_edits)
         engine = Engine(control, await control.run(run["id"]))
         await control.approve(run["id"], stage, engine.subject_of(stage)[0], by="the user")
         return await _work(control, run["id"])
@@ -647,6 +651,8 @@ async def _approve_while_waiting(control: Control, run: dict[str, Any], args: ar
     stage = run["problem"]["stage"]
     if stage.endswith("ontology") or stage == "review-table-classes":
         await _apply_edits(control, run, args.apply_edits)
+    if stage == "review-table-metadata":
+        await _check_table_edits(control, run, args.apply_edits)
     subject = Engine(control, run).subject_of(stage)[0]
     # The waiting session claims the same row when its time is up: one of the two wins.
     won = await control.one("UPDATE runs SET problem = problem - 'gpu_wait_until' WHERE id = :r "
@@ -698,6 +704,37 @@ async def _apply_edits(control: Control, run: dict[str, Any], confirmed: bool) -
     new = apply_edits(folder, folder.parent, changes)
     await control.update(run["id"], state={"ontology": str(new)})
     await control.event(run["id"], "edits", f"your changes are in {new}", details={"changes": changes.lines()})
+
+
+async def _check_table_edits(control: Control, run: dict[str, Any], confirmed: bool) -> None:
+    """Changed table metadata files: listed, then checked by a dry run against the
+    run's working database (every query spec compiled and EXPLAINed). Used only
+    when confirmed; the apply step then imports them."""
+    from backend.app.ingestion.stages import TABLE_METADATA, changed_table_metadata
+
+    folder = Path(run["folder"])
+    changed = changed_table_metadata(folder, run["state"].get("table_metadata") or {})
+    if not changed:
+        await control.update(run["id"], state={"table_metadata_apply": False})
+        return
+    print(f"Changed in {folder / TABLE_METADATA}: {', '.join(changed)}")
+    if not confirmed and not (sys.stdin.isatty() and _yes("\nCheck and apply them?")):
+        raise IngestError("Nothing was approved. Check the changes, then approve again with --apply-edits "
+                          "(or undo them).")
+    engine = Engine(control, run)
+    env = os.environ | {"DATABASE_URL": engine.work_dsn, "APP_CONFIG_PATH": str(folder / "config.yaml"),
+                        "MODELS_CONFIG_PATH": str(folder / "models.yaml"), "PYTHONUTF8": "1"}
+    done = await asyncio.to_thread(subprocess.run, [
+        sys.executable, "-m", "backend.app.cli", "table-metadata-import", "--dry-run",
+        *[str(folder / TABLE_METADATA / name) for name in changed]],
+        cwd=REPO_ROOT, env=env, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=900)
+    said = (done.stdout + done.stderr).strip()
+    if done.returncode != 0:
+        errors = [line.strip() for line in said.splitlines() if "NOT applied" in line or line.startswith("    ")]
+        raise IngestError("The changes were not approved: they do not check out.\n" + "\n".join(errors[-40:] or [said[-2000:]]))
+    await control.update(run["id"], state={"table_metadata_apply": True})
+    await control.event(run["id"], "edits", f"your changes to {len(changed)} tables are checked; they are applied next",
+                        details={"files": changed})
 
 
 async def _status(args: argparse.Namespace) -> int:

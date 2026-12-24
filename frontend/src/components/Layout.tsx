@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
-import { Database, FileText, History, ListChecks, MessageSquare, PlusCircle, Settings as SettingsIcon } from "lucide-react";
+import { Database, FileText, History, ListChecks, MessageSquare, PlusCircle, Settings as SettingsIcon, Table2 } from "lucide-react";
 import { SettingsDialog } from "./SettingsDialog";
 import { useDeployment } from "../lib/deployment";
 import { SettingsDialogContext } from "../lib/settingsDialog";
@@ -64,6 +64,7 @@ export function Layout() {
                 <Item to="/ingest" icon={<ListChecks className="h-4 w-4" />} label="Runs" />
                 <Item to="/ingest/new" icon={<PlusCircle className="h-4 w-4" />} label="New run" />
                 <Item to="/ingest/documents" icon={<FileText className="h-4 w-4" />} label="Documents" />
+                <Item to="/ingest/tables" icon={<Table2 className="h-4 w-4" />} label="Data tables" />
               </>
             ) : (
               <>

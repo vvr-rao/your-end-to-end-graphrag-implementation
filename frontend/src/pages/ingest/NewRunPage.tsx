@@ -5,6 +5,7 @@ import { AlertTriangle, CheckCircle2 } from "lucide-react";
 import { errorText, ingestion } from "../../api/client";
 import type { Decision, Mode, PlanAnswer, RunOptions } from "../../api/ingestTypes";
 import { FolderPicker } from "../../components/FolderPicker";
+import { UploadPanel } from "./UploadPanel";
 import { LoadingSpinner } from "../../components/LoadingSpinner";
 import { GUIDANCE, type Guidance } from "./guidance";
 
@@ -35,6 +36,8 @@ export function NewRunPage() {
   const [docs, setDocs] = useState<string | null>(again.documents ?? "");
   const [useTables, setUseTables] = useState(again.tables !== null);
   const [tables, setTables] = useState<string | null>(again.tables ?? "");
+  const [docsRoot, setDocsRoot] = useState<"documents" | "uploads">("documents");
+  const [tablesRoot, setTablesRoot] = useState<"tables" | "uploads">("tables");
   const [testset, setTestset] = useState<string>("");
   const [ontology, setOntology] = useState<"kept" | "core" | "folder" | "current">("core");
   const [folder, setFolder] = useState<string>("");
@@ -64,6 +67,8 @@ export function NewRunPage() {
     mode,
     documents: useDocs ? docs ?? "" : null,
     tables: useTables ? tables ?? "" : null,
+    documents_root: docsRoot,
+    tables_root: tablesRoot,
     ontology: ontology === "kept" ? "folder" : ontology,
     ontology_folder: ontology === "kept" ? kept?.folder : ontology === "folder" ? folder : null,
     testset: testset || null,
@@ -137,23 +142,47 @@ export function NewRunPage() {
           <input type="checkbox" checked={useDocs} onChange={(e) => setUseDocs(e.target.checked)} /> Documents (PDF and
           text)
         </label>
-        {useDocs && <FolderPicker root="documents" value={docs} onChange={setDocs} />}
+        {useDocs && (
+          <>
+            <From
+              what="documents"
+              value={docsRoot}
+              attached="documents"
+              onChange={(r) => {
+                setDocsRoot(r as "documents" | "uploads");
+                setDocs("");
+              }}
+            />
+            <FolderPicker root={docsRoot} value={docs} onChange={setDocs} />
+          </>
+        )}
         <label className="flex items-center gap-2 text-sm">
           <input type="checkbox" checked={useTables} onChange={(e) => setUseTables(e.target.checked)} /> Data tables (CSV,
           JSON, Parquet)
         </label>
         {useTables && (
           <>
-            {info.data && !info.data.tables_separate && (
+            <From
+              what="tables"
+              value={tablesRoot}
+              attached="tables"
+              onChange={(r) => {
+                setTablesRoot(r as "tables" | "uploads");
+                setTables("");
+              }}
+            />
+            {tablesRoot === "tables" && info.data && !info.data.tables_separate && (
               <p className="text-xs text-stone-500">
                 No separate tables folder is attached (YEGI_TABLES), so this is the documents folder: choose its tables
                 subfolder.
               </p>
             )}
-            <FolderPicker root="tables" value={tables} onChange={setTables} />
+            <FolderPicker root={tablesRoot} value={tables} onChange={setTables} />
           </>
         )}
       </section>
+
+      <UploadPanel />
 
       <section className="card space-y-2">
         <h2 className="font-semibold">Evaluate the finished graph (optional)</h2>
@@ -491,5 +520,26 @@ function Decisions({ decisions, kept }: { decisions: Decision[]; kept: boolean }
         ))}
       </tbody>
     </table>
+  );
+}
+
+/** Read from the folder Docker attached, or from files uploaded in the browser. */
+function From({ what, value, attached, onChange }: {
+  what: string;
+  value: string;
+  attached: string;
+  onChange: (root: string) => void;
+}) {
+  return (
+    <div className="flex gap-4 text-xs text-stone-700" role="radiogroup" aria-label={`Where the ${what} are`}>
+      {[
+        [attached, "attached folder"],
+        ["uploads", "uploaded files"],
+      ].map(([r, label]) => (
+        <label key={r} className="flex items-center gap-1">
+          <input type="radio" name={`from-${what}`} checked={value === r} onChange={() => onChange(r)} /> {label}
+        </label>
+      ))}
+    </div>
   );
 }
