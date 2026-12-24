@@ -1261,6 +1261,11 @@ ingestion:
   stage_limits_usd: {}
   # A larger corpus is tried with this many documents first.
   test_documents: 5
+  # When the test covers at least this share of the documents, it runs in the
+  # working copy as the first part of the run, and the full run only adds the
+  # rest: the test's work is not done and paid for twice. Below it, the test runs
+  # in a separate copy (the full run then repeats those documents). 1.1 = never.
+  test_in_working_copy_from: 0.5
   # Passages per stored batch in extract-entities and generate-artifacts.
   batch_size: 100
   # Another program may continue a run when the first gave no sign for this long.

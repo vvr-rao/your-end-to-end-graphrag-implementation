@@ -169,6 +169,12 @@ async def _start(args: argparse.Namespace) -> int:
     run_id = new_run_id()
     databases.names(databases.name_of(live), run_id)  # too long a name is refused here
     few = int(settings_for_runs().get("test_documents", 5))
+    test_run = figures["documents"] > few or tables > 1
+    tested = min(few, figures["documents"])
+    # The test covers most of the documents: it runs in the working copy, as the
+    # first part of the run, so its work is not done and paid for again.
+    in_work = (reason is None and test_run and figures["documents"] > 0
+               and tested / figures["documents"] >= float(settings_for_runs().get("test_in_working_copy_from", 0.5)))
     plan = {
         "mode": mode, "documents": str(args.documents.resolve()) if args.documents else None,
         "tables": str(args.structured_data.resolve()) if args.structured_data else None,
@@ -177,7 +183,7 @@ async def _start(args: argparse.Namespace) -> int:
         "sources": {"documents": inputs.marks(args.documents, items)} if args.documents else {},
         "ontology": ontology, **decisions.values, "decisions": decisions.record, "outlier_sigma": args.outlier_sigma,
         "quota_bytes": facts.quota_bytes, "limits": config.get("choose_for_me") or {},
-        "copy_database": reason is None, "test_run": figures["documents"] > few or tables > 1,
+        "copy_database": reason is None, "test_run": test_run, "test_in_working_copy": in_work,
         "test_documents": few, "batch_size": int(settings_for_runs().get("batch_size", 100)),
         "testset": str(args.testset.resolve()) if args.testset else None, "max_cost_usd": cap,
         "accept_ontologies": args.accept_ontologies, "output": str((args.output_dir / f"run-{run_id}").resolve())}

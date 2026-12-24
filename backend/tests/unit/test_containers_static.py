@@ -55,10 +55,14 @@ def test_tools_and_the_upgrade_only_run_when_asked() -> None:
     services = COMPOSE["services"]
     for name in ("backup", "restore"):
         assert services[name]["profiles"] == ["tools"]
-    for name in ("postgres16", "pg-upgrade"):
-        assert services[name]["profiles"] == ["upgrade"]
-    # The upgrade reads the volume of the `postgres` service before M6, under its old name.
-    assert "ontologist_pg_data:/var/lib/postgresql/data" in services["postgres16"]["volumes"]
+    assert services["pg-upgrade"]["profiles"] == ["upgrade"]
+    # The upgrade reads the volume of the `postgres` service before M6, under its old
+    # name, and runs Postgres 16 itself: no separate service is left running.
+    assert "postgres16" not in services
+    upgrade = services["pg-upgrade"]
+    assert upgrade["image"].endswith("-pg16-bookworm")
+    assert "ontologist_pg_data:/var/lib/postgresql/data" in upgrade["volumes"]
+    assert list(upgrade["depends_on"]) == ["postgres"]
     assert "yegi_pg17_data:/var/lib/postgresql/data" in services["postgres"]["volumes"]
 
 
@@ -237,3 +241,46 @@ def test_local_images_are_built_never_pulled() -> None:
     for name, service in built.items():
         assert service["image"].endswith(":local"), name
         assert service.get("pull_policy") == "build", name
+
+
+# --- hand-check fixes (macOS, 2026-12-24) ---------------------------------------
+
+def test_reports_go_to_a_volume_the_image_user_can_write() -> None:
+    """graph-stats keeps its last snapshot in .build/graph_stats (the "+N since last
+    report" figures); /app is read-only to the image's user."""
+    services = COMPOSE["services"]
+    assert any(str(v).endswith(":/app/.build") for v in services["ingestion"]["volumes"])
+    assert "yegi_build" in COMPOSE["volumes"]
+    ingestion = dict(_stages(BACKEND))["ingestion"]
+    assert "/app/.build" in ingestion.split("chown -R yegi:yegi")[1].splitlines()[0]
+    assert "yegi_build:/volumes/build:ro" in services["backup"]["volumes"]
+    assert "yegi_build:/volumes/build" in services["restore"]["volumes"]
+    assert "for v in cache runs ontologies build" in (ROOT / "docker" / "backup.sh").read_text(encoding="utf-8")
+
+
+def test_the_ingestion_image_has_modal_and_chat_does_not() -> None:
+    stages = dict(_stages(BACKEND))
+    assert "--extra modal" in stages["ingestion-packages"]
+    assert "--extra modal" not in stages["chat-packages"] and "--extra" not in stages["chat-packages"]
+
+
+def test_the_bundled_ui_is_always_allowed_to_call_chat() -> None:
+    """A FRONTEND_ORIGIN copied from .env.example once locked the UI at :8080 out."""
+    for name in ("chat", "ingestion"):
+        env = COMPOSE["services"][name]["environment"]
+        assert env["YEGI_UI_ORIGINS"] == ("http://localhost:${YEGI_UI_PORT:-8080},"
+                                          "http://127.0.0.1:${YEGI_UI_PORT:-8080}"), name
+        assert env["FRONTEND_ORIGIN"] == "${FRONTEND_ORIGIN:-}", name  # no default: nothing to override
+    example = (ROOT / ".env.example").read_text(encoding="utf-8")
+    assert not re.search(r"^FRONTEND_ORIGIN=", example, flags=re.M)
+    assert re.search(r"^# FRONTEND_ORIGIN=", example, flags=re.M)
+
+
+def test_the_upgrade_stops_its_postgres_16_however_it_ends() -> None:
+    script = (ROOT / "docker" / "pg-upgrade.sh").read_text(encoding="utf-8")
+    start = script.index("pg_ctl -D \"$data\" -l")
+    assert script.index("trap stop_old EXIT") < start  # set before the server starts
+    assert "listen_addresses=''" in script  # a socket only: nothing else can connect
+    # Refusals that need no server come before it starts.
+    for check in ("PG_VERSION", "postmaster.pid"):
+        assert script.index(check) < start, check

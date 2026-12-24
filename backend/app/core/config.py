@@ -85,10 +85,24 @@ class Settings(BaseSettings):
         ),
     )
 
+    ui_origins: str = Field(
+        "",
+        description=(
+            "The addresses the bundled UI is served from (YEGI_UI_ORIGINS, set by "
+            "docker-compose.yml). Always allowed, in addition to FRONTEND_ORIGIN, so a "
+            "FRONTEND_ORIGIN copied from .env.example cannot lock the UI out."
+        ),
+        validation_alias="YEGI_UI_ORIGINS",
+    )
+
     @property
     def frontend_origins(self) -> list[str]:
-        """Parse `frontend_origin` as a CSV into a list of allowed origins."""
-        return [o.strip() for o in self.frontend_origin.split(",") if o.strip()]
+        """`frontend_origin` (CSV) plus the bundled UI's own addresses."""
+        out: list[str] = []
+        for o in [*self.frontend_origin.split(","), *self.ui_origins.split(",")]:
+            if o.strip() and o.strip().rstrip("/") not in out:
+                out.append(o.strip().rstrip("/"))
+        return out
 
     log_level: str = "INFO"
     env: str = "development"

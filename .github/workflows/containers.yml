@@ -94,6 +94,28 @@ jobs:
           $COMPOSE exec -T ingestion python -m backend.tests.containers.build_graph \
             --documents /data/documents --output /app/output_ontologies/ci | tail -c 600
 
+      - name: Reports are written to the build volume and kept (graph-stats, eval-corpus)
+        run: |
+          # As the image's user (10001): /app is read-only to it, /app/.build is a volume.
+          $COMPOSE exec -T ingestion python -m backend.app.cli graph-stats | tee .ci/stats-1.txt
+          $COMPOSE exec -T ingestion python -m backend.app.cli eval-corpus --no-langsmith | tail -5
+          $COMPOSE exec -T ingestion sh -c 'ls /app/.build/graph_stats /app/.build/evals/*'
+          # A new container sees the last report: the change since it is printed (+0: nothing was built in between).
+          $COMPOSE run --rm ingestion graph-stats | tee .ci/stats-2.txt
+          grep -q "(+0 since last report)" .ci/stats-2.txt
+
+      - name: Modal is installed in the INGESTION image (GPU rentals and the watchdog)
+        run: |
+          $COMPOSE run --rm ingestion python -c "import modal, backend.app.gpu.modal, backend.app.gpu.watchdog; print('modal', modal.__version__)"
+          # No Modal token in this job: the watchdog script says so and exits 2, without a traceback.
+          set +e
+          $COMPOSE run --rm ingestion python scripts/modal_watchdog.py status > .ci/watchdog.txt 2>&1
+          code=$?
+          set -e
+          cat .ci/watchdog.txt
+          test "$code" = 2 && grep -q "MODAL_TOKEN_ID / MODAL_TOKEN_SECRET are not set" .ci/watchdog.txt
+          ! grep -q Traceback .ci/watchdog.txt
+
       - name: One question to CHAT, and its memory after the answer
         run: |
           uv run python -m backend.tests.containers.check ask --token "$TOKEN" --expect Norvane
@@ -112,11 +134,11 @@ jobs:
         run: |
           count() { $COMPOSE exec -T postgres psql -U ontologist -AtX -d "$1" -c "$2"; }
           before="$(count ontologist 'SELECT count(*) FROM graphrag.documents') $(count ontologist 'SELECT count(*) FROM graphrag.entities') $(count yegi_conversations 'SELECT count(*) FROM graphrag.retrieval_runs')"
-          files_before="$($COMPOSE exec -T ingestion sh -c 'find /app/output_ontologies /data/cache -type f | wc -l')"
+          files_before="$($COMPOSE exec -T ingestion sh -c 'find /app/output_ontologies /data/cache /app/.build -type f | wc -l')"
           $COMPOSE up -d --force-recreate
           uv run python -m backend.tests.containers.check wait postgres chat ui ingestion
           after="$(count ontologist 'SELECT count(*) FROM graphrag.documents') $(count ontologist 'SELECT count(*) FROM graphrag.entities') $(count yegi_conversations 'SELECT count(*) FROM graphrag.retrieval_runs')"
-          files_after="$($COMPOSE exec -T ingestion sh -c 'find /app/output_ontologies /data/cache -type f | wc -l')"
+          files_after="$($COMPOSE exec -T ingestion sh -c 'find /app/output_ontologies /data/cache /app/.build -type f | wc -l')"
           echo "documents, entities, saved answers: $before -> $after; files in volumes: $files_before -> $files_after"
           test "$before" = "$after" && test "$files_before" = "$files_after" && test "$(echo $before | cut -d' ' -f1)" -gt 0
 
@@ -179,40 +201,81 @@ jobs:
           mkdir -p backups
           printf 'BEARER_TOKEN=ci-container-token\n' > .env
 
+      - name: Helpers
+        run: |
+          # Postgres 16 as before M6, on a named volume: started here only to put data
+          # in. The upgrade then starts and stops its own Postgres 16 on that volume.
+          cat > pg16.sh <<'EOF'
+          seed() {  # seed <volume> <file of SQL; \connect switches databases>
+            docker run -d --name pg16-seed -v "$1":/var/lib/postgresql/data \
+              -e POSTGRES_USER=ontologist -e POSTGRES_PASSWORD=ontologist -e POSTGRES_DB=ontologist \
+              pgvector/pgvector:0.8.7-pg16-bookworm > /dev/null
+            ok=0; for i in $(seq 120); do
+              docker exec pg16-seed psql -U ontologist -d ontologist -qAtX -c 'SELECT 1' > /dev/null 2>&1 && ok=$((ok + 1)) || ok=0
+              [ "$ok" -ge 3 ] && break; sleep 1
+            done
+            docker exec -i pg16-seed psql -U ontologist -d ontologist -v ON_ERROR_STOP=1 -qAtX < "$2"
+            docker stop -t 60 pg16-seed > /dev/null && docker rm pg16-seed > /dev/null
+          }
+          nothing_left_on() {  # no container (running or stopped) uses the old volume
+            test -z "$(docker ps -aq --filter volume="$1")" || { docker ps -a --filter volume="$1"; exit 1; }
+          }
+          EOF
+          cat > versions-only.sql <<'EOF'
+          CREATE TABLE alembic_version (version_num text);
+          INSERT INTO alembic_version VALUES ('0016');
+          EOF
+          cat > with-data.sql <<'EOF'
+          CREATE EXTENSION vector;
+          CREATE SCHEMA graphrag;
+          CREATE TABLE graphrag.chunks (id serial PRIMARY KEY, text text, embedding vector(3));
+          INSERT INTO graphrag.chunks (text, embedding) SELECT 'chunk ' || i, '[1,2,3]' FROM generate_series(1, 1000) i;
+          CREATE DATABASE ontologist_control;
+          \connect ontologist_control
+          CREATE TABLE runs (id text PRIMARY KEY);
+          INSERT INTO runs VALUES ('a'), ('b');
+          EOF
+
       - name: An empty Postgres 16 is refused (run as another project, so another, new volume)
         run: |
+          . ./pg16.sh
           other() { docker compose -p yegi-other --profile upgrade "$@"; }
-          other up -d --wait --wait-timeout 120 postgres16
+          # A volume Docker creates on the spot: no Postgres data at all.
+          if other run --rm pg-upgrade > other.log 2>&1; then
+            cat other.log; echo "an upgrade from a volume with no data should refuse"; exit 1
+          fi
+          cat other.log
+          grep -q "holds no Postgres data" other.log
+          nothing_left_on yegi-other_ontologist_pg_data
+          other down -v --remove-orphans
           # Only migration version rows: still no user data.
-          other exec -T postgres16 psql -U ontologist -d ontologist -v ON_ERROR_STOP=1 -c \
-            "CREATE TABLE alembic_version (version_num text); INSERT INTO alembic_version VALUES ('0016');"
-          other stop postgres16
+          seed yegi-other_ontologist_pg_data versions-only.sql
           if other run --rm pg-upgrade > other.log 2>&1; then
             cat other.log; echo "an upgrade from an empty Postgres 16 should refuse"; exit 1
           fi
           cat other.log
           grep -q "Reading Postgres 16 from the volume yegi-other_ontologist_pg_data" other.log
           grep -q "holds no user data" other.log
+          grep -q "Stopped Postgres 16" other.log
+          nothing_left_on yegi-other_ontologist_pg_data
           # Nothing was copied: Postgres 17 has no alembic_version table.
           test "$(other exec -T postgres psql -U ontologist -d ontologist -AtX -c \
             "SELECT to_regclass('public.alembic_version') IS NULL")" = t
           other down -v --remove-orphans
+          docker volume rm yegi-other_ontologist_pg_data
 
       - name: A Postgres 16 database with data, as before M6
         run: |
-          docker compose --profile upgrade up -d --wait --wait-timeout 120 postgres16
-          sql() { docker compose --profile upgrade exec -T postgres16 psql -U ontologist -v ON_ERROR_STOP=1 -AtX "$@"; }
-          sql -d ontologist -c "CREATE EXTENSION vector; CREATE SCHEMA graphrag;
-            CREATE TABLE graphrag.chunks (id serial PRIMARY KEY, text text, embedding vector(3));
-            INSERT INTO graphrag.chunks (text, embedding) SELECT 'chunk ' || i, '[1,2,3]' FROM generate_series(1, 1000) i;"
-          sql -d ontologist -c "CREATE DATABASE ontologist_control"
-          sql -d ontologist_control -c "CREATE TABLE runs (id text PRIMARY KEY); INSERT INTO runs VALUES ('a'), ('b');"
-          docker compose --profile upgrade stop postgres16
+          . ./pg16.sh
+          seed "$(basename "$PWD")_ontologist_pg_data" with-data.sql
 
       - name: Upgrade
         run: |
+          . ./pg16.sh
           docker compose --profile upgrade run --rm pg-upgrade | tee upgrade.log
           grep -q "Reading Postgres 16 from the volume $(basename "$PWD")_ontologist_pg_data" upgrade.log
+          grep -q "Stopped Postgres 16" upgrade.log
+          nothing_left_on "$(basename "$PWD")_ontologist_pg_data"
 
       - name: Postgres 17 has the data
         run: |
@@ -224,9 +287,24 @@ jobs:
 
       - name: A second upgrade refuses (17 already has data)
         run: |
+          . ./pg16.sh
           if docker compose --profile upgrade run --rm pg-upgrade; then
             echo "a second upgrade should refuse"; exit 1
           fi
+          nothing_left_on "$(basename "$PWD")_ontologist_pg_data"
+
+      - name: The old volume is refused while another Postgres uses it
+        run: |
+          . ./pg16.sh
+          volume="$(basename "$PWD")_ontologist_pg_data"
+          docker run -d --name pg16-holder -v "$volume":/var/lib/postgresql/data pgvector/pgvector:0.8.7-pg16-bookworm
+          sleep 10
+          if docker compose --profile upgrade run --rm pg-upgrade > held.log 2>&1; then
+            cat held.log; echo "the upgrade should refuse a volume in use"; exit 1
+          fi
+          cat held.log
+          grep -q "another Postgres may still be using" held.log
+          docker stop pg16-holder && docker rm pg16-holder
 
       - name: Clean up
         if: always()

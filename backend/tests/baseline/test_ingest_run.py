@@ -235,6 +235,35 @@ def test_a_whole_run(undisturbed: SimpleNamespace) -> None:
     assert not (Path(undisturbed.run["folder"]) / "replies.jsonl").exists()
 
 
+def test_a_test_covering_most_documents_is_not_paid_for_again(undisturbed: SimpleNamespace, world: World) -> None:
+    """The test (2 of 3 documents) runs in the working copy as the first part of
+    the run: the full run only adds the third. In a separate copy (the setting
+    turned off) the full run reads all three again. The graph is the same."""
+    copied = next(s for s in undisturbed.stages if s["name"] == "copy-for-test")
+    assert "in the working copy" in copied["result"]["message"]
+    assert undisturbed.run["plan"]["test_in_working_copy"] is True
+
+    def passages(stages: list[dict[str, Any]], name: str) -> int:
+        return int(next(s for s in stages if s["name"] == name)["result"]["message"].split(" passages read")[0]
+                   .replace(",", ""))
+
+    world.configure(test_in_working_copy_from=1.1)
+    assert world.alone() == 0, world.run()["problem"]
+    separate = world.control("SELECT * FROM stages WHERE run_id = :r ORDER BY position", r=world.run()["id"])
+    assert "in a separate copy" in next(s for s in separate if s["name"] == "copy-for-test")["result"]["message"]
+    assert world.run()["plan"]["test_in_working_copy"] is False
+    assert world.graph() == undisturbed.graph
+    for step in ("extract-entities", "generate-artifacts"):  # the full run reads only the third document
+        assert passages(undisturbed.stages, step) < passages(separate, step), step
+    # Here the repeated requests are answered from the run's reply journal, as the
+    # fake replies never vary. In a real run they differ (other batches, other
+    # replies before them) and are paid again: not reading them is what saves.
+    # The estimate counts the full run's documents the same way: only the rest.
+    def extraction(run: dict[str, Any]) -> float:
+        return run["plan"]["estimate"]["stages"]["extract-entities"]["expected"]
+    assert extraction(undisturbed.run) < extraction(world.run())
+
+
 def test_the_statistics_of_a_run(undisturbed: SimpleNamespace, capsys: pytest.CaptureFixture[str]) -> None:
     from backend.app.ingestion.cli import _show_statistics
 

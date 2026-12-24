@@ -268,16 +268,23 @@ async def enrich_temporal(
         # gap-fill across long ranges would create tens of thousands
         # of rows).
         months = sorted(
-            (rec for rec in all_records.values() if rec["time_level"] == "month"),
-            key=lambda r: r["start_date"],
+            (rec["start_date"] for rec in all_records.values() if rec["time_level"] == "month"),
         )
-        if len(months) >= 2:
-            start = months[0]["start_date"]
-            end = months[-1]["start_date"]
+        # The months already in the graph count too: a run that only adds new
+        # documents (an update, or a run continuing from its test) fills the gap
+        # between the months it found and those found before.
+        async with session_scope() as session:
+            known = {ident: start for ident, start in (await session.execute(
+                select(TimeInstance.time_identifier, TimeInstance.start_date)
+                .where(TimeInstance.time_level == "month"))).all()}
+        bounds = sorted([*months, *known.values()]) if months else []
+        if len(bounds) >= 2:
+            start = bounds[0]
+            end = bounds[-1]
             y, mo = start.year, start.month
             while date(y, mo, 1) <= end:
                 ident = f"MONTH_{y}_{mo:02d}"
-                if ident not in all_records:
+                if ident not in all_records and ident not in known:
                     all_records[ident] = _month_record(y, mo)
                     summary.gaps_filled += 1
                     # also ensure its parent chain

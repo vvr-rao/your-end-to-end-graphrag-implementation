@@ -2,8 +2,9 @@
 """The GPU watchdog: a CPU-only Modal function that stops DeepInfra deployments
 that a run of `cli ingest` can no longer stop itself (backend/app/gpu/watchdog.py).
 
-    uv run --with "modal>=1.0" python scripts/modal_watchdog.py deploy
-    uv run --with "modal>=1.0" python scripts/modal_watchdog.py status
+    docker compose run --rm ingestion python scripts/modal_watchdog.py deploy
+    docker compose run --rm ingestion python scripts/modal_watchdog.py status
+    (from source: uv run --with "modal>=1.0" python scripts/modal_watchdog.py deploy|status)
 
 The watchdog runs on Modal, not on this computer, and deletes deployments through
 DeepInfra's API, so it needs your DeepInfra key at Modal. `deploy` copies it there:

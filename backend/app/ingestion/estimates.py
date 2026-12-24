@@ -102,7 +102,10 @@ def estimate(plan: dict[str, Any], items: list[dict[str, Any]], models: dict[str
             p.add("expand-ontology", PDF_TABLES, tuple(t * s for t, s in zip(pdf, share, strict=True)))
         p.add("expand-ontology", TABLE_PROFILE, times=tables)
     rest = tuple(t * (1 - s) for t, s in zip(tokens, share, strict=True)) if expands else tokens
-    for prefix, docs, n in ((TEST, few, 1), ("", ok, max(0, tables - bool(few)))) if plan["test_run"] else (("", ok, tables),):
+    # A test in the working copy is the first part of the run: the rest only adds
+    # the other documents. In a separate copy, the run does all of them again.
+    rest_docs = ok[len(few):] if plan.get("test_in_working_copy") else ok
+    for prefix, docs, n in ((TEST, few, 1), ("", rest_docs, max(0, tables - bool(few)))) if plan["test_run"] else (("", ok, tables),):
         part = _tokens(docs)
         if docs:
             p.embed(prefix + "register-documents", part, 1.5)
