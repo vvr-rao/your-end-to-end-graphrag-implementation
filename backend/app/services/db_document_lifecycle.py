@@ -106,6 +106,8 @@ async def _retire(session: Any, doc_id: Any, *, hard: bool) -> dict[str, int]:
         )
 
     if hard:
+        # Before anything of the document goes: the classification reads its links.
+        dropped = await _drop_unsupported_entities(session, doc_id, table_ids)
         await note_hard_delete(session, doc_id, [*stale_ids, *table_ids])
         if table_ids:
             await session.execute(sql_delete(GraphRelationship).where(
@@ -137,7 +139,8 @@ async def _retire(session: Any, doc_id: Any, *, hard: bool) -> dict[str, int]:
                     IntelligenceArtifact.id.in_(table_ids)
                 ).values(status="STALE")
             )
-    return {"chunks": chunk_count, "stale_artifacts": len(stale_ids), "tables": len(table_ids)}
+    return {"chunks": chunk_count, "stale_artifacts": len(stale_ids), "tables": len(table_ids),
+            **(dropped if hard else {})}
 
 
 async def delete_document(iri: str, *, hard: bool = False) -> dict[str, Any]:
@@ -167,7 +170,10 @@ async def delete_document(iri: str, *, hard: bool = False) -> dict[str, Any]:
         f"  chunks affected:    {counts['chunks']}\n"
         f"  artifacts -> STALE: {counts['stale_artifacts']}\n"
         f"  tables {'deleted' if hard else '-> STALE'}: {counts['tables']}\n"
-        f"  graph_version ->    {new_version}"
+        + (f"  entities removed:   {counts['entities_removed']} (kept: {counts['entities_kept']}, supported elsewhere)\n"
+           f"  relationships removed: {counts['relationships_removed']} (kept: {counts['relationships_kept']})\n"
+           if hard else "")
+        + f"  graph_version ->    {new_version}"
     )
 
     # `cli ingest` deletes in a working copy; saved answers change when it goes live.
@@ -204,70 +210,179 @@ async def _drop_links_of_removed_rows(session: Any, doc_id: Any) -> None:
            OR (r.target_node_type = 'document' AND r.target_node_id = :d)"""), {"d": doc_id})
 
 
+# Why an entity the document names stays when the document is deleted for good,
+# in this order; an entity with none of them is removed with the document.
+KEEP_REASONS = {
+    "named_elsewhere": "named in other documents",
+    "artifact_elsewhere": "used by other documents' artifacts",
+    "data_table": "linked from a data table",
+    "ontology_instance": "an ontology instance",
+    "relationship_kept": "in relationships that other evidence keeps",
+}
+
+# The entities and entity relationships the document supports, and for each
+# whether anything else does. An entity relationship row is supported elsewhere
+# when its evidence passage, or one of its supporting passages, is in another
+# document that is in use. Its endpoints then stay too.
+_SUPPORT = """
+WITH c AS (SELECT id FROM graphrag.chunks WHERE document_id = :d),
+live AS (SELECT id FROM graphrag.chunks WHERE document_id <> :d AND status = 'ACTIVE'),
+gone_tables AS (SELECT unnest(CAST(:tables AS uuid[])) AS id),
+ee AS (
+  SELECT r.id, r.source_node_id AS s, r.target_node_id AS t,
+         (r.source_chunk_id IN (SELECT id FROM live)
+          OR EXISTS (SELECT 1 FROM jsonb_array_elements_text(coalesce(r.extra_metadata->'supporting_chunks', '[]'::jsonb)) x
+                      WHERE x IN (SELECT CAST(id AS text) FROM live))) AS elsewhere
+    FROM graphrag.graph_relationships r
+   WHERE r.source_node_type = 'entity' AND r.target_node_type = 'entity'
+     AND (r.source_document_id = :d OR r.source_chunk_id IN (SELECT id FROM c)
+          OR EXISTS (SELECT 1 FROM jsonb_array_elements_text(coalesce(r.extra_metadata->'supporting_chunks', '[]'::jsonb)) x
+                      WHERE x IN (SELECT CAST(id AS text) FROM c)))),
+cand AS (
+  SELECT r.target_node_id AS id FROM graphrag.graph_relationships r
+   WHERE r.source_node_type = 'chunk' AND r.target_node_type = 'entity' AND r.source_node_id IN (SELECT id FROM c)
+  UNION SELECT s FROM ee UNION SELECT t FROM ee),
+named_elsewhere AS (
+  SELECT r.target_node_id AS id FROM graphrag.graph_relationships r
+   WHERE r.source_node_type = 'chunk' AND r.target_node_type = 'entity'
+     AND r.source_node_id IN (SELECT id FROM live) AND r.target_node_id IN (SELECT id FROM cand)),
+linked AS (  -- artifacts linked to a candidate, either way
+  SELECT CASE WHEN r.source_node_type = 'entity' THEN r.source_node_id ELSE r.target_node_id END AS entity_id,
+         a.id AS artifact_id, a.artifact_type
+    FROM graphrag.graph_relationships r
+    JOIN graphrag.intelligence_artifacts a
+      ON a.id = CASE WHEN r.source_node_type = 'intelligence_artifact' THEN r.source_node_id ELSE r.target_node_id END
+   WHERE ((r.source_node_type = 'intelligence_artifact' AND r.target_node_type = 'entity' AND r.target_node_id IN (SELECT id FROM cand))
+       OR (r.source_node_type = 'entity' AND r.target_node_type = 'intelligence_artifact' AND r.source_node_id IN (SELECT id FROM cand)))
+     AND a.status = 'ACTIVE' AND a.id NOT IN (SELECT id FROM gone_tables)),
+artifact_elsewhere AS (
+  SELECT l.entity_id AS id FROM linked l
+   WHERE l.artifact_type NOT IN ('StructuredTable', 'TableMetadata')
+     AND EXISTS (SELECT 1 FROM graphrag.artifact_sources x WHERE x.artifact_id = l.artifact_id AND x.chunk_id IN (SELECT id FROM live))),
+data_table AS (SELECT entity_id AS id FROM linked WHERE artifact_type IN ('StructuredTable', 'TableMetadata')),
+ontology_instance AS (
+  SELECT e.id FROM graphrag.entities e
+   WHERE e.id IN (SELECT id FROM cand)
+     AND EXISTS (SELECT 1 FROM graphrag.ontology_instances i WHERE i.iri = e.iri OR lower(i.label) = e.normalized_name)),
+relationship_kept AS (  -- an end of a relationship that stays: supported elsewhere, or not by this document
+  SELECT s AS id FROM ee WHERE elsewhere UNION SELECT t FROM ee WHERE elsewhere
+  UNION
+  SELECT x.id FROM graphrag.graph_relationships r
+   CROSS JOIN LATERAL (VALUES (r.source_node_id), (r.target_node_id)) AS x(id)
+   WHERE r.source_node_type = 'entity' AND r.target_node_type = 'entity'
+     AND r.id NOT IN (SELECT id FROM ee) AND x.id IN (SELECT id FROM cand))
+SELECT 'entity' AS kind, cand.id,
+       CASE WHEN cand.id IN (SELECT id FROM named_elsewhere) THEN 'named_elsewhere'
+            WHEN cand.id IN (SELECT id FROM artifact_elsewhere) THEN 'artifact_elsewhere'
+            WHEN cand.id IN (SELECT id FROM data_table) THEN 'data_table'
+            WHEN cand.id IN (SELECT id FROM ontology_instance) THEN 'ontology_instance'
+            WHEN cand.id IN (SELECT id FROM relationship_kept) THEN 'relationship_kept' END AS kept
+  FROM cand
+UNION ALL
+SELECT 'relationship', ee.id, CASE WHEN ee.elsewhere THEN 'elsewhere' END FROM ee
+"""
+
+
+async def _support(session: Any, doc_id: Any, table_ids: list[Any]) -> dict[str, Any]:
+    rows = (await session.execute(text(_SUPPORT), {"d": doc_id, "tables": list(table_ids)})).all()
+    entities = {kind: [] for kind in ("removed", *KEEP_REASONS)}
+    relationships: dict[str, list[Any]] = {"removed": [], "kept": []}
+    for kind, row_id, kept in rows:
+        if kind == "entity":
+            entities[kept or "removed"].append(row_id)
+        else:
+            relationships["kept" if kept else "removed"].append(row_id)
+    return {"entities": entities, "relationships": relationships}
+
+
+async def _drop_unsupported_entities(session: Any, doc_id: Any, table_ids: list[Any]) -> dict[str, int]:
+    """Hard delete: the entities and entity relationships only this document
+    supported go with it (with every link to those entities). Rows also
+    supported elsewhere stay, their evidence moved to a passage still in use."""
+    found = await _support(session, doc_id, table_ids)
+    gone, rels = found["entities"]["removed"], found["relationships"]["removed"]
+    if rels:
+        await session.execute(text("DELETE FROM graphrag.graph_relationships WHERE id = ANY(:ids)"), {"ids": rels})
+    if gone:
+        await session.execute(text("""
+            DELETE FROM graphrag.graph_relationships
+             WHERE (source_node_type = 'entity' AND source_node_id = ANY(:ids))
+                OR (target_node_type = 'entity' AND target_node_id = ANY(:ids))"""), {"ids": gone})
+        await session.execute(text("DELETE FROM graphrag.entities WHERE id = ANY(:ids)"), {"ids": gone})
+    kept = found["relationships"]["kept"]
+    if kept:  # evidence points at a passage of a document still in use, not at nothing
+        await session.execute(text("""
+            WITH k AS (
+              SELECT r.id, (SELECT ch.id FROM graphrag.chunks ch
+                             WHERE ch.document_id <> :d AND ch.status = 'ACTIVE'
+                               AND (ch.id = r.source_chunk_id OR CAST(ch.id AS text) IN (
+                                    SELECT jsonb_array_elements_text(coalesce(r.extra_metadata->'supporting_chunks', '[]'::jsonb))))
+                             ORDER BY ch.id = r.source_chunk_id DESC, ch.id LIMIT 1) AS chunk_id
+                FROM graphrag.graph_relationships r WHERE r.id = ANY(:ids))
+            UPDATE graphrag.graph_relationships r
+               SET source_chunk_id = k.chunk_id,
+                   source_document_id = (SELECT document_id FROM graphrag.chunks WHERE id = k.chunk_id),
+                   extra_metadata = jsonb_set(coalesce(r.extra_metadata, '{}'::jsonb), '{supporting_chunks}', coalesce((
+                       SELECT jsonb_agg(x) FROM jsonb_array_elements_text(coalesce(r.extra_metadata->'supporting_chunks', '[]'::jsonb)) x
+                        WHERE x NOT IN (SELECT CAST(id AS text) FROM graphrag.chunks WHERE document_id = :d)), '[]'::jsonb))
+              FROM k WHERE r.id = k.id AND k.chunk_id IS NOT NULL"""), {"ids": kept, "d": doc_id})
+    return {"entities_removed": len(gone), "entities_kept": sum(len(v) for k, v in found["entities"].items()
+                                                                  if k != "removed"),
+            "relationships_removed": len(rels), "relationships_kept": len(kept)}
+
+
 _IMPACT = """
 WITH c AS (SELECT id FROM graphrag.chunks WHERE document_id = :d),
 art AS (
   SELECT a.id, bool_and(s.chunk_id IN (SELECT id FROM c)) AS only_here
     FROM graphrag.intelligence_artifacts a JOIN graphrag.artifact_sources s ON s.artifact_id = a.id
    WHERE a.status = 'ACTIVE' AND a.id IN (SELECT artifact_id FROM graphrag.artifact_sources WHERE chunk_id IN (SELECT id FROM c))
-   GROUP BY a.id),
-named AS (
-  SELECT DISTINCT r.target_node_id AS id FROM graphrag.graph_relationships r
-   WHERE r.source_node_type = 'chunk' AND r.target_node_type = 'entity' AND r.source_node_id IN (SELECT id FROM c)),
-named_elsewhere AS (
-  SELECT DISTINCT r.target_node_id AS id FROM graphrag.graph_relationships r
-    JOIN graphrag.chunks o ON o.id = r.source_node_id
-   WHERE r.source_node_type = 'chunk' AND r.target_node_type = 'entity' AND o.document_id <> :d
-     AND o.status = 'ACTIVE' AND r.target_node_id IN (SELECT id FROM named)),
-rel AS (
-  SELECT r.source_node_id, r.target_node_id, r.predicate_iri FROM graphrag.graph_relationships r
-   WHERE r.source_node_type = 'entity' AND r.target_node_type = 'entity'
-     AND (r.source_document_id = :d OR r.source_chunk_id IN (SELECT id FROM c))
-   GROUP BY 1, 2, 3),
-rel_elsewhere AS (
-  SELECT DISTINCT x.source_node_id, x.target_node_id, x.predicate_iri FROM rel x
-    JOIN graphrag.graph_relationships r USING (source_node_id, target_node_id, predicate_iri)
-    JOIN graphrag.documents o ON o.id = r.source_document_id
-   WHERE o.id <> :d AND o.status = 'ACTIVE')
+   GROUP BY a.id)
 SELECT (SELECT count(*) FROM c) AS chunks,
        (SELECT count(*) FROM art WHERE only_here) AS artifacts_only_here,
-       (SELECT count(*) FROM art WHERE NOT only_here) AS artifacts_shared,
-       (SELECT count(DISTINCT r.source_node_id) FROM graphrag.graph_relationships r
-         JOIN graphrag.intelligence_artifacts a ON a.id = r.source_node_id AND a.artifact_type = 'StructuredTable'
-        WHERE r.source_node_type = 'intelligence_artifact' AND r.target_node_type = 'document'
-          AND r.target_node_id = :d AND r.relationship_type = 'derivedFromDocument') AS tables,
-       (SELECT count(*) FROM named) - (SELECT count(*) FROM named_elsewhere) AS entities_only_here,
-       (SELECT count(*) FROM named_elsewhere) AS entities_shared,
-       (SELECT count(*) FROM rel) - (SELECT count(*) FROM rel_elsewhere) AS relationships_only_here,
-       (SELECT count(*) FROM rel_elsewhere) AS relationships_shared
+       (SELECT count(*) FROM art WHERE NOT only_here) AS artifacts_shared
+"""
+
+_TABLES_OF = """
+SELECT DISTINCT r.source_node_id FROM graphrag.graph_relationships r
+  JOIN graphrag.intelligence_artifacts a ON a.id = r.source_node_id AND a.artifact_type = 'StructuredTable'
+ WHERE r.source_node_type = 'intelligence_artifact' AND r.target_node_type = 'document'
+   AND r.target_node_id = :d AND r.predicate_iri = :p
 """
 
 
 async def deletion_impact(iri: str, *, hard: bool = False) -> dict[str, Any]:
     """What deleting `iri` would change, and what it keeps. Reads only.
 
-    Shared means also supported by another ACTIVE document: an entity another
-    document names, an artifact with a source in another document, a
-    relationship another document is evidence for. Entities and relationships
-    are never deleted with a document; `effects` says what happens to each."""
+    A soft delete keeps everything, so a restore costs nothing. A hard delete
+    removes the entities and entity relationships only this document supports;
+    an entity stays when it is named in another document in use, used by
+    another document's artifacts, linked from a data table, an ontology
+    instance, or the end of a relationship that other evidence keeps."""
     async with session_scope() as session:
         row = (await session.execute(select(Document.id, Document.title, Document.status).where(
             Document.document_identifier == iri))).first()
         if row is None:
             raise ValueError(f"document not found: {iri}")
         doc_id, title, status = row
-        n = dict((await session.execute(text(_IMPACT), {"d": doc_id})).mappings().one())
-    n = {k: int(v or 0) for k, v in n.items()}
+        n = {k: int(v or 0) for k, v in (await session.execute(text(_IMPACT), {"d": doc_id})).mappings().one().items()}
+        tables = [t for (t,) in (await session.execute(text(_TABLES_OF), {"d": doc_id, "p": VIAO_DERIVED_FROM_DOCUMENT})).all()]
+        found = await _support(session, doc_id, tables)
+    ents, rels = found["entities"], found["relationships"]
+    kept_by = {k: len(ents[k]) for k in KEEP_REASONS}
+    n.update(tables=len(tables), entities_removed=len(ents["removed"]), entities_kept=sum(kept_by.values()),
+             entities_kept_by=kept_by, relationships_removed=len(rels["removed"]), relationships_kept=len(rels["kept"]))
+    why = "; ".join(f"{v} {KEEP_REASONS[k]}" for k, v in kept_by.items() if v)
+    kept_line = f"{n['entities_kept']} entities stay" + (f" ({why})" if why else "") + "."
     if hard:
         effects = [
             f"Its {n['chunks']} passages are removed; it cannot be restored (adding the file again pays for it again).",
             f"{n['artifacts_only_here']} artifacts based only on it become stale; {n['artifacts_shared']} that "
             "also use other documents stay in use.",
             f"{n['tables']} tables read from it are removed.",
-            f"{n['entities_only_here']} entities named only in it stay in the graph, with no document naming them; "
-            f"{n['entities_shared']} named in other documents too keep those.",
-            f"{n['relationships_only_here']} relationships found only in it stay, without evidence; "
-            f"{n['relationships_shared']} also found in other documents keep that evidence.",
+            f"{n['entities_removed']} entities only it supports are removed. {kept_line}",
+            f"{n['relationships_removed']} relationships found only in it are removed; {n['relationships_kept']} "
+            "also found in other documents stay, with that evidence.",
             "Saved answers that cite it keep the answer; the source is shown as deleted.",
         ]
     else:
@@ -276,9 +391,8 @@ async def deletion_impact(iri: str, *, hard: bool = False) -> dict[str, Any]:
             f"{n['artifacts_only_here']} artifacts based only on it become stale; {n['artifacts_shared']} that "
             "also use other documents stay in use.",
             f"{n['tables']} tables read from it become stale.",
-            f"{n['entities_only_here']} entities named only in it, and {n['relationships_only_here']} relationships "
-            f"found only in it, stay in the graph; {n['entities_shared']} entities and {n['relationships_shared']} "
-            "relationships are also supported by other documents.",
+            f"Every entity and relationship stays. (A delete for good would remove {n['entities_removed']} entities "
+            f"and {n['relationships_removed']} relationships only it supports; {kept_line[0].lower() + kept_line[1:]})",
             "Restore brings everything back, at no cost.",
         ]
     return {"iri": iri, "title": title, "status": status, "mode": "HARD" if hard else "SOFT", **n,

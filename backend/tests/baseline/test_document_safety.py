@@ -3,6 +3,7 @@ run is killed half-way, and what comes back. Scripted models, `_test` database."
 from __future__ import annotations
 
 import importlib.util
+import json
 import uuid
 from pathlib import Path
 
@@ -54,13 +55,13 @@ async def _iri(db, name: str) -> str:
                             "AND status = 'ACTIVE'", n=name))[0][0]
 
 
-async def _artifact(db, sources: list[uuid.UUID], status: str = "ACTIVE") -> uuid.UUID:
+async def _artifact(db, sources: list[uuid.UUID], status: str = "ACTIVE", kind: str = "Claim") -> uuid.UUID:
     aid = uuid.uuid4()
     async with db() as s:
         await s.execute(text(
             "INSERT INTO graphrag.intelligence_artifacts (id, artifact_identifier, artifact_type, text, status, "
-            "graph_version, extra_metadata) VALUES (:i, :n, 'Claim', 'x', :s, 1, '{}')"),
-            {"i": aid, "n": f"urn:{aid}", "s": status})
+            "graph_version, extra_metadata) VALUES (:i, :n, :k, 'x', :s, 1, '{}')"),
+            {"i": aid, "n": f"urn:{aid}", "s": status, "k": kind})
         for c in sources:
             await s.execute(text("INSERT INTO graphrag.artifact_sources VALUES (:a, :c)"), {"a": aid, "c": c})
     return aid
@@ -311,39 +312,63 @@ async def test_migration_stops_at_duplicates_and_names_them(db) -> None:
 # --- what each delete mode keeps (shared entities and relationships) ----------
 
 async def _shared_graph(db, inbox) -> dict:
-    """a.txt and b.txt both name X; only a.txt names Y. Relationship p1 (X -> Y)
-    is found only in a.txt, p2 (X -> Y) in both. One artifact uses only a.txt,
-    one uses a.txt and b.txt."""
+    """a.txt is deleted; b.txt stays. Every entity is named in a.txt:
+      X  also named in b.txt                                  -> kept (named elsewhere)
+      Y  X -> Y (p2) is also found in b.txt                   -> kept (relationship kept)
+      M  X -> M has a supporting passage in b.txt             -> kept (relationship kept, evidence moved)
+      R  a Claim sourced from b.txt is about it               -> kept (another document's artifact)
+      T  linked from a data table (TableMetadata)             -> kept (data table)
+      I  its name is an ontology instance's label             -> kept (ontology instance)
+      Z  only X -> Z (p1), found only in a.txt                -> removed, with p1
+    One artifact uses only a.txt, one uses a.txt and b.txt."""
     await _add(inbox)
     a, b = await _chunk(db, "a.txt"), await _chunk(db, "b.txt")
     doc = {n: (await _rows(db, "SELECT id FROM graphrag.documents WHERE file_name = :n", n=n))[0][0]
            for n in ("a.txt", "b.txt")}
+    own, mixed = await _artifact(db, [a]), await _artifact(db, [a, b])
+    claim_b, table = await _artifact(db, [b]), await _artifact(db, [], kind="TableMetadata")
     async with db() as s:
         cls = (await s.execute(text("INSERT INTO graphrag.ontology_classes (iri, namespace, label) VALUES "
                                     "('https://ex.org/o#Drug', 'https://ex.org/o#', 'Drug') RETURNING id"))).scalar_one()
+        await s.execute(text("INSERT INTO graphrag.ontology_instances (iri, namespace, label) VALUES "
+                             "('https://ex.org/o#ibuprofen', 'https://ex.org/o#', 'Ibuprofen')"))
         ent = {}
-        for name in ("X", "Y"):
-            ent[name] = (await s.execute(text(
+        for key, name in (("X", "X"), ("Y", "Y"), ("M", "M"), ("R", "R"), ("T", "T"), ("I", "Ibuprofen"), ("Z", "Z")):
+            ent[key] = (await s.execute(text(
                 "INSERT INTO graphrag.entities (entity_identifier, name, normalized_name, class_id, iri, extra_metadata) "
-                "VALUES (:e, :n, lower(:n), :c, :e, '{}') RETURNING id"), {"e": f"urn:e:{name}", "n": name, "c": cls})
+                "VALUES (:e, :n, lower(:n), :c, :e, '{}') RETURNING id"), {"e": f"urn:e:{key}", "n": name, "c": cls})
             ).scalar_one()
 
-        async def edge(src_type, src, tgt_type, tgt, pred, chunk, document):
+        async def edge(src_type, src, tgt_type, tgt, pred, chunk, document, meta="{}"):
             await s.execute(text(
                 "INSERT INTO graphrag.graph_relationships (source_node_type, source_node_id, target_node_type, "
                 "target_node_id, predicate_iri, relationship_type, relationship_source, source_chunk_id, "
                 "source_document_id, graph_version, extra_metadata) VALUES (:st, :s, :tt, :t, :p, :p, "
-                "'DOCUMENT_EXTRACTION', :c, :d, 1, '{}')"),
-                {"st": src_type, "s": src, "tt": tgt_type, "t": tgt, "p": pred, "c": chunk, "d": document})
+                "'DOCUMENT_EXTRACTION', :c, :d, 1, CAST(:m AS jsonb))"),
+                {"st": src_type, "s": src, "tt": tgt_type, "t": tgt, "p": pred, "c": chunk, "d": document, "m": meta})
 
-        for chunk, document, names in ((a, doc["a.txt"], ("X", "Y")), (b, doc["b.txt"], ("X",))):
-            for name in names:
-                await edge("chunk", chunk, "entity", ent[name], "assertsAbout", chunk, document)
-        await edge("entity", ent["X"], "entity", ent["Y"], "p1", a, doc["a.txt"])
+        for key in ent:
+            await edge("chunk", a, "entity", ent[key], "assertsAbout", a, doc["a.txt"])
+        await edge("chunk", b, "entity", ent["X"], "assertsAbout", b, doc["b.txt"])
+        await edge("entity", ent["X"], "entity", ent["Z"], "p1", a, doc["a.txt"])
         await edge("entity", ent["X"], "entity", ent["Y"], "p2", a, doc["a.txt"])
         await edge("entity", ent["X"], "entity", ent["Y"], "p2", b, doc["b.txt"])
-    own, mixed = await _artifact(db, [a]), await _artifact(db, [a, b])
+        await edge("entity", ent["X"], "entity", ent["M"], "p3", a, doc["a.txt"],
+                   json.dumps({"supporting_chunks": [str(a), str(b)], "support_count": 2}))
+        await edge("intelligence_artifact", claim_b, "entity", ent["R"], "assertsAbout", b, doc["b.txt"])
+        await edge("intelligence_artifact", table, "entity", ent["T"], "tableEntity", None, None)
     return {"a": a, "b": b, "doc": doc, "ent": ent, "own": own, "mixed": mixed, "iri": await _iri(db, "a.txt")}
+
+
+EXPECTED = {"chunks": None, "artifacts_only_here": 1, "artifacts_shared": 1, "tables": 0,
+            "entities_removed": 1, "entities_kept": 6, "relationships_removed": 2, "relationships_kept": 1,
+            "entities_kept_by": {"named_elsewhere": 1, "artifact_elsewhere": 1, "data_table": 1,
+                                 "ontology_instance": 1, "relationship_kept": 2}}
+
+
+async def _links_to(db, entity) -> int:
+    return (await _rows(db, "SELECT count(*) FROM graphrag.graph_relationships WHERE source_node_id = :e "
+                            "OR target_node_id = :e", e=entity))[0][0]
 
 
 @pytest.mark.parametrize("hard", [False, True])
@@ -351,34 +376,38 @@ async def test_each_delete_mode_keeps_what_other_documents_support(db, inbox, ha
     g = await _shared_graph(db, inbox)
     chunks_of_a = (await _rows(db, "SELECT count(*) FROM graphrag.chunks WHERE document_id = :d", d=g["doc"]["a.txt"]))[0][0]
     seen = await life.deletion_impact(g["iri"], hard=hard)
-    assert {k: seen[k] for k in ("chunks", "artifacts_only_here", "artifacts_shared", "tables", "entities_only_here",
-                                 "entities_shared", "relationships_only_here", "relationships_shared")} == {
-        "chunks": chunks_of_a, "artifacts_only_here": 1, "artifacts_shared": 1, "tables": 0,
-        "entities_only_here": 1, "entities_shared": 1, "relationships_only_here": 1, "relationships_shared": 1}
-    assert len(seen["effects"]) >= 4
+    assert {k: seen[k] for k in EXPECTED} == {**EXPECTED, "chunks": chunks_of_a}  # the same counts in both modes
+    said = " ".join(seen["effects"])
+    assert ("1 entities only it supports are removed" in said) if hard else ("Every entity and relationship stays" in said)
+    assert "1 an ontology instance" in said and "1 linked from a data table" in said
 
-    await life.delete_document(g["iri"], hard=hard)
+    result = await life.delete_document(g["iri"], hard=hard)
 
     status = {r[0]: r[1] for r in await _rows(db, "SELECT id, status FROM graphrag.intelligence_artifacts")}
     assert (status[g["own"]], status[g["mixed"]]) == ("STALE", "ACTIVE")  # as the preview said
-    # Entities are never deleted with a document; X is still named by b.txt.
-    assert await _rows(db, "SELECT count(*) FROM graphrag.entities") == [(2,)]
-    named_by_b = await _rows(db, "SELECT count(*) FROM graphrag.graph_relationships WHERE source_node_id = :b "
-                                 "AND target_node_id = :x", b=g["b"], x=g["ent"]["X"])
-    assert named_by_b == [(1,)]
-    # p2 keeps the evidence of b.txt in both modes.
-    assert await _rows(db, "SELECT count(*) FROM graphrag.graph_relationships WHERE predicate_iri = 'p2' "
-                           "AND source_document_id = :b", b=g["doc"]["b.txt"]) == [(1,)]
-    # p1, found only in a.txt, stays.
-    p1 = await _rows(db, "SELECT source_document_id FROM graphrag.graph_relationships WHERE predicate_iri = 'p1'")
-    assert p1 == ([(None,)] if hard else [(g["doc"]["a.txt"],)])  # evidence emptied when the document is gone
-    # Nothing points at a chunk or document that no longer exists.
+    names = {r[0] for r in await _rows(db, "SELECT name FROM graphrag.entities")}
+    p1 = await _rows(db, "SELECT count(*) FROM graphrag.graph_relationships WHERE predicate_iri = 'p1'")
+    p2 = await _rows(db, "SELECT source_document_id FROM graphrag.graph_relationships WHERE predicate_iri = 'p2'")
+    p3 = (await _rows(db, "SELECT source_chunk_id, source_document_id, extra_metadata->'supporting_chunks' "
+                          "FROM graphrag.graph_relationships WHERE predicate_iri = 'p3'"))[0]
+    if hard:
+        assert (result["entities_removed"], result["entities_kept"]) == (1, 6)
+        assert names == {"X", "Y", "M", "R", "T", "Ibuprofen"}  # Z, supported only by a.txt, is gone
+        assert await _links_to(db, g["ent"]["Z"]) == 0 and p1 == [(0,)]
+        assert p2 == [(g["doc"]["b.txt"],)]  # b.txt's evidence stays; a.txt's row is gone
+        assert p3 == (g["b"], g["doc"]["b.txt"], [str(g["b"])])  # evidence moved to the passage still in use
+    else:
+        assert names == {"X", "Y", "M", "R", "T", "Ibuprofen", "Z"}  # soft keeps everything: restore stays cheap
+        assert p1 == [(1,)] and len(p2) == 2 and p3[1] == g["doc"]["a.txt"]
+    # Nothing points at a chunk, document or entity that no longer exists.
     dangling = await _rows(db, """
         SELECT count(*) FROM graphrag.graph_relationships r
         WHERE (r.source_node_type = 'chunk' AND NOT EXISTS (SELECT 1 FROM graphrag.chunks c WHERE c.id = r.source_node_id))
            OR (r.target_node_type = 'chunk' AND NOT EXISTS (SELECT 1 FROM graphrag.chunks c WHERE c.id = r.target_node_id))
            OR (r.target_node_type = 'document'
-               AND NOT EXISTS (SELECT 1 FROM graphrag.documents d WHERE d.id = r.target_node_id))""")
+               AND NOT EXISTS (SELECT 1 FROM graphrag.documents d WHERE d.id = r.target_node_id))
+           OR (r.source_node_type = 'entity' AND NOT EXISTS (SELECT 1 FROM graphrag.entities e WHERE e.id = r.source_node_id))
+           OR (r.target_node_type = 'entity' AND NOT EXISTS (SELECT 1 FROM graphrag.entities e WHERE e.id = r.target_node_id))""")
     assert dangling == [(0,)]
 
     if hard:
@@ -392,6 +421,39 @@ async def test_each_delete_mode_keeps_what_other_documents_support(db, inbox, ha
     status = {r[0]: r[1] for r in await _rows(db, "SELECT id, status FROM graphrag.intelligence_artifacts")}
     assert (status[g["own"]], status[g["mixed"]]) == ("ACTIVE", "ACTIVE")
     assert (await life.restore_document(g["iri"]))["action"] == "no-op"
+
+
+@pytest.mark.parametrize("reason", ["named_elsewhere", "artifact_elsewhere", "data_table", "ontology_instance",
+                                    "relationship_kept"])
+async def test_each_reason_alone_keeps_an_entity(db, inbox, reason: str) -> None:
+    """Take away every other support from one kept entity: it is then removed,
+    so each reason on its own is what keeps it."""
+    g = await _shared_graph(db, inbox)
+    one = {"named_elsewhere": "X", "artifact_elsewhere": "R", "data_table": "T", "ontology_instance": "I",
+           "relationship_kept": "Y"}[reason]
+    seen = await life.deletion_impact(g["iri"], hard=True)
+    assert seen["entities_kept_by"][reason] >= 1
+    undo = {
+        "named_elsewhere": ("DELETE FROM graphrag.graph_relationships WHERE source_node_id = :b AND target_node_id = :e", {}),
+        "artifact_elsewhere": ("DELETE FROM graphrag.graph_relationships WHERE target_node_id = :e "
+                               "AND source_node_type = 'intelligence_artifact'", {}),
+        "data_table": ("DELETE FROM graphrag.graph_relationships WHERE target_node_id = :e AND relationship_type = 'tableEntity'", {}),
+        "ontology_instance": ("DELETE FROM graphrag.ontology_instances", {}),
+        "relationship_kept": ("DELETE FROM graphrag.graph_relationships WHERE target_node_id = :e "
+                              "AND source_document_id = :bd AND predicate_iri = 'p2'", {}),
+    }[reason]
+    async with db() as s:
+        await s.execute(text(undo[0]), {"b": g["b"], "e": g["ent"][one], "bd": g["doc"]["b.txt"]})
+    if reason == "named_elsewhere":  # X is also an end of relationships kept by b.txt: take those away too
+        async with db() as s:
+            await s.execute(text("DELETE FROM graphrag.graph_relationships WHERE source_document_id = :bd "
+                                 "AND source_node_type = 'entity'"), {"bd": g["doc"]["b.txt"]})
+            await s.execute(text("UPDATE graphrag.graph_relationships SET extra_metadata = '{}' WHERE predicate_iri = 'p3'"))
+    again = await life.deletion_impact(g["iri"], hard=True)
+    assert again["entities_kept_by"][reason] == seen["entities_kept_by"][reason] - 1
+    await life.delete_document(g["iri"], hard=True)
+    names = {r[0] for r in await _rows(db, "SELECT name FROM graphrag.entities")}
+    assert {"I": "Ibuprofen"}.get(one, one) not in names and await _links_to(db, g["ent"][one]) == 0
 
 
 async def test_a_replaced_document_is_not_restored_beside_its_new_version(db, inbox) -> None:

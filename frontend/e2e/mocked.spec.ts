@@ -392,8 +392,8 @@ const DOCUMENTS = {
 
 const impact = (hard: boolean) => ({
   iri: "doc:1", title: "Annual report", status: "ACTIVE", mode: hard ? "HARD" : "SOFT", chunks: 12,
-  artifacts_only_here: 4, artifacts_shared: 2, tables: 0, entities_only_here: 3, entities_shared: 5,
-  relationships_only_here: 1, relationships_shared: 2,
+  artifacts_only_here: 4, artifacts_shared: 2, tables: 0, entities_removed: 3, entities_kept: 5,
+  entities_kept_by: { named_elsewhere: 5 }, relationships_removed: 1, relationships_kept: 2,
   effects: hard
     ? ["12 passages are deleted.", "It cannot be restored: adding the file again processes it again (paid)."]
     : ["12 passages are no longer used in answers.", "Restore brings everything back, at no cost."],
@@ -412,6 +412,8 @@ test("a deletion shows what it changes first; the file itself is not touched", a
   const preview = page.getByRole("region", { name: "What the deletion changes" });
   await expect(preview.getByText("It cannot be restored: adding the file again processes it again (paid).")).toBeVisible();
   await expect(preview.getByText("The file itself is not touched.")).toBeVisible();
+  const counts = preview.getByRole("table", { name: "Entities and relationships" });
+  await expect(counts.getByRole("row", { name: "Entities 3 5" })).toBeVisible(); // removed, kept
   expect(m.calls.some((c) => c.method === "DELETE")).toBe(false); // nothing deleted by looking
   await preview.getByRole("button", { name: "Keep it" }).click();
   await expect(preview).toBeHidden();

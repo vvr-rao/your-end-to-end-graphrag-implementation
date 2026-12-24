@@ -163,7 +163,11 @@ uv run python -m backend.app.cli delete-document --iri "<doc-iri>" --hard
   artifacts stay `ACTIVE`. Retrieval excludes DELETED/STALE rows immediately.
 - **`--hard`** is irreversible — the row and its chunks are removed via cascade.
   It also runs the same STALE sweep (fully-dependent artifacts → STALE) so nothing
-  is left pointing at deleted evidence. **Get explicit user confirmation first.**
+  is left pointing at deleted evidence, and removes the entities and entity
+  relationships only that document supported. An entity stays when it is named in
+  another document in use, used by another document's artifacts, linked from a data
+  table, an ontology instance, or the end of a relationship other evidence keeps.
+  Soft delete keeps every entity and relationship. **Get explicit user confirmation first.**
 
 Record the action, e.g. `uv run python scripts/build_state.py record delete-document iri=<iri> mode=<soft|hard>`.
 

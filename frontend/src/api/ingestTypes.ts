@@ -195,10 +195,11 @@ export interface DeletionImpact {
   artifacts_only_here: number;
   artifacts_shared: number;
   tables: number;
-  entities_only_here: number;
-  entities_shared: number;
-  relationships_only_here: number;
-  relationships_shared: number;
+  entities_removed: number;
+  entities_kept: number;
+  entities_kept_by: Record<string, number>;
+  relationships_removed: number;
+  relationships_kept: number;
   effects: string[];
 }
 
