@@ -296,17 +296,8 @@ def test_pdf_table_cache_survives_an_interrupted_write(monkeypatch, tmp_path: Pa
     assert hit is not None and hit.tables == [{"n": 1}]
 
 
-@defect("Phase 2", "a refused request has no CORS headers, so the browser reports a network failure")
-def test_wrong_token_reply_can_be_read_by_the_browser() -> None:
-    from fastapi.testclient import TestClient
-
-    from backend.app.core.config import get_settings
-    from backend.app.main import app
-
-    r = TestClient(app).get("/documents", headers={
-        "Authorization": "Bearer wrong", "Origin": get_settings().frontend_origins[0]})
-    assert r.status_code == 401 or pytest.fail("expected 401")
-    assert "access-control-allow-origin" in r.headers
+# Fixed in M7 (CORS is the outermost layer, so a 401 carries its headers):
+# tested in backend/tests/unit/test_auth_cors.py and frontend/e2e.
 
 
 # --- ontology downloads (a made-up file stands in for the bundled copy) ------

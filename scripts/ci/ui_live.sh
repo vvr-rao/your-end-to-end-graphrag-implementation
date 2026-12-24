@@ -7,7 +7,7 @@
 set -euo pipefail
 : "${E2E_DSN:?set E2E_DSN to postgresql://user:pass@host:port/<name>_test}"
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-OUT="${E2E_OUT:-$ROOT/frontend/test-results/live}"
+OUT="${E2E_OUT:-$ROOT/frontend/e2e-live}"  # not under test-results: Playwright empties that
 mkdir -p "$OUT/documents/e2e"
 printf 'A short report about trial follow-up visits in 2025.\n' > "$OUT/documents/e2e/report.txt"
 

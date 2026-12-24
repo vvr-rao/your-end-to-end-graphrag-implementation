@@ -6,14 +6,19 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from urllib.parse import urlparse
 
 import pytest
 import yaml
 from fastapi.testclient import TestClient
 
+from backend.tests.baseline.conftest import DSN
+
 import backend.app.main  # noqa: F401 (imported before the runs replace subprocess.Popen, which mcp subclasses)
 from backend.tests.baseline.test_ingest_run import Short, short  # noqa: F401 (fixture)
 
+pytestmark = pytest.mark.skipif(not urlparse(DSN).path.endswith("_test"),
+                                reason="set ONTOLOGY_BUILD_TEST_DSN to a database named *_test")
 TOKEN = "api-test-token"
 AUTH = {"Authorization": f"Bearer {TOKEN}"}
 

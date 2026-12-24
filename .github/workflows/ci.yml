@@ -138,6 +138,7 @@ jobs:
           path: |
             frontend/playwright-report
             frontend/test-results
+            frontend/e2e-live/*.log
           retention-days: 7
 
   cross-platform-helpers:
