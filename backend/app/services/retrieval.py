@@ -37,6 +37,8 @@ step 10; they diverge at steps 11 + 12 only on prompt choice + model.
 from __future__ import annotations
 
 import asyncio
+import contextlib
+import contextvars
 import json
 import logging
 import math
@@ -101,12 +103,31 @@ def default_hops() -> int:
         return _DEFAULT_HOPS_FALLBACK
 
 
+# Values one CHAT request sets for itself (keyword search, table limits: the
+# request fields of the same name), ahead of config.yaml. Set by the routes
+# with `qa_request_values`; a context variable, so concurrent answers never
+# see each other's.
+QA_REQUEST: contextvars.ContextVar[dict[str, Any]] = contextvars.ContextVar("qa_request", default={})
+
+
+@contextlib.contextmanager
+def qa_request_values(values: dict[str, Any]):
+    token = QA_REQUEST.set({k: v for k, v in values.items() if v is not None})
+    try:
+        yield
+    finally:
+        QA_REQUEST.reset(token)
+
+
 def _qa_cfg(key: str, default: Any) -> Any:
     """Read one `qa.*` config value, falling back on any config error.
 
     Every knob added here must keep today's behavior when unset -- these
     features are additive and a missing key must never change results.
     """
+    own = QA_REQUEST.get()
+    if key in own:
+        return own[key]
     # QA_OVERRIDES lets an A/B harness vary one knob per process without
     # editing config.yaml (which every concurrent run would share).
     import os as _os

@@ -17,7 +17,8 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, status
 from pydantic import BaseModel, Field
 
-from backend.app.services.retrieval import retrieve_and_answer
+from backend.app.services.retrieval import qa_request_values, retrieve_and_answer
+from backend.app.services.ui_settings import QA_REQUEST_KEYS
 
 router = APIRouter(prefix="/qa", tags=["qa"])
 
@@ -55,6 +56,13 @@ class QARequest(BaseModel):
             "in config (off when unset)."
         ),
     )
+    keyword_search: bool | None = Field(None, description="Also find passages by their words (BM25). Null = qa.keyword_search.")
+    keyword_bridge: bool | None = Field(
+        None, description="Add the original passage behind each summary found. Null = qa.keyword_bridge.")
+    structured_max_tables: int | None = Field(
+        None, ge=1, le=10, description="The most data tables the answer may read. Null = qa.structured_max_tables.")
+    structured_max_rows: int | None = Field(
+        None, ge=1, le=500, description="The most rows of one table result. Null = qa.structured_max_rows.")
 
 
 class QAEvidenceItem(BaseModel):
@@ -149,7 +157,13 @@ async def qa_ask(req: QARequest) -> QAResponse:
                 "answers or simple_qa for direct factoids."
             ),
         )
-    result = await retrieve_and_answer(
+    with qa_request_values({k: getattr(req, k) for k in QA_REQUEST_KEYS}):
+        result = await _answer(req)
+    return _response(result)
+
+
+async def _answer(req: QARequest):
+    return await retrieve_and_answer(
         req.question,
         mode=req.mode,
         top_k=req.top_k,
@@ -159,6 +173,9 @@ async def qa_ask(req: QARequest) -> QAResponse:
         max_probes=req.max_probes,
         use_structured_data=req.use_structured_data,
     )
+
+
+def _response(result) -> QAResponse:
     return QAResponse(
         answer=result.answer,
         mode=result.mode,

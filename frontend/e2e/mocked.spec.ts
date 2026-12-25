@@ -625,3 +625,79 @@ test("files are uploaded to a folder, and a run reads them as uploaded files", a
   await expect(page.getByRole("button", { name: "uploaded files" })).toBeVisible(); // the picker's top folder
   await expect.poll(() => m.calls.some((c) => c.path === "/folders" && c.method === "GET")).toBe(true);
 });
+
+// --- M7d: remaining Settings, values for one GUIDED run ---------------------------------
+
+test("CHAT sends its keyword search and table limits with each question", async ({ page }) => {
+  const m = await mock(page);
+  m.chat["GET /settings"] = () => ({
+    deployment: "local", note: "n",
+    settings: [
+      setting("chat.keyword_search", "Search", { kind: "boolean", value: false, changed: true }),
+      setting("chat.structured_max_rows", "Data tables", { value: 25, changed: true }),
+    ],
+  });
+  m.chat["POST /conversations"] = () => ({ iri: "c:1", title: "t", created_at: "2026-12-24T00:00:00Z" });
+  m.chat["POST /conversations/{iri}/turns"] = () => ({ conversation_iri: "c:1", conversation_turn_id: null, turn_index: 0,
+    follow_up_resolved: false, resolved_query: "q", answer: "ok", mode: "deep_research", evidence: [] });
+  await withToken(page);
+  await page.goto("/ask");
+  await page.getByRole("textbox").first().fill("What is in the corpus?");
+  await page.getByRole("button", { name: "Ask", exact: true }).click();
+  await expect.poll(() => m.calls.find((c) => c.path.endsWith("/turns"))?.body).toMatchObject({
+    keyword_search: false, structured_max_rows: 25 });
+});
+
+test("ingestion settings: warnings, step limits and a task's model are entered as text and choices", async ({ page }) => {
+  const m = await mock(page);
+  let saved: Record<string, unknown> = {};
+  const list = () => [
+    setting("ingestion.warn_at", "Budget", { group: "ingestion", kind: "fractions", default: [0.5, 0.8], value: saved["ingestion.warn_at"] ?? null }),
+    setting("ingestion.stage_limits_usd", "Budget", { group: "ingestion", kind: "limits", default: {}, value: saved["ingestion.stage_limits_usd"] ?? null }),
+    setting("models.task.entity_extract", "Models per task", { group: "ingestion", kind: "choice", default: "gpt-4o-mini",
+      options: ["gpt-4.1", "gpt-4.1-mini", "gpt-4o-mini"], value: null }),
+  ];
+  m.ingest["GET /settings"] = () => ({ note: "n", settings: list() });
+  m.ingest["PUT /settings"] = (_r, _u, body) => {
+    const v = (body as { values: Record<string, unknown> }).values;
+    saved = { "ingestion.warn_at": [0.25, 0.9], "ingestion.stage_limits_usd": { "extract-entities": 5 } };
+    expect(v).toEqual({ "ingestion.warn_at": "0.9, 0.25", "ingestion.stage_limits_usd": "extract-entities=5",
+      "models.task.entity_extract": "gpt-4.1-mini" });
+    return { note: "n", settings: list() };
+  };
+  await withToken(page);
+  await page.goto("/ingest");
+  await page.getByRole("button", { name: /Settings/ }).click();
+  const dialog = page.getByRole("dialog", { name: "Settings" });
+  await dialog.getByRole("button", { name: "Ingestion" }).click();
+  await expect(dialog.getByText("Default: 0.5, 0.8.", { exact: false })).toBeVisible();
+  await dialog.locator("#setting-ingestion\\.warn_at").fill("0.9, 0.25");
+  await dialog.locator("#setting-ingestion\\.stage_limits_usd").fill("extract-entities=5");
+  await dialog.locator("#setting-models\\.task\\.entity_extract").selectOption("gpt-4.1-mini");
+  await dialog.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(dialog.getByText("Saved.")).toBeVisible();
+  await expect(dialog.locator("#setting-ingestion\\.warn_at")).toHaveValue("0.25, 0.9"); // as the server ordered it
+  await expect(dialog.locator("#setting-ingestion\\.stage_limits_usd")).toHaveValue("extract-entities=5");
+});
+
+test("GUIDED: settings changed for one run are sent with the plan and listed in it", async ({ page }) => {
+  const m = await mock(page);
+  m.ingest["GET /settings"] = () => ({ note: "n", settings: [
+    setting("concurrency.summarization", "Concurrency", { group: "ingestion", default: 64, max: 512, value: 16, changed: true }),
+  ] });
+  m.ingest["POST /plan"] = (_r, _u, body) => ({ plan: { files_count: 3 }, stages: [], decisions: [], estimate_lines: [],
+    this_run: (body as { overrides?: Record<string, unknown> }).overrides ?? {}, model_notes: [] });
+  await withToken(page);
+  await page.goto("/ingest/new");
+  await expect(page.getByRole("region", { name: "Settings for this run" })).toHaveCount(0); // CHOOSE FOR ME: saved settings only
+  await page.getByRole("radio", { name: "GUIDED" }).click();
+  const own = page.getByRole("region", { name: "Settings for this run" });
+  await own.getByText("Settings for this run only").click();
+  await own.locator("#setting-concurrency\\.summarization").fill("4");
+  await expect(own.getByText("(1 changed)")).toBeVisible();
+  await page.getByRole("button", { name: "Make the plan" }).click();
+  await expect(page.getByRole("region", { name: "Values for this run" }).getByText("concurrency.summarization: 4")).toBeVisible();
+  expect(m.calls.find((c) => c.path === "/plan")!.body).toMatchObject({ mode: "guided", overrides: { "concurrency.summarization": 4 } });
+  await own.getByRole("button", { name: "Use the saved settings" }).click();
+  await expect(own.getByText("(1 changed)")).toHaveCount(0);
+});

@@ -6,7 +6,15 @@ import type { Mode } from "../api/types";
  * values are left out, so the server's own defaults apply. */
 export function useChatDefaults(): {
   mode: Mode | null;
-  request: { top_k?: number; hops?: number; max_cost_usd: number };
+  request: {
+    top_k?: number;
+    hops?: number;
+    max_cost_usd: number;
+    keyword_search?: boolean;
+    keyword_bridge?: boolean;
+    structured_max_tables?: number;
+    structured_max_rows?: number;
+  };
   tables: boolean | null;
   loaded: boolean;
 } {
@@ -18,6 +26,14 @@ export function useChatDefaults(): {
       ...(typeof v["chat.top_k"] === "number" ? { top_k: v["chat.top_k"] as number } : {}),
       ...(typeof v["chat.hops"] === "number" ? { hops: v["chat.hops"] as number } : {}),
       max_cost_usd: typeof v["chat.max_cost_usd"] === "number" ? (v["chat.max_cost_usd"] as number) : 0.2,
+      ...(typeof v["chat.keyword_search"] === "boolean" ? { keyword_search: v["chat.keyword_search"] as boolean } : {}),
+      ...(typeof v["chat.keyword_bridge"] === "boolean" ? { keyword_bridge: v["chat.keyword_bridge"] as boolean } : {}),
+      ...(typeof v["chat.structured_max_tables"] === "number"
+        ? { structured_max_tables: v["chat.structured_max_tables"] as number }
+        : {}),
+      ...(typeof v["chat.structured_max_rows"] === "number"
+        ? { structured_max_rows: v["chat.structured_max_rows"] as number }
+        : {}),
     },
     tables: typeof v["chat.use_structured_data"] === "boolean" ? (v["chat.use_structured_data"] as boolean) : null,
     loaded: !q.isLoading,

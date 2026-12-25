@@ -1259,6 +1259,9 @@ ingestion:
   max_cost_usd:
   # Say so in the log when these shares of the limit are spent.
   warn_at: [0.5, 0.8]
+  # How much the steps' programs log (DEBUG, INFO, WARNING, ERROR). Unset: as
+  # always (warnings and errors only).
+  log_level:
   # Limits of single steps, in USD, by the name in `ingest status`. The test run's
   # steps count apart, as "test: extract-entities".
   stage_limits_usd: {}

@@ -13,6 +13,8 @@ browser needs to show "wrong token" instead of "Failed to fetch".
 """
 from __future__ import annotations
 
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
@@ -21,9 +23,16 @@ from starlette.middleware.base import BaseHTTPMiddleware
 
 from backend.app.api.middleware.auth import _extract_bearer, token_ok
 from backend.app.core.config import get_settings
-from backend.app.ingestion.api import router
+from backend.app.ingestion.api import clean_upload_parts, router
 
-app = FastAPI(title="YEGI ingestion", docs_url=None, redoc_url=None, openapi_url=None)
+
+@asynccontextmanager
+async def _lifespan(_app: FastAPI):
+    clean_upload_parts()  # what uploads cut off by a stop or a crash left
+    yield
+
+
+app = FastAPI(title="YEGI ingestion", docs_url=None, redoc_url=None, openapi_url=None, lifespan=_lifespan)
 
 
 class _Token(BaseHTTPMiddleware):

@@ -4480,9 +4480,20 @@ def _cmd_render_takedown(args: argparse.Namespace) -> int:
     return 1 if failed else 0
 
 
+def _log_level_from_env() -> None:
+    """YEGI_LOG_LEVEL (ingestion.log_level, set by the ingest engine for its
+    steps): the level of Python's logging. Unset: logging stays as it was."""
+    level = os.environ.get("YEGI_LOG_LEVEL", "").upper()
+    if level in ("DEBUG", "INFO", "WARNING", "ERROR"):
+        import logging
+
+        logging.basicConfig(level=getattr(logging, level), format="%(levelname)s %(name)s: %(message)s")
+
+
 def main(argv: list[str] | None = None) -> int:
     supervised.end_with_parent()
     _silence_benign_asyncio_teardown()
+    _log_level_from_env()
     parser = build_parser()
     args = parser.parse_args(argv)
     if getattr(args, "no_concept_heads", False):

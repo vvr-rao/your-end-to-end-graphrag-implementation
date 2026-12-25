@@ -18,6 +18,8 @@ from backend.app.services.db_conversation import (
     replay_conversation,
     start_conversation,
 )
+from backend.app.services.retrieval import qa_request_values
+from backend.app.services.ui_settings import QA_REQUEST_KEYS
 
 router = APIRouter(prefix="/conversations", tags=["conversations"])
 
@@ -61,6 +63,13 @@ class TurnRequest(BaseModel):
             "in config (off when unset)."
         ),
     )
+    keyword_search: bool | None = Field(None, description="Also find passages by their words (BM25). Null = qa.keyword_search.")
+    keyword_bridge: bool | None = Field(
+        None, description="Add the original passage behind each summary found. Null = qa.keyword_bridge.")
+    structured_max_tables: int | None = Field(
+        None, ge=1, le=10, description="The most data tables the answer may read. Null = qa.structured_max_tables.")
+    structured_max_rows: int | None = Field(
+        None, ge=1, le=500, description="The most rows of one table result. Null = qa.structured_max_rows.")
 
 
 class TurnResponse(BaseModel):
@@ -161,18 +170,19 @@ async def conversation_turn(
     iri: str = Path(..., description="Conversation IRI (full IRI, including '#')."),
 ) -> TurnResponse:
     try:
-        out = await add_turn(
+        with qa_request_values({k: getattr(req, k) for k in QA_REQUEST_KEYS}):
+            out = await add_turn(
             conversation_iri=iri,
-            question=req.question,
-            mode=req.mode,
-            top_k=req.top_k,
-            hops=req.hops,
-            max_cost_usd=req.max_cost_usd,
-            decompose=req.decompose,
-            max_probes=req.max_probes,
-            history_window=req.history_window,
-            use_structured_data=req.use_structured_data,
-        )
+                question=req.question,
+                mode=req.mode,
+                top_k=req.top_k,
+                hops=req.hops,
+                max_cost_usd=req.max_cost_usd,
+                decompose=req.decompose,
+                max_probes=req.max_probes,
+                history_window=req.history_window,
+                use_structured_data=req.use_structured_data,
+            )
     except ValueError as exc:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail=str(exc),

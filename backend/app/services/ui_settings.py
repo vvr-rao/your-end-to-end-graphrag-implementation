@@ -35,7 +35,7 @@ CONCURRENCY_HELP = ("Requests sent at the same time. Size it from your provider'
 class Setting:
     key: str
     group: str
-    kind: str  # text, email, choice, integer, number, boolean, ontology
+    kind: str  # text, email, choice, integer, number, boolean, ontology, fractions, limits
     label: str
     help: str
     options: tuple[Any, ...] = ()
@@ -80,6 +80,37 @@ class Setting:
             if (self.low is not None and value < self.low) or (self.high is not None and value > self.high):
                 raise ValueError(f"{self.label}: from {self.low:g} to {self.high:g}")
             return value
+        if self.kind == "fractions":  # "0.5, 0.8" or [0.5, 0.8]: shares of a limit, increasing
+            items = value.split(",") if isinstance(value, str) else value
+            if not isinstance(items, list) or not 1 <= len(items) <= 5:
+                raise ValueError(f"{self.label}: one to five shares, such as 0.5, 0.8")
+            try:
+                out = sorted({float(str(x).strip()) for x in items})
+            except ValueError:
+                raise ValueError(f"{self.label}: shares are numbers, such as 0.5, 0.8") from None
+            if any(not 0 < x <= 1 for x in out):
+                raise ValueError(f"{self.label}: each share is above 0 and at most 1")
+            return out
+        if self.kind == "limits":  # "extract-entities=5, test: register-documents=1" or a mapping
+            if isinstance(value, str):
+                pairs = [p.rpartition("=") for p in value.split(",") if p.strip()]
+                if any(not sep for _, sep, _ in pairs):
+                    raise ValueError(f"{self.label}: step=USD pairs, such as extract-entities=5")
+                value = {k.strip(): v.strip() for k, _, v in pairs}
+            if not isinstance(value, dict) or not value:
+                raise ValueError(f"{self.label}: step=USD pairs, such as extract-entities=5")
+            steps = set(self.options)
+            out = {}
+            for name, usd in value.items():
+                if name.removeprefix("test: ") not in steps:
+                    raise ValueError(f"{self.label}: {name} is not a step (the names in `ingest status`)")
+                try:
+                    out[name] = float(usd)
+                except (TypeError, ValueError):
+                    raise ValueError(f"{self.label}: {name} needs a number of USD") from None
+                if not 0.01 <= out[name] <= 100000:
+                    raise ValueError(f"{self.label}: {name}: from 0.01 to 100000 USD")
+            return dict(sorted(out.items()))
         if self.kind == "ontology":  # {"folder": ..., "sha256": ...}: checked when it is used
             if not isinstance(value, dict) or set(value) != {"folder", "sha256"} or not all(
                     isinstance(v, str) and v for v in value.values()):
@@ -112,10 +143,106 @@ CHAT_SETTINGS = [
             section="Questions"),
     Setting("chat.max_cost_usd", CHAT, "number", "Most an answer may cost (USD)",
             "An answer stops before it costs more.", low=0.01, high=10, section="Questions"),
+    Setting("chat.keyword_search", CHAT, "boolean", "Keyword search",
+            "Also find passages by their words (BM25), one more vote in the ranking. Empty: the server's setting "
+            "(qa.keyword_search).", section="Search"),
+    Setting("chat.keyword_bridge", CHAT, "boolean", "Full text behind summaries",
+            "Add the original passage behind each summary found. Empty: the server's setting (qa.keyword_bridge).",
+            section="Search"),
+    Setting("chat.structured_max_tables", CHAT, "integer", "Data tables per answer",
+            "The most data tables one answer may read. Empty: the server's setting (qa.structured_max_tables).",
+            low=1, high=10, section="Data tables"),
+    Setting("chat.structured_max_rows", CHAT, "integer", "Table rows per answer",
+            "The most rows of one table result an answer sees. Empty: the server's setting "
+            "(qa.structured_max_rows).", low=1, high=500, section="Data tables"),
 ]
 
+# CHAT settings the CHAT server applies to one answer (the request field of the
+# same name); empty: config.yaml's qa value.
+QA_REQUEST_KEYS = ("keyword_search", "keyword_bridge", "structured_max_tables", "structured_max_rows")
+LOG_LEVELS = ("DEBUG", "INFO", "WARNING", "ERROR")
 
-def _ingestion_settings(config: dict[str, Any]) -> list[Setting]:
+
+def _stage_names() -> tuple[str, ...]:
+    from backend.app.ingestion.stages import COMMANDS
+
+    return tuple(sorted(COMMANDS))
+
+
+# A task's model may be changed to another priced model of the same provider:
+# the task's other parameters (timeouts, output cap, response format) stay. The
+# output cap is clamped to the new model's ceiling by the router.
+_PROVIDER_MODELS = {
+    "openai": lambda m: m.startswith(("gpt-", "o1", "o3", "o4")),
+    "anthropic": lambda m: m.startswith("claude-"),
+    "groq": lambda m: m.startswith("llama-"),
+    "deepinfra": lambda m: "/" in m,
+}
+
+
+def _task_models(provider: str, task: str) -> tuple[str, ...]:
+    from backend.app.services.prices import PRICES
+
+    fits = _PROVIDER_MODELS.get(provider)
+    if fits is None:
+        return ()
+    vision = "vision" in task
+    return tuple(sorted(m for m in PRICES if fits(m) and "embedding" not in m.lower()
+                        and ("-VL-" in m) == vision))
+
+
+def models_tasks(models: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    """The tasks whose model may be changed: not embeddings (the database is
+    stamped with its embedding model) and not a rented GPU's model."""
+    from backend.app.services.prices import is_rented
+
+    out = {}
+    for name, task in (models.get("tasks") or {}).items():
+        if not isinstance(task, dict) or name == "embeddings" or not task.get("model") or is_rented(str(task["model"])):
+            continue
+        if _task_models(str(task.get("provider") or ""), name):
+            out[name] = task
+    return out
+
+
+def _takes_reasoning_effort(provider: str, model: str) -> bool:
+    from backend.app.services.llm_router import _anthropic_takes_effort, _openai_uses_completion_tokens
+
+    return (_openai_uses_completion_tokens(model) if provider == "openai"
+            else _anthropic_takes_effort(model) if provider == "anthropic" else False)
+
+
+def apply_task_models(models_text: str, stored: dict[str, Any]) -> tuple[str, list[str]]:
+    """models.yaml with the chosen task models; the text unchanged when none is
+    chosen. Returns (text, notes): a choice for a task the preset gives another
+    provider is not used, and says so."""
+    import yaml
+
+    chosen = {k.removeprefix("models.task."): v for k, v in stored.items() if k.startswith("models.task.") and v}
+    if not chosen:
+        return models_text, []
+    models = yaml.safe_load(models_text) or {}
+    tasks = models.get("tasks") or {}
+    notes = []
+    for name, model in sorted(chosen.items()):
+        task = tasks.get(name)
+        provider = str((task or {}).get("provider") or "")
+        if not isinstance(task, dict) or model not in _task_models(provider, name):
+            notes.append(f"{name}: {model} not used: this preset runs the task on {provider or 'no provider'}")
+            continue
+        if task.get("model") == model:
+            continue
+        task["model"] = model
+        if "reasoning_effort" in task and not _takes_reasoning_effort(provider, model):
+            task.pop("reasoning_effort")
+        if provider == "deepinfra":  # prompts and thinking were chosen for the preset's model family
+            task.pop("prompt_set", None)
+            task.pop("thinking", None)
+        notes.append(f"{name}: {model}")
+    return yaml.safe_dump(models, sort_keys=False, allow_unicode=True), notes
+
+
+def _ingestion_settings(config: dict[str, Any], models: dict[str, Any] | None = None) -> list[Setting]:
     out = [
         Setting("models.preset", INGESTION, "choice", "Model preset",
                 "Which models a run uses. configured: config/models.yaml as it is. The keys each preset needs are "
@@ -145,21 +272,44 @@ def _ingestion_settings(config: dict[str, Any]) -> list[Setting]:
         Setting("langsmith.user", INGESTION, "text", "LangSmith user",
                 "Stamped on uploaded evaluations. Needs LANGSMITH_API_KEY in .env; without it nothing is sent.",
                 section="Evaluation"),
+        Setting("ingestion.warn_at", INGESTION, "fractions", "Spending warnings at",
+                "Shares of the run's limit at which the log says how much is spent, such as 0.5, 0.8.",
+                section="Budget"),
+        Setting("ingestion.stage_limits_usd", INGESTION, "limits", "Limits of single steps (USD)",
+                "step=USD pairs, by the names in `ingest status`, such as extract-entities=5. The test's steps "
+                "count apart: test: extract-entities=1.", options=_stage_names(), section="Budget"),
+        Setting("ingestion.gpu.review_idle_seconds", INGESTION, "integer", "GPU wait during a review (seconds)",
+                "While a review waits for you, a rented GPU waits this long, then is released (0: at once).",
+                low=0, high=3600, section="GPU"),
+        Setting("ingestion.log_level", INGESTION, "choice", "Log level of the steps",
+                "How much the steps' programs log. Empty: as today (warnings and errors only).",
+                options=LOG_LEVELS, section="Logs"),
     ]
+    for name, task in sorted(models_tasks(models or {}).items()):
+        out.append(Setting(f"models.task.{name}", INGESTION, "choice", name.replace("_", " "),
+                           f"Another {task.get('provider')} model for this task (only those with a known price). "
+                           "Its other parameters stay; the output cap is limited to the new model's.",
+                           options=_task_models(str(task.get("provider")), name), section="Models per task",
+                           extra={"default_model": task.get("model")}))
     for key in sorted(config.get("concurrency") or {}):
         out.append(Setting(f"concurrency.{key}", INGESTION, "integer", key.replace("_", " "), CONCURRENCY_HELP,
                            low=1, high=512, section="Concurrency"))
     return out
 
 
-def catalogue(group_names: tuple[str, ...], config: dict[str, Any]) -> list[Setting]:
-    every = [*CHAT_SETTINGS, *(_ingestion_settings(config) if INGESTION in group_names else [])]
+def catalogue(group_names: tuple[str, ...], config: dict[str, Any],
+              models: dict[str, Any] | None = None) -> list[Setting]:
+    every = [*CHAT_SETTINGS, *(_ingestion_settings(config, models) if INGESTION in group_names else [])]
     return [s for s in every if s.group in group_names]
 
 
-def default_of(key: str, config: dict[str, Any]) -> Any:
+def default_of(key: str, config: dict[str, Any], models: dict[str, Any] | None = None) -> Any:
     if key == "models.preset":
         return "configured"
+    if key.startswith("models.task."):
+        return ((models or {}).get("tasks") or {}).get(key.removeprefix("models.task."), {}).get("model")
+    if key.startswith("chat.") and key.removeprefix("chat.") in QA_REQUEST_KEYS:
+        return (config.get("qa") or {}).get(key.removeprefix("chat."))
     if key.startswith(("profile.", "chat.")):
         return {"chat.hops": 2, "chat.max_cost_usd": 0.2, "chat.mode": "deep_research"}.get(key)
     node: Any = config
@@ -168,15 +318,17 @@ def default_of(key: str, config: dict[str, Any]) -> Any:
     return node
 
 
-def describe(group_names: tuple[str, ...], config: dict[str, Any], stored: dict[str, Any]) -> list[dict[str, Any]]:
-    return [s.describe(default_of(s.key, config)) | {"value": stored.get(s.key), "changed": s.key in stored}
-            for s in catalogue(group_names, config)]
+def describe(group_names: tuple[str, ...], config: dict[str, Any], stored: dict[str, Any],
+             models: dict[str, Any] | None = None) -> list[dict[str, Any]]:
+    return [s.describe(default_of(s.key, config, models)) | {"value": stored.get(s.key), "changed": s.key in stored}
+            for s in catalogue(group_names, config, models)]
 
 
-def validate(group_names: tuple[str, ...], config: dict[str, Any], changes: dict[str, Any]) -> dict[str, Any]:
+def validate(group_names: tuple[str, ...], config: dict[str, Any], changes: dict[str, Any],
+             models: dict[str, Any] | None = None) -> dict[str, Any]:
     """`changes`: key -> new value (None: back to the default). Returns the checked
     values; ValueError lists every problem, and unknown keys are refused."""
-    known = {s.key: s for s in catalogue(group_names, config)}
+    known = {s.key: s for s in catalogue(group_names, config, models)}
     problems, out = [], {}
     for key, value in changes.items():
         if key not in known:
@@ -196,7 +348,7 @@ def effective_config(config: dict[str, Any], stored: dict[str, Any]) -> dict[str
     the kept ontology, which are not config.yaml entries)."""
     out = copy.deepcopy(config)
     for key, value in stored.items():
-        if key in ("models.preset", "ingestion.keep_ontology") or key.startswith(("profile.", "chat.")):
+        if key in ("models.preset", "ingestion.keep_ontology") or key.startswith(("profile.", "chat.", "models.")):
             continue
         node = out
         *path, last = key.split(".")

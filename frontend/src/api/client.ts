@@ -102,7 +102,7 @@ async function request<T>(
 export interface SettingInfo {
   key: string;
   group: string;
-  kind: "text" | "email" | "choice" | "integer" | "number" | "boolean" | "ontology";
+  kind: "text" | "email" | "choice" | "integer" | "number" | "boolean" | "ontology" | "fractions" | "limits";
   label: string;
   help: string;
   options: (string | number)[];

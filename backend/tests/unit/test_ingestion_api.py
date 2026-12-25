@@ -562,6 +562,18 @@ def uploads(client: TestClient, monkeypatch: pytest.MonkeyPatch, tmp_path: Path)
     return root
 
 
+def _disk(monkeypatch: pytest.MonkeyPatch, free: int) -> None:
+    """A fixed free disk: the real one changes while a test runs (CI runners)."""
+    import shutil
+    from collections import namedtuple
+
+    import backend.app.ingestion.api as api
+
+    usage = namedtuple("usage", "total used free")
+    monkeypatch.setattr(api.shutil, "disk_usage", lambda _path: usage(2 * free, free, free))
+    assert shutil.disk_usage is api.shutil.disk_usage
+
+
 def test_an_upload_is_streamed_to_its_folder_and_never_replaces_a_file(client: TestClient, uploads: Path) -> None:
     r = client.put("/uploads/batch 1/report.pdf", content=b"%PDF-1.4 hello", headers=AUTH)
     assert r.status_code == 200 and r.json()["size"] == 14
@@ -601,12 +613,10 @@ def test_a_file_too_large_is_refused_and_nothing_is_kept(client: TestClient, upl
 
 
 def test_the_disk_reserve_lowers_the_limit(client: TestClient, uploads: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    import shutil
-
     import backend.app.ingestion.api as api
 
-    free = shutil.disk_usage(uploads.parent).free
-    monkeypatch.setattr(api, "upload_limits", lambda: (free * 10, free - 100))
+    _disk(monkeypatch, free=10**9)
+    monkeypatch.setattr(api, "upload_limits", lambda: (10**12, 10**9 - 100))
     r = client.put("/uploads/a/b.txt", content=b"x" * 500, headers=AUTH)
     assert r.status_code == 413 and "min_free_disk_mb" in r.json()["detail"]
 
@@ -633,3 +643,55 @@ def test_a_run_can_start_on_uploaded_files(client: TestClient, uploads: Path) ->
     args = api._start_args(api.RunOptions(mode="choose-for-me", documents="a", documents_root="uploads",
                                           max_cost_usd=1))
     assert args[args.index("--documents") + 1] == str((uploads / "a").resolve())
+
+
+def test_finishing_an_upload_never_replaces_a_file_of_that_name(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import errno
+    import os
+
+    import backend.app.ingestion.api as api
+
+    for links in (True, False):  # with hard links, and where there are none (copy to an O_EXCL name)
+        if not links:
+            def no_link(*_a: object) -> None:
+                raise OSError(errno.EPERM, "no links here")
+
+            monkeypatch.setattr(os, "link", no_link)
+        folder = tmp_path / f"links-{links}"
+        folder.mkdir()
+        part, target = folder / ".ab.part", folder / "a.txt"
+        part.write_bytes(b"second")
+        target.write_bytes(b"first")  # finished by another upload a moment earlier
+        with pytest.raises(FileExistsError):
+            api.place_new(part, target)
+        assert target.read_bytes() == b"first"
+        target.unlink()
+        api.place_new(part, target)
+        assert target.read_bytes() == b"second" and not part.exists()
+
+
+def test_leftover_parts_are_removed_when_the_service_starts(client: TestClient, uploads: Path) -> None:
+    import backend.app.ingestion.api as api
+
+    (uploads / "a").mkdir(parents=True)
+    (uploads / "a" / ".1234abcd.part").write_bytes(b"cut off")
+    (uploads / "a" / "kept.pdf").write_bytes(b"%PDF")
+    assert api.clean_upload_parts() == 1
+    assert [p.name for p in (uploads / "a").iterdir()] == ["kept.pdf"]
+
+
+def test_uploads_in_progress_keep_the_disk_they_will_need(client: TestClient, uploads: Path,
+                                                          monkeypatch: pytest.MonkeyPatch) -> None:
+    import backend.app.ingestion.api as api
+
+    _disk(monkeypatch, free=10**9)
+    monkeypatch.setattr(api, "upload_limits", lambda: (10**12, 10**9 - 1000))  # 1000 bytes usable
+    api._INCOMING["other"] = 800  # an upload in progress that still has 800 bytes to come
+    try:
+        r = client.put("/uploads/a/b.txt", content=b"x" * 500, headers=AUTH)
+        assert r.status_code == 413 and "uploads in progress" in r.json()["detail"]
+        assert client.put("/uploads/a/c.txt", content=b"x" * 150, headers=AUTH).status_code == 200
+    finally:
+        api._INCOMING.pop("other", None)
+    assert api._INCOMING == {}  # a finished or refused upload claims nothing
+    assert client.put("/uploads/a/b.txt", content=b"x" * 500, headers=AUTH).status_code == 200

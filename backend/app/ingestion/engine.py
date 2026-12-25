@@ -429,6 +429,8 @@ class Engine:
             "APP_CONFIG_PATH": str(self.folder / "config.yaml"), "MODELS_CONFIG_PATH": str(self.folder / "models.yaml"),
             "PYTHONUNBUFFERED": "1", "PYTHONUTF8": "1",
             "PYTHONHASHSEED": "0"}  # a prompt built from a set must be the same after a restart
+        if self.settings.get("log_level"):  # Settings > Logs; unset: the programs log as they always did
+            env["YEGI_LOG_LEVEL"] = str(self.settings["log_level"])
         if self.copies:
             env["YEGI_WORKING_COPY"] = "1"
         if not c.test:

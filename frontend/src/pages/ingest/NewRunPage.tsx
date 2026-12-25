@@ -6,6 +6,7 @@ import { errorText, ingestion } from "../../api/client";
 import type { Decision, Mode, PlanAnswer, RunOptions } from "../../api/ingestTypes";
 import { FolderPicker } from "../../components/FolderPicker";
 import { UploadPanel } from "./UploadPanel";
+import { SettingRow } from "../../components/SettingsDialog";
 import { LoadingSpinner } from "../../components/LoadingSpinner";
 import { GUIDANCE, type Guidance } from "./guidance";
 
@@ -37,6 +38,7 @@ export function NewRunPage() {
   const [useTables, setUseTables] = useState(again.tables !== null);
   const [tables, setTables] = useState<string | null>(again.tables ?? "");
   const [docsRoot, setDocsRoot] = useState<"documents" | "uploads">("documents");
+  const [overrides, setOverrides] = useState<Record<string, unknown>>({});
   const [tablesRoot, setTablesRoot] = useState<"tables" | "uploads">("tables");
   const [testset, setTestset] = useState<string>("");
   const [ontology, setOntology] = useState<"kept" | "core" | "folder" | "current">("core");
@@ -73,6 +75,7 @@ export function NewRunPage() {
     ontology_folder: ontology === "kept" ? kept?.folder : ontology === "folder" ? folder : null,
     testset: testset || null,
     ...choices,
+    ...(mode === "guided" && Object.keys(overrides).length ? { overrides } : {}),
   };
   // Any change makes the plan out of date: it is made again before a start.
   useEffect(() => setPlan(null), [JSON.stringify(options)]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -183,6 +186,15 @@ export function NewRunPage() {
       </section>
 
       <UploadPanel />
+
+      {mode === "guided" && settings.data && (
+        <ThisRun
+          settings={settings.data.settings}
+          values={overrides}
+          onChange={setOverrides}
+          ontologies={ontologies.data ?? []}
+        />
+      )}
 
       <section className="card space-y-2">
         <h2 className="font-semibold">Evaluate the finished graph (optional)</h2>
@@ -340,6 +352,25 @@ export function NewRunPage() {
           <Decisions decisions={plan.decisions ?? []} kept={ontology === "kept"} />
           {!!plan.estimate_lines?.length && (
             <pre className="text-sm bg-stone-50 rounded p-3 whitespace-pre-wrap">{plan.estimate_lines.join("\n")}</pre>
+          )}
+          {!!Object.keys(plan.this_run ?? {}).length && (
+            <div className="text-sm" role="region" aria-label="Values for this run">
+              <p className="font-medium">Values for this run only</p>
+              <ul className="list-disc pl-5 text-xs">
+                {Object.entries(plan.this_run ?? {}).map(([k, v]) => (
+                  <li key={k}>
+                    {k}: {v === null ? "the default" : typeof v === "object" ? JSON.stringify(v) : String(v)}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {!!plan.model_notes?.length && (
+            <ul className="text-xs text-stone-700 list-disc pl-5" aria-label="Task models">
+              {plan.model_notes.map((w) => (
+                <li key={w}>{w}</li>
+              ))}
+            </ul>
           )}
           {!!plan.warnings?.length && (
             <ul className="text-sm text-amber-800 list-disc pl-5">
@@ -541,5 +572,60 @@ function From({ what, value, attached, onChange }: {
         </label>
       ))}
     </div>
+  );
+}
+
+/** GUIDED: ingestion settings changed for this run only. Settings stay as they
+ * are; the plan lists what this run uses. */
+function ThisRun({ settings, values, onChange, ontologies }: {
+  settings: import("../../api/client").SettingInfo[];
+  values: Record<string, unknown>;
+  onChange: (v: Record<string, unknown>) => void;
+  ontologies: { name: string; sha256: string }[];
+}) {
+  const sections = new Map<string, typeof settings>();
+  for (const s of settings) sections.set(s.section, [...(sections.get(s.section) ?? []), s]);
+  const n = Object.keys(values).length;
+  return (
+    <section className="card space-y-2" role="region" aria-label="Settings for this run">
+      <details>
+        <summary className="font-semibold cursor-pointer">
+          Settings for this run only{n ? ` (${n} changed)` : ""}
+        </summary>
+        <p className="text-xs text-stone-600 my-2">
+          Change any ingestion setting for this run; Settings keep their values for the next runs. Empty: the saved
+          setting.
+        </p>
+        {n > 0 && (
+          <button className="btn !py-0.5 mb-2" onClick={() => onChange({})}>
+            Use the saved settings
+          </button>
+        )}
+        {[...sections.entries()].map(([section, items]) => (
+          <fieldset key={section} className="space-y-3 mb-3">
+            <legend className="text-sm font-semibold text-stone-800">{section}</legend>
+            {items.map((s) => (
+              <SettingRow
+                key={s.key}
+                s={{ ...s, changed: s.key in values }}
+                value={s.key in values ? values[s.key] : s.value}
+                onChange={(v) => {
+                  const next = { ...values };
+                  if (v === null || v === s.value) delete next[s.key];
+                  else next[s.key] = v;
+                  onChange(next);
+                }}
+                onRestore={() => {
+                  const next = { ...values };
+                  delete next[s.key];
+                  onChange(next);
+                }}
+                ontologies={ontologies}
+              />
+            ))}
+          </fieldset>
+        ))}
+      </details>
+    </section>
   );
 }

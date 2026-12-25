@@ -113,21 +113,57 @@ def _base_config() -> dict[str, Any]:
     return yaml.safe_load(config_file(app_config_path()).read_text(encoding="utf-8")) or {}
 
 
-async def _launch_files(tag: str) -> dict[str, str]:
-    """config.yaml and models.yaml with the stored settings applied, for one plan or
-    run. The run copies them into its own folder, so later changes never reach it."""
+def _models_text(stored: dict[str, Any]) -> str:
+    preset = ui_settings.preset_file(stored.get("models.preset"))
+    return (preset or config_file(models_config_path())).read_text(encoding="utf-8")
+
+
+def _base_models(stored: dict[str, Any]) -> dict[str, Any]:
+    """The models of the preset in effect: the tasks whose model can be chosen."""
+    try:
+        return yaml.safe_load(_models_text(stored)) or {}
+    except (OSError, ValueError, yaml.YAMLError):
+        return {}
+
+
+def check_overrides(mode: str, overrides: dict[str, Any], stored: dict[str, Any]) -> dict[str, Any]:
+    """A GUIDED run's own values for ingestion settings, checked like Settings
+    (CHOOSE FOR ME runs with the saved settings only)."""
+    if not overrides:
+        return {}
+    if mode != "guided":
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Values for one run are a GUIDED choice.")
+    merged = stored | {k: v for k, v in overrides.items() if k == "models.preset"}
+    try:
+        return ui_settings.validate((ui_settings.INGESTION,), _base_config(), overrides, _base_models(merged))
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(exc)) from exc
+
+
+async def _launch_files(tag: str, mode: str = "choose-for-me",
+                        overrides: dict[str, Any] | None = None) -> dict[str, str]:
+    """config.yaml and models.yaml with the stored settings (and a GUIDED run's own
+    values) applied, for one plan or run. The run copies them into its own folder,
+    so later changes never reach it."""
     control = await Control.open()
     try:
         stored = await _stored(control)
     finally:
         await control.close()
+    own = check_overrides(mode, overrides or {}, stored)
+    used = dict(stored)
+    for key, value in own.items():  # None: this run uses the default, whatever Settings say
+        if value is None:
+            used.pop(key, None)
+        else:
+            used[key] = value
     folder = _runs_dir() / "ui" / tag
     folder.mkdir(parents=True, exist_ok=True)
-    atomic_write_text(folder / "config.yaml", yaml.safe_dump(ui_settings.effective_config(_base_config(), stored),
+    atomic_write_text(folder / "config.yaml", yaml.safe_dump(ui_settings.effective_config(_base_config(), used),
                                                              sort_keys=False, allow_unicode=True))
-    preset = ui_settings.preset_file(stored.get("models.preset"))
-    models = (preset or config_file(models_config_path())).read_text(encoding="utf-8")
+    models, notes = ui_settings.apply_task_models(_models_text(used), used)
     atomic_write_text(folder / "models.yaml", models)
+    atomic_write_json(folder / "settings-used.json", {"this_run": own, "notes": notes})
     return {"APP_CONFIG_PATH": str(folder / "config.yaml"), "MODELS_CONFIG_PATH": str(folder / "models.yaml")}
 
 
@@ -205,6 +241,9 @@ class RunOptions(BaseModel):
     start_anyway: bool = False
     testset: str | None = Field(None, description="A test set (.json) under the test sets folder, relative to it: "
                                                   "the finished graph is evaluated with its questions (paid).")
+    overrides: dict[str, Any] = Field(
+        default_factory=dict, description="GUIDED only: values for this run of ingestion settings (the keys of "
+                                          "GET /settings; null: the default for this run). Settings stay unchanged.")
 
 
 class StartRequest(RunOptions):
@@ -400,14 +439,21 @@ async def get_settings_route() -> dict[str, Any]:
         stored = await _stored(control)
     finally:
         await control.close()
-    return {"settings": ui_settings.describe((ui_settings.INGESTION,), _base_config(), stored),
+    return {"settings": ui_settings.describe((ui_settings.INGESTION,), _base_config(), stored, _base_models(stored)),
             "note": "A run keeps the settings it started with. API keys are set in .env, never here."}
 
 
 @router.put("/settings")
 async def put_settings(body: SettingsChange) -> dict[str, Any]:
     try:
-        checked = ui_settings.validate((ui_settings.INGESTION,), _base_config(), body.values)
+        control = await Control.open()
+        try:
+            stored = await _stored(control)
+        finally:
+            await control.close()
+        preset = {k: v for k, v in body.values.items() if k == "models.preset" and v}
+        checked = ui_settings.validate((ui_settings.INGESTION,), _base_config(), body.values,
+                                       _base_models(stored | preset))
     except ValueError as exc:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(exc)) from exc
     control = await Control.open()
@@ -430,7 +476,7 @@ async def plan(options: RunOptions) -> dict[str, Any]:
     """Nothing is stored or paid for. GUIDED without all its choices gets the
     questions still open, with their options."""
     tag = f"plan-{time.time_ns()}"
-    env = await _launch_files(tag)
+    env = await _launch_files(tag, options.mode, options.overrides)
     _, out, err = await _run(_cli(*_start_args(options), "--dry-run", "--json"), env)
     try:
         answer = json.loads(out.strip().splitlines()[-1])
@@ -438,6 +484,9 @@ async def plan(options: RunOptions) -> dict[str, Any]:
         raise HTTPException(status.HTTP_500_INTERNAL_SERVER_ERROR,
                             "The plan could not be made: " + (err.strip().splitlines() or ["no output"])[-1]) from None
     answer["log"] = err.strip().splitlines()[-30:]
+    used = json.loads((_runs_dir() / "ui" / tag / "settings-used.json").read_text(encoding="utf-8"))
+    answer["this_run"] = used["this_run"]  # shown as "this run" beside each value
+    answer["model_notes"] = used["notes"]
     return answer
 
 
@@ -452,7 +501,7 @@ async def start_run(body: StartRequest) -> dict[str, Any]:
     run_id = new_run_id()
     args = [*_start_args(body), "--yes", "--run-id", run_id,
             *(["--no-cost-limit"] if body.no_cost_limit else ["--max-cost-usd", str(body.max_cost_usd)])]
-    env = await _launch_files(run_id)
+    env = await _launch_files(run_id, body.mode, body.overrides)
     log = _runs_dir() / "ui" / run_id / "launch.log"
     process = _spawn(_cli(*args), log, env)
     atomic_write_json(_runs_dir() / "ui" / run_id / "launch.json",
@@ -756,9 +805,57 @@ async def uploads() -> dict[str, Any]:
             (root if root.is_dir() else root.parent).exists() else None}
 
 
+# Bytes still to come for each upload in progress (its declared length minus what
+# it has written). One process serves the uploads, so this is every upload; a
+# new one may only use the free disk the others have not claimed.
+_INCOMING: dict[str, int] = {}
+_RECHECK_EVERY = 8 * 2**20  # an upload with no declared length checks the disk this often
+
+
+def _claimed(own: str) -> int:
+    return sum(v for k, v in _INCOMING.items() if k != own)
+
+
+def place_new(part: Path, target: Path) -> None:
+    """Moves the finished upload to its name, never replacing a file: a hard link
+    fails if the name exists. Where links are not possible, the file is copied to
+    a name opened with O_EXCL (which also fails if it exists). FileExistsError when
+    the name is taken; `part` stays for the caller to remove."""
+    try:
+        os.link(part, target)
+    except FileExistsError:
+        raise
+    except OSError:  # no hard links here (some network or Windows shares)
+        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0)
+        fd = os.open(target, flags, 0o644)
+        try:
+            with os.fdopen(fd, "wb") as out, part.open("rb") as src:
+                shutil.copyfileobj(src, out, 2**20)
+        except BaseException:
+            target.unlink(missing_ok=True)
+            raise
+    part.unlink(missing_ok=True)
+
+
+def clean_upload_parts() -> int:
+    """Removes what unfinished uploads left (`.<hex>.part`), when the service
+    starts: no upload is in progress then. Returns how many were removed."""
+    root = roots()["uploads"]
+    removed = 0
+    if root.is_dir():
+        for part in root.glob("*/.*.part"):
+            try:
+                part.unlink()
+                removed += 1
+            except OSError:
+                pass
+    return removed
+
+
 @router.put("/uploads/{folder}/{name}")
 async def upload_file(folder: str, name: str, request: Request) -> dict[str, Any]:
-    """One file, streamed. A file already there is not replaced: delete it first."""
+    """One file, streamed. A file already there is not replaced: delete it first.
+    Free disk that other uploads in progress will need is not used."""
     import secrets
 
     target_folder = _upload_folder(folder)
@@ -772,35 +869,49 @@ async def upload_file(folder: str, name: str, request: Request) -> dict[str, Any
         raise HTTPException(status.HTTP_409_CONFLICT, f"{folder}/{name} is there already; delete it first to replace it.")
     largest, keep = upload_limits()
     target_folder.mkdir(parents=True, exist_ok=True)
-    room = shutil.disk_usage(target_folder).free - keep
+    me = secrets.token_hex(4)
+    room = shutil.disk_usage(target_folder).free - keep - _claimed(me)
     limit = min(largest, max(0, room))
-    declared = request.headers.get("content-length")
-    if declared and declared.isdigit() and int(declared) > limit:
-        raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, _no_room(int(declared), largest, room))
-    part = target_folder / f".{secrets.token_hex(4)}.part"
-    size = 0
+    declared_header = request.headers.get("content-length")
+    declared = int(declared_header) if declared_header and declared_header.isdigit() else None
+    if declared is not None and declared > limit:
+        raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, _no_room(declared, largest, room, _claimed(me)))
+    _INCOMING[me] = declared or 0  # claimed before the first await that reads the body
+    part = target_folder / f".{me}.part"
+    size, checked = 0, 0
     try:
         with part.open("wb") as out:
             async for piece in request.stream():
                 size += len(piece)
                 if size > limit:
-                    raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, _no_room(None, largest, room))
+                    raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, _no_room(None, largest, room, _claimed(me)))
                 out.write(piece)
+                if declared is not None:
+                    _INCOMING[me] = max(0, declared - size)
+                elif size - checked >= _RECHECK_EVERY:  # no length given: the others' claims still hold
+                    checked = size
+                    out.flush()
+                    if shutil.disk_usage(target_folder).free - keep - _claimed(me) < 0:
+                        raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE,
+                                            _no_room(None, largest, 0, _claimed(me)))
         if size == 0:
             raise HTTPException(status.HTTP_400_BAD_REQUEST, "The file is empty.")
-        if target.exists():  # another upload of the same name finished first
-            raise HTTPException(status.HTTP_409_CONFLICT, f"{folder}/{name} is there already.")
-        os.replace(part, target)
+        try:
+            await run_in_threadpool(place_new, part, target)
+        except FileExistsError:  # another upload of the same name finished first
+            raise HTTPException(status.HTTP_409_CONFLICT, f"{folder}/{name} is there already.") from None
     finally:
+        _INCOMING.pop(me, None)
         part.unlink(missing_ok=True)
     return {"folder": target_folder.name, "name": name, "size": size}
 
 
-def _no_room(size: int | None, largest: int, room: int) -> str:
+def _no_room(size: int | None, largest: int, room: int, others: int = 0) -> str:
     what = f"The file ({size / 2**20:,.0f} MB)" if size else "The file"
     if room < largest:
+        waiting = (f", after {others / 2**20:,.0f} MB kept for the uploads in progress" if others else "")
         return (f"{what} does not fit: {max(0, room) / 2**20:,.0f} MB can be used before the disk is too full for a "
-                "run (ingestion.min_free_disk_mb). Free some space first.")
+                f"run (ingestion.min_free_disk_mb){waiting}. Free some space first, or wait for them.")
     return f"{what} is larger than {largest / 2**20:,.0f} MB (ingestion.upload_max_mb)."
 
 
