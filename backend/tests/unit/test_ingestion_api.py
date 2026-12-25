@@ -562,6 +562,18 @@ def uploads(client: TestClient, monkeypatch: pytest.MonkeyPatch, tmp_path: Path)
     return root
 
 
+def _disk(monkeypatch: pytest.MonkeyPatch, free: int) -> None:
+    """A fixed free disk: the real one changes while a test runs (CI runners)."""
+    import shutil
+    from collections import namedtuple
+
+    import backend.app.ingestion.api as api
+
+    usage = namedtuple("usage", "total used free")
+    monkeypatch.setattr(api.shutil, "disk_usage", lambda _path: usage(2 * free, free, free))
+    assert shutil.disk_usage is api.shutil.disk_usage
+
+
 def test_an_upload_is_streamed_to_its_folder_and_never_replaces_a_file(client: TestClient, uploads: Path) -> None:
     r = client.put("/uploads/batch 1/report.pdf", content=b"%PDF-1.4 hello", headers=AUTH)
     assert r.status_code == 200 and r.json()["size"] == 14
@@ -601,12 +613,10 @@ def test_a_file_too_large_is_refused_and_nothing_is_kept(client: TestClient, upl
 
 
 def test_the_disk_reserve_lowers_the_limit(client: TestClient, uploads: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    import shutil
-
     import backend.app.ingestion.api as api
 
-    free = shutil.disk_usage(uploads.parent).free
-    monkeypatch.setattr(api, "upload_limits", lambda: (free * 10, free - 100))
+    _disk(monkeypatch, free=10**9)
+    monkeypatch.setattr(api, "upload_limits", lambda: (10**12, 10**9 - 100))
     r = client.put("/uploads/a/b.txt", content=b"x" * 500, headers=AUTH)
     assert r.status_code == 413 and "min_free_disk_mb" in r.json()["detail"]
 
@@ -672,12 +682,10 @@ def test_leftover_parts_are_removed_when_the_service_starts(client: TestClient, 
 
 def test_uploads_in_progress_keep_the_disk_they_will_need(client: TestClient, uploads: Path,
                                                           monkeypatch: pytest.MonkeyPatch) -> None:
-    import shutil
-
     import backend.app.ingestion.api as api
 
-    free = shutil.disk_usage(uploads.parent).free
-    monkeypatch.setattr(api, "upload_limits", lambda: (free * 10, free - 1000))  # 1000 bytes usable
+    _disk(monkeypatch, free=10**9)
+    monkeypatch.setattr(api, "upload_limits", lambda: (10**12, 10**9 - 1000))  # 1000 bytes usable
     api._INCOMING["other"] = 800  # an upload in progress that still has 800 bytes to come
     try:
         r = client.put("/uploads/a/b.txt", content=b"x" * 500, headers=AUTH)
