@@ -80,6 +80,29 @@ export function DocumentsPage() {
           <h2 className="font-semibold">
             {preview.mode === "HARD" ? "Delete for good" : "Remove from answers"}: {preview.title ?? preview.iri}
           </h2>
+          <table className="text-sm" aria-label="Entities and relationships">
+            <thead>
+              <tr className="text-left text-stone-500">
+                <th />
+                <th className="font-normal pr-4">{preview.mode === "HARD" ? "Removed" : "Removed if deleted for good"}</th>
+                <th className="font-normal">Kept</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td className="pr-4">Entities</td>
+                <td>{preview.mode === "HARD" ? preview.entities_removed : `(${preview.entities_removed})`}</td>
+                <td>{preview.mode === "HARD" ? preview.entities_kept : preview.entities_kept + preview.entities_removed}</td>
+              </tr>
+              <tr>
+                <td className="pr-4">Relationships</td>
+                <td>{preview.mode === "HARD" ? preview.relationships_removed : `(${preview.relationships_removed})`}</td>
+                <td>
+                  {preview.mode === "HARD" ? preview.relationships_kept : preview.relationships_kept + preview.relationships_removed}
+                </td>
+              </tr>
+            </tbody>
+          </table>
           <ul className="text-sm list-disc pl-5 space-y-0.5">
             {preview.effects.map((e) => (
               <li key={e}>{e}</li>

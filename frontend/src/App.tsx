@@ -8,6 +8,7 @@ import { RunsPage } from "./pages/ingest/RunsPage";
 import { NewRunPage } from "./pages/ingest/NewRunPage";
 import { RunPage } from "./pages/ingest/RunPage";
 import { DocumentsPage } from "./pages/ingest/DocumentsPage";
+import { TablesPage } from "./pages/ingest/TablesPage";
 import { useDeployment } from "./lib/deployment";
 
 /** INGESTION pages exist only where its service answers. */
@@ -38,6 +39,7 @@ function App() {
         <Route path="/ingest/new" element={<IngestionOnly><NewRunPage /></IngestionOnly>} />
         <Route path="/ingest/runs/:id" element={<IngestionOnly><RunPage /></IngestionOnly>} />
         <Route path="/ingest/documents" element={<IngestionOnly><DocumentsPage /></IngestionOnly>} />
+        <Route path="/ingest/tables" element={<IngestionOnly><TablesPage /></IngestionOnly>} />
         <Route path="/settings" element={<Navigate to="/ask" replace />} />
         <Route path="*" element={<Navigate to="/ask" replace />} />
       </Route>

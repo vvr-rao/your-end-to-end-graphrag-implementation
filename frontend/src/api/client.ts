@@ -193,7 +193,7 @@ export const ingestion = {
   health: (base?: string) =>
     request<{ status: string; service: string }>("/health", {}, base ?? getIngestionBase()),
   info: () => ingest<import("./ingestTypes").Info>("/info"),
-  folders: (root: "documents" | "tables", path: string) =>
+  folders: (root: "documents" | "tables" | "uploads", path: string) =>
     ingest<import("./ingestTypes").FolderListing>(
       `/folders?root=${root}&path=${encodeURIComponent(path)}`,
     ),
@@ -221,9 +221,31 @@ export const ingestion = {
       body: file,
       headers: { "Content-Type": "application/rdf+xml" },
     }),
+  uploads: () => ingest<import("./ingestTypes").UploadsAnswer>("/uploads"),
+  upload: (folder: string, file: File) =>
+    ingest<{ folder: string; name: string; size: number }>(
+      `/uploads/${encodeURIComponent(folder)}/${encodeURIComponent(file.name)}`,
+      { method: "PUT", body: file, headers: { "Content-Type": "application/octet-stream" } },
+    ),
+  deleteUpload: (folder: string, name?: string) =>
+    ingest<{ deleted: string }>(
+      `/uploads/${encodeURIComponent(folder)}${name ? `/${encodeURIComponent(name)}` : ""}`,
+      { method: "DELETE" },
+    ),
   documents: () => ingest<import("./ingestTypes").DocumentsAnswer>("/documents"),
   deleteDocument: (iri: string, hard: boolean) =>
     ingest<{ output: string }>(`/documents/${encodeURIComponent(iri)}?hard=${hard}`, { method: "DELETE" }),
+  tables: () => ingest<{ tables: import("./ingestTypes").TableRow[] }>("/tables"),
+  tableMetadataText: async (name: string) => {
+    const r = await fetch(`${getIngestionBase().replace(/\/$/, "")}/tables/${encodeURIComponent(name)}/metadata`, {
+      headers: { Authorization: `Bearer ${getBearer()}` },
+    });
+    if (r.status === 401) throw new UnauthorizedError();
+    if (!r.ok) throw new ApiError(r.status, await r.text());
+    return r.text();
+  },
+  tableImpact: (name: string) => ingest<import("./ingestTypes").TableImpact>(`/tables/${encodeURIComponent(name)}/impact`),
+  deleteTable: (name: string) => ingest<{ name: string }>(`/tables/${encodeURIComponent(name)}`, { method: "DELETE" }),
   documentImpact: (iri: string, hard: boolean) =>
     ingest<import("./ingestTypes").DeletionImpact>(`/documents/${encodeURIComponent(iri)}/impact?hard=${hard}`),
   restoreDocument: (iri: string) =>
@@ -232,6 +254,15 @@ export const ingestion = {
   review: (id: string) =>
     ingest<import("./ingestTypes").SubsetReview | import("./ingestTypes").TestReview>(`/runs/${id}/review`),
   evaluation: (id: string) => ingest<import("./ingestTypes").Evaluation>(`/runs/${id}/evaluation`),
+  tableMetadata: (id: string) =>
+    ingest<{ folder: string; files: { name: string; table: string; changed: boolean; text: string }[] }>(
+      `/runs/${id}/table-metadata`,
+    ),
+  saveTableMetadata: (id: string, name: string, text: string) =>
+    ingest<{ name: string; size: number }>(`/runs/${id}/table-metadata/${encodeURIComponent(name)}`, {
+      method: "PUT",
+      body: JSON.stringify({ text }),
+    }),
 };
 
 /** Downloads a file that needs the token (a plain link cannot send it). */

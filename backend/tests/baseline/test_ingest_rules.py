@@ -87,6 +87,17 @@ def test_only_tables_skips_every_step_without_input() -> None:
     assert "add-table-classes" not in stage_names(plan | kept.values)
 
 
+def test_guided_reviews_the_table_metadata_before_classes_are_added() -> None:
+    d = choose(documents=0, tokens_high=0, tables=2)
+    plan = {"documents": None, "tables": "data", "ontology": {"source": "files"}, "test_run": False, **d.values}
+    names = stage_names(plan | {"mode": "guided"})
+    at = names.index("load-tables")
+    assert names[at + 1:at + 5] == ["export-table-metadata", "review-table-metadata", "apply-table-metadata",
+                                    "add-table-classes"]
+    assert "review-table-metadata" not in stage_names(plan | {"mode": "choose-for-me"})
+    assert "review-table-metadata" not in stage_names(plan | {"mode": "guided", "tables": None, "documents": "d"})
+
+
 def test_steps_for_documents_and_tables() -> None:
     plan = {"documents": "docs", "tables": "data", "ontology": {"source": "files"}, "test_run": True, "testset": "q.json",
             **choose(documents=60).values}

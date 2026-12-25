@@ -643,6 +643,11 @@ Markdown file per table; edit the ```json query specs (the ```sql blocks are
 compiled from them and read-only). `table-metadata-import <MD_DIR> --dry-run`
 compiles every spec, validates it (guard + EXPLAIN) and shows the diff, then
 `table-metadata-import <MD_DIR>` applies it (node, embedding, edges, cache).
+In the app, a GUIDED `ingest` run does this as a review step
+(`review-table-metadata`): the files are in the run folder's `table-metadata`,
+and approving with `--apply-edits` checks the changed files (a dry run) before
+applying them. A table and its metadata can be deleted on the INGESTION tab's
+Data tables page; the file itself is never touched.
 
 ## Step 4 — enrich-time (short)
 Temporal enrichment (Year/Quarter/Month/Day, parent creation + gap-fill). Fast and

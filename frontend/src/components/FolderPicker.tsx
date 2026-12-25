@@ -10,7 +10,7 @@ export function FolderPicker({
   value,
   onChange,
 }: {
-  root: "documents" | "tables";
+  root: "documents" | "tables" | "uploads";
   value: string | null;
   onChange: (path: string | null) => void;
 }) {
@@ -22,7 +22,7 @@ export function FolderPicker({
     <div className="rounded border border-stone-300 bg-white">
       <div className="flex flex-wrap items-center gap-1 px-3 py-2 border-b border-stone-200 text-sm">
         <button className="underline text-stone-700" onClick={() => onChange("")}>
-          {root}
+          {root === "uploads" ? "uploaded files" : root}
         </button>
         {parts.map((p, i) => (
           <span key={i} className="flex items-center gap-1">
@@ -56,7 +56,7 @@ export function FolderPicker({
           <div className="px-3 py-2 border-t border-stone-200 text-xs text-stone-600 flex items-center gap-2">
             <FolderOpen className="h-4 w-4" />
             {f
-              ? root === "documents"
+              ? root !== "tables"
                 ? `here: ${f.pdf} PDF, ${f.txt} text, ${f.other} other files (not read) — subfolders are included`
                 : `here: ${f.tables} table files, ${f.other} other files`
               : "…"}

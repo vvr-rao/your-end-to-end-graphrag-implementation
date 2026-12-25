@@ -125,6 +125,7 @@ services:
       HF_TOKEN: ${HF_TOKEN:-}
       YEGI_DOCUMENTS_DIR: /data/documents
       YEGI_TABLES_DIR: /data/tables
+      YEGI_UPLOADS_DIR: /data/staging
     ports:
       - "127.0.0.1:${YEGI_INGESTION_PORT:-8100}:8100"
     volumes:
@@ -140,7 +141,9 @@ services:
       # Reports and their snapshots (graph-stats compares with the last one, so
       # "+0" after a build means it added nothing), evaluations, GPU ledgers.
       - ${YEGI_BUILD:-yegi_build}:/app/.build
-      - yegi_staging:/data/staging
+      # Files uploaded in the browser (New run → Upload): the only copy of them, so
+      # backed up with the other volumes.
+      - ${YEGI_STAGING:-yegi_staging}:/data/staging
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -161,6 +164,7 @@ services:
       - yegi_runs:/volumes/runs:ro
       - yegi_ontologies:/volumes/ontologies:ro
       - yegi_build:/volumes/build:ro
+      - yegi_staging:/volumes/staging:ro
     depends_on:
       postgres:
         condition: service_healthy
@@ -183,6 +187,7 @@ services:
       - yegi_runs:/volumes/runs
       - yegi_ontologies:/volumes/ontologies
       - yegi_build:/volumes/build
+      - yegi_staging:/volumes/staging
     depends_on:
       postgres:
         condition: service_healthy

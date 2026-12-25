@@ -1228,6 +1228,9 @@ ingestion:
   # A run pauses before the disk has less than this free, and does not start
   # when the readiness check finds less than it needs plus this.
   min_free_disk_mb: 500
+  # Largest file the browser may upload (INGESTION > New run > Upload). A file is
+  # also refused when it would leave less than min_free_disk_mb free.
+  upload_max_mb: 2048
   # Folders a link in the documents folder may lead into, besides that folder.
   # A link to anywhere else is listed as "outside the approved folders" and
   # never read.

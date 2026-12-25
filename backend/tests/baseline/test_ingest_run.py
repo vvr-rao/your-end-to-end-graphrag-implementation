@@ -888,6 +888,61 @@ def test_a_run_with_only_tables(short: Short) -> None:
     assert short.sql("SELECT count(*) FROM graphrag.intelligence_artifacts WHERE artifact_type = 'TableMetadata'") == 2
 
 
+TABLE_REVIEW = ["copy-database", "load-ontology", "load-tables", "export-table-metadata", "review-table-metadata",
+                "apply-table-metadata", "check-graph", "publish"]
+
+
+def test_guided_waits_for_the_table_metadata_and_applies_only_checked_changes(short: Short) -> None:
+    """The metadata is written as one Markdown file per table and the run waits.
+    A change that does not check out is refused; a change is used only with
+    --apply-edits; then it is in the graph that is published."""
+    short.documents = None
+    assert short.begin(TABLE_REVIEW, "--structured-data", DATA / "tables", guided=True) == 3
+    run = short.run()
+    assert run["problem"]["stage"] == "review-table-metadata"
+    folder = Path(run["folder"]) / "table-metadata"
+    files = {p.name: p for p in folder.glob("*.md")}
+    assert sorted(files) == ["enrollment.md", "sites.md"]
+    md = files["enrollment.md"]
+    original = md.read_text(encoding="utf-8")
+    columns = original.index("## Columns")
+    first = original.index("| `", columns)
+    name_end = original.index("`", first + 3)
+    md.write_text(original[:first + 3] + "no_such_column" + original[name_end:], encoding="utf-8")
+    assert short.ingest("approve", run["id"], "--apply-edits") != 0  # column names are fixed by the loaded table
+    assert short.run()["status"] == "awaiting user"
+
+    head, _, rest = original.partition("## Description\n\n")
+    old, sep, tail = rest.partition("\n\n## Columns")
+    md.write_text(head + "## Description\n\nEdited by the reviewer." + sep + tail, encoding="utf-8")
+    assert short.ingest("approve", run["id"]) != 0  # changed, but not confirmed: nothing approved
+    assert short.run()["status"] == "awaiting user"
+    assert short.ingest("approve", run["id"], "--apply-edits") == 0
+    assert short.run()["status"] == "completed"
+    stages = {s["name"]: s["status"] for s in short.control(
+        "SELECT name, status FROM stages WHERE run_id = :r", r=run["id"])}
+    assert stages["apply-table-metadata"] == "completed"
+    assert short.sql("SELECT extra_metadata->>'description' FROM graphrag.intelligence_artifacts "
+                     "WHERE artifact_type = 'TableMetadata' AND title = 'enrollment' AND status = 'ACTIVE'") == (
+        "Edited by the reviewer.")
+    assert short.sql("SELECT extra_metadata->>'description' FROM graphrag.intelligence_artifacts "
+                     "WHERE artifact_type = 'TableMetadata' AND title = 'sites' AND status = 'ACTIVE'") != (
+        "Edited by the reviewer.")
+    # Only the changed file was imported: the other table is not marked as edited.
+    assert short.sql("SELECT coalesce(extra_metadata->>'edited', 'false') FROM graphrag.intelligence_artifacts "
+                     "WHERE artifact_type = 'TableMetadata' AND title = 'sites' AND status = 'ACTIVE'") == "false"
+
+
+def test_table_metadata_approved_unchanged_applies_nothing(short: Short) -> None:
+    short.documents = None
+    assert short.begin(TABLE_REVIEW, "--structured-data", DATA / "tables", guided=True) == 3
+    run = short.run()
+    assert short.ingest("approve", run["id"]) == 0
+    stages = {s["name"]: s["status"] for s in short.control(
+        "SELECT name, status FROM stages WHERE run_id = :r", r=run["id"])}
+    assert stages["apply-table-metadata"] == "skipped" and short.run()["status"] == "completed"
+
+
 def test_a_step_killed_for_memory_says_so_when_the_container_counts_it(short: Short) -> None:
     """The container's own count of out-of-memory kills is the evidence."""
     from backend.app.ingestion import machine

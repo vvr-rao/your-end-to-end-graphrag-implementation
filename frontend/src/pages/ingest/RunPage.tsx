@@ -398,6 +398,71 @@ function ReviewDetails({ run }: { run: RunDetail }) {
   );
 }
 
+/** The data tables' metadata, one Markdown file per table: read it, change a
+ * description or a query's ```json spec, save. Changes are checked when the
+ * review is approved with "check and apply". */
+function TableMetadataReview({ run }: { run: RunDetail }) {
+  const client = useQueryClient();
+  const q = useQuery({ queryKey: ["table-metadata", run.id], queryFn: () => ingestion.tableMetadata(run.id), retry: false });
+  const [open, setOpen] = useState<string | null>(null);
+  const [draft, setDraft] = useState("");
+  const [said, setSaid] = useState<{ ok: boolean; text: string } | null>(null);
+  if (q.error) return <p className="text-xs text-rose-700">{errorText(q.error)}</p>;
+  if (!q.data) return <p className="text-xs text-stone-500">Loading the table metadata…</p>;
+  const save = async (name: string) => {
+    try {
+      await ingestion.saveTableMetadata(run.id, name, draft);
+      setSaid({ ok: true, text: `Saved ${name}. It is checked when you approve with "check and apply".` });
+      setOpen(null);
+      client.invalidateQueries({ queryKey: ["table-metadata", run.id] });
+    } catch (e) {
+      setSaid({ ok: false, text: errorText(e) });
+    }
+  };
+  return (
+    <div className="space-y-2 text-sm" role="region" aria-label="Table metadata review">
+      <p className="text-xs text-stone-600">
+        One file per data table, in <code>{q.data.folder}</code>: its columns, and the queries answers may use. Edit
+        descriptions, or a query's <code>```json</code> spec (the <code>```sql</code> is made from it). Column names and
+        types are fixed by the loaded table.
+      </p>
+      <ul className="space-y-1">
+        {q.data.files.map((f) => (
+          <li key={f.name} className="border border-stone-200 rounded p-2 bg-white">
+            <div className="flex items-center gap-2">
+              <span className="font-medium">{f.table}</span>
+              {f.changed && <span className="text-xs text-amber-800">changed</span>}
+              <button
+                className="btn !py-0.5 ml-auto"
+                onClick={() => {
+                  setOpen(open === f.name ? null : f.name);
+                  setDraft(f.text);
+                }}
+              >
+                {open === f.name ? "Close" : "Open"}
+              </button>
+            </div>
+            {open === f.name && (
+              <div className="space-y-1 mt-2">
+                <textarea
+                  className="input font-mono text-xs w-full h-96"
+                  value={draft}
+                  onChange={(e) => setDraft(e.target.value)}
+                  aria-label={`Metadata of ${f.table}`}
+                />
+                <button className="btn-primary !py-0.5" onClick={() => save(f.name)} disabled={draft === f.text}>
+                  Save
+                </button>
+              </div>
+            )}
+          </li>
+        ))}
+      </ul>
+      <Said said={said} />
+    </div>
+  );
+}
+
 const REASON: Record<string, string> = {
   "cluster-representative": "closest to the centre of a group",
   "type-coverage": "covers its document type",
@@ -416,6 +481,7 @@ function ProblemPanel({ run }: { run: RunDetail }) {
   if (!p || FINAL.has(run.status)) return null;
   const stage = p.stage ?? "";
   const ontologyReview = p.kind === "review" && (stage.endsWith("ontology") || stage === "review-table-classes");
+  const tableReview = p.kind === "review" && stage === "review-table-metadata";
   const waitingWithGpu = run.leased && "gpu_wait_until" in p;
   const tone = run.status === "failed" ? "border-rose-300 bg-rose-50" : "border-amber-300 bg-amber-50";
 
@@ -453,6 +519,7 @@ function ProblemPanel({ run }: { run: RunDetail }) {
       )}
 
       {ontologyReview && <OntologyReview run={run} />}
+      {tableReview && <TableMetadataReview run={run} />}
       {p.kind === "review" && (stage === "review-subset" || stage === "review-test") && <ReviewDetails run={run} />}
 
       {(run.status === "awaiting user" || waitingWithGpu) && (p.kind === "review" || p.kind === "pause") && (
@@ -461,6 +528,12 @@ function ProblemPanel({ run }: { run: RunDetail }) {
             <label className="flex items-center gap-2">
               <input type="checkbox" checked={applyEdits} onChange={(e) => setApplyEdits(e.target.checked)} />
               Apply the changes found in an uploaded OWL file
+            </label>
+          )}
+          {tableReview && (
+            <label className="flex items-center gap-2">
+              <input type="checkbox" checked={applyEdits} onChange={(e) => setApplyEdits(e.target.checked)} />
+              Check and apply my changes to the table metadata
             </label>
           )}
           <button className="btn-primary" disabled={busy} onClick={() => act("approve", { apply_edits: applyEdits })}>
