@@ -22,6 +22,7 @@ export interface RunOptions {
   documents?: string | null;
   tables?: string | null;
   documents_root?: "documents" | "uploads";
+  overrides?: Record<string, unknown>;
   tables_root?: "tables" | "uploads";
   ontology: "core" | "folder" | "current";
   ontology_folder?: string | null;
@@ -73,6 +74,8 @@ export interface PlanAnswer {
   not_used?: { path: string; reason: string }[];
   no_copy?: string | null;
   saved_limit?: number | null;
+  this_run?: Record<string, unknown>;
+  model_notes?: string[];
   log?: string[];
 }
 

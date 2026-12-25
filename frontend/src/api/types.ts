@@ -21,6 +21,11 @@ export interface AskRequest {
   max_cost_usd?: number;
   // Also answer from the loaded data tables; null/absent = server default.
   use_structured_data?: boolean | null;
+  // Settings → CHAT → Search and Data tables; absent = the server's qa values.
+  keyword_search?: boolean;
+  keyword_bridge?: boolean;
+  structured_max_tables?: number;
+  structured_max_rows?: number;
 }
 
 export interface AskResponse {

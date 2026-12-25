@@ -249,11 +249,24 @@ function SettingsForm({
 
 function shown(v: unknown): string {
   if (v === null || v === undefined || v === "") return "automatic";
-  if (typeof v === "object") return (v as { folder?: string }).folder ?? JSON.stringify(v);
+  if (Array.isArray(v)) return v.length ? v.join(", ") : "none";
+  if (typeof v === "object") {
+    const o = v as Record<string, unknown>;
+    if (typeof o.folder === "string") return o.folder;
+    const pairs = Object.entries(o);
+    return pairs.length ? pairs.map(([k, x]) => `${k}=${x}`).join(", ") : "none";
+  }
   return String(v);
 }
 
-function SettingRow({
+/** A list or step=USD pairs as the user types it; the server checks and orders it. */
+function asText(v: unknown): string {
+  if (v === null || v === undefined) return "";
+  if (typeof v === "string") return v;
+  return shown(v);
+}
+
+export function SettingRow({
   s,
   value,
   onChange,
@@ -291,6 +304,17 @@ function SettingRow({
         <option value="true">yes</option>
         <option value="false">no</option>
       </select>
+    );
+  } else if (s.kind === "fractions" || s.kind === "limits") {
+    input = (
+      <input
+        id={id}
+        className="input"
+        type="text"
+        placeholder={s.kind === "fractions" ? "0.5, 0.8" : "extract-entities=5, test: extract-entities=1"}
+        value={asText(value)}
+        onChange={(e) => onChange(e.target.value === "" ? null : e.target.value)}
+      />
     );
   } else if (s.kind === "ontology") {
     const current = value as { folder: string; sha256: string } | null;
