@@ -247,8 +247,11 @@ def limit_notes(e: dict[str, Any], cap: float | None, stage_limits: dict[str, fl
     if cap is not None and largest:
         need, worst = lowest_limit(e)
         big = max(largest.values(), key=lambda v: v["usd"])
-        what = (lambda r: f"one {r['task']} request ({r['model']}, up to {r['tokens_out']:,} output tokens) "
-                          f"reserves ${r['usd']:.2f} before it is sent")
+
+        def what(r: dict[str, Any]) -> str:
+            return (f"one {r['task']} request ({r['model']}, up to {r['tokens_out']:,} output tokens) "
+                    f"reserves ${r['usd']:.2f} before it is sent")
+
         if cap < big["usd"]:
             out.append(f"Note: the limit ${cap:.2f} is below what {what(big)}, so the run cannot send it. "
                        f"The lowest limit that works is about ${need:.2f}.")
