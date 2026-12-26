@@ -134,6 +134,10 @@ class Settings(BaseSettings):
         # APP_CONFIG_PATH / MODELS_CONFIG_PATH point a run at an alternate
         # file (e.g. one benchmark arm) without swapping config/*.yaml.
         cfg = _load_yaml(app_config_path())
+        # A blank `concurrency:` value is no value: `cli ingest` sizes it for each run
+        # (backend/app/ingestion/concurrency.py); a command run by hand uses its default.
+        if isinstance(cfg.get("concurrency"), dict):
+            cfg["concurrency"] = {k: v for k, v in cfg["concurrency"].items() if v not in (None, "")}
         return apply_embedding_profile(cfg, self.models_config)
 
     @property

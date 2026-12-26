@@ -75,12 +75,19 @@ async def test_deterministic_400_is_attempted_exactly_once() -> None:
 
 
 @pytest.mark.asyncio
-async def test_rate_limit_is_retried() -> None:
+async def test_rate_limit_is_retried_past_max_attempts_until_the_patience_ends() -> None:
+    """M7e: a 429 is not a failed attempt. It is tried again (fewer at once, see
+    rate_gate.py) until `rate_limit_patience_seconds`, then a distinct error ends
+    the step, on which `cli ingest` pauses the run."""
+    from backend.app.services.llm_router import RateLimitedTooLongError
+
     p = _CountingProvider(openai.RateLimitError("429", response=_resp(429), body=None))
     router = _router(_SPEC, {"openai": p})
-    with pytest.raises(openai.RateLimitError):
+    router._retry["rate_limit_patience_seconds"] = 0.2
+    with pytest.raises(RateLimitedTooLongError) as ei:
         await router.chat("t", system="s", user="u")
-    assert p.calls == 5, "429 is transient and should exhaust the retry budget"
+    assert isinstance(ei.value.__cause__, openai.RateLimitError)
+    assert p.calls > 5, "429 is transient and must not use up the retry budget"
 
 
 @pytest.mark.asyncio

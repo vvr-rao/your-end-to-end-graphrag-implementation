@@ -100,11 +100,12 @@
    "timeout": 820
   },
   "chunk_classification": {
-   "max_tokens": 32768,
-   "model": "llama-3.3-70b-versatile",
-   "provider": "groq",
+   "max_tokens": 16384,
+   "model": "gpt-6-luna",
+   "provider": "openai",
+   "response_format": "json_object",
    "temperature": 0.0,
-   "timeout": 2400
+   "timeout": 820
   },
   "chunk_relevance_filter": {
    "max_tokens": 16384,

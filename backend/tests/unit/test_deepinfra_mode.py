@@ -705,7 +705,7 @@ def test_salvage_is_opt_in() -> None:
     assert _salvage_enabled(_R({"salvage_truncated": True})) is True
     tasks = yaml.safe_load(open(PRESET, encoding="utf-8"))["tasks"]
     assert tasks["class_proposal"]["salvage_truncated"] is True
-    for other in ("config/models.openai.example.yaml", "config/models.example.yaml",
+    for other in ("config/models.openai.example.yaml", "config/models.example.yaml", "config/models.groq.example.yaml",
                   "config/models.anthropic.example.yaml"):
         assert "salvage_truncated" not in yaml.safe_load(open(other, encoding="utf-8"))["tasks"]["class_proposal"]
 
@@ -911,13 +911,14 @@ def test_render_env_for_deepinfra_mode_has_no_openai_key() -> None:
     assert "OPENAI_API_KEY" not in env and "GROQ_API_KEY" not in env
 
 
-def test_render_env_default_mode_is_unchanged() -> None:
+def test_render_env_default_mode_is_openai_only() -> None:
     from backend.app.cli.main import _render_backend_env
 
     env_file = {"DATABASE_URL": "postgresql://x", "BEARER_TOKEN": "t", "OPENAI_API_KEY": "o", "GROQ_API_KEY": "g"}
-    keys = [e["key"] for e in _render_backend_env(env_file, "groq-openai", "https://f")]
-    assert set(keys) == {"DATABASE_URL", "BEARER_TOKEN", "FRONTEND_ORIGIN", "LOG_LEVEL", "ENV",
-                         "OPENAI_API_KEY", "GROQ_API_KEY"}
+    keys = [e["key"] for e in _render_backend_env(env_file, "openai", "https://f")]
+    assert set(keys) == {"DATABASE_URL", "BEARER_TOKEN", "FRONTEND_ORIGIN", "LOG_LEVEL", "ENV", "OPENAI_API_KEY"}
+    env = {e["key"]: e["value"] for e in _render_backend_env(env_file, "groq-openai", "https://f")}
+    assert env["MODELS_CONFIG_PATH"] == "config/models.groq.example.yaml" and env["GROQ_API_KEY"] == "g"
 
 
 def test_synonym_candidate_pairs_blockwise_match_the_full_matrix(monkeypatch) -> None:

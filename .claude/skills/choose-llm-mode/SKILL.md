@@ -1,7 +1,7 @@
 ---
 name: choose-llm-mode
 description: >
-  Select the LLM provider mode for this GraphRAG app (Groq+OpenAI, OpenAI-only,
+  Select the LLM provider mode for this GraphRAG app (OpenAI-only, Groq+OpenAI,
   Anthropic+OpenAI, or DeepInfra/Qwen) and activate the matching config preset. Use when setting
   up the app, switching providers, or when a build step reports a missing
   provider/model config. Handles API keys by pointing the user to .env — never
@@ -55,10 +55,10 @@ needs it.
 
 | Mode | `<mode>` arg | Keys required in `.env` | Notes |
 |---|---|---|---|
-| **Groq + OpenAI** (default) | `groq-openai` | `OPENAI_API_KEY`, `GROQ_API_KEY` | Groq runs chunk_classification (best disambiguation); OpenAI everything else. |
-| **OpenAI only** | `openai` | `OPENAI_API_KEY` | Simplest; one provider. chunk_classification → `gpt-6-luna`. |
-| **Anthropic + OpenAI** | `anthropic` | `OPENAI_API_KEY`, `ANTHROPIC_API_KEY` | Claude for chat (haiku cheap tasks / sonnet synthesis; `class_proposal` on Opus 5.5 at high effort); OpenAI for embeddings only. See "Anthropic budget option" below. |
-| **DeepInfra (Qwen + DeepSeek)** | `deepinfra` | `DEEPINFRA_API_KEY`, `DEEPINFRA_FLASH_MODEL` | Knowledge creation on a **dedicated** Qwen3.8-27B deployment (rented GPUs, billed per GPU-hour while it exists); relationships, repair, judges and **all Q&A** on serverless DeepSeek-V4.1-Flash; table vision `Qwen3-VL-235B-A22B` (only when pdfplumber cannot build the table; **host it on its own short-lived deployment — recommended**, serverless is the slow fallback); embeddings `Qwen3-Embedding-4B`@1024. No OpenAI/Anthropic key. Needs its OWN database (vectors can't mix with OpenAI ones; a guard refuses). See "DeepInfra mode" below. |
+| **OpenAI only** (default) | `openai` | `OPENAI_API_KEY` | Every task on OpenAI. Measured on `examples/live-small` (2026-12-26): $0.61, expand-ontology 303 s, test 3/3. |
+| **Groq + OpenAI** | `groq-openai` | `OPENAI_API_KEY`, `GROQ_API_KEY` | OpenAI, except `match_dedup` and `table_lookups` on Groq `gpt-oss-120b` (the only tasks where Groq agreed at least 0.85 of OpenAI AND cost less). Expect about OpenAI's speed and cost; Groq's 250k tokens a minute keeps its tasks to a few requests at a time. |
+| **Anthropic + OpenAI** | `anthropic` | `OPENAI_API_KEY`, `ANTHROPIC_API_KEY` | Claude for chat (haiku cheap tasks / sonnet synthesis; `class_proposal` on Opus 5.5 at high effort); OpenAI for embeddings only. Measured on `examples/live-small`: $1.79, expand-ontology 243 s, test 3/3; set a run limit of at least $3 (one Opus `class_proposal` request reserves about $1.50). See "Anthropic budget option" below. |
+| **DeepInfra (Qwen + DeepSeek)** | `deepinfra` | `DEEPINFRA_API_KEY`, `DEEPINFRA_FLASH_MODEL` | Knowledge creation on a **dedicated** Qwen3.8-27B deployment (rented GPUs, billed per GPU-hour while it exists); relationships, repair, judges and **all Q&A** on serverless DeepSeek-V4.1-Flash; table vision `Qwen3-VL-235B-A22B` (only when pdfplumber cannot build the table; **host it on its own short-lived deployment — recommended**, serverless is the slow fallback); embeddings `Qwen3-Embedding-4B`@1024. No OpenAI/Anthropic key. Serverless run on `examples/live-small`: $0.18, expand-ontology 113 s, test 2/3. Needs its OWN database (vectors can't mix with OpenAI ones; a guard refuses). See "DeepInfra mode" below. |
 
 ### Anthropic budget option
 
@@ -96,7 +96,7 @@ lower MRR, ~1.3x slower per question.
 
 ## Step 2 — Activate the mode (one command)
 ```bash
-uv run python scripts/select_llm_mode.py <mode>   # groq-openai | openai | anthropic | deepinfra
+uv run python scripts/select_llm_mode.py <mode>   # openai | groq-openai | anthropic | deepinfra
 ```
 This scaffolds `.env` + `config/config.yaml` from the templates if missing, copies
 the matching `models.*.example.yaml` into `config/models.yaml`, presence-checks the

@@ -1,13 +1,11 @@
 # =============================================================================
 # models.openai.example.yaml  —  OPENAI-ONLY PRESET
 #
-# A drop-in `models.yaml` that runs EVERY task on OpenAI. Use this if you don't
-# have (or don't want) a Groq key.
+# A drop-in `models.yaml` that runs EVERY task on OpenAI.
 #   cp config/models.openai.example.yaml config/models.yaml
 #
-# Difference from the default preset (config/models.example.yaml): the single
-# Groq task, chunk_classification, is repointed to OpenAI gpt-6-luna. Embeddings
-# already run on OpenAI in every mode. GROQ_API_KEY is NOT needed with this file.
+# Since 2026-12-26 this is also the shipped default: config/models.example.yaml
+# has the same tasks (a test keeps them equal). GROQ_API_KEY is NOT needed.
 #
 # Model tiers (GPT-6 defaults, 2026-11-25; measured on a 17-doc + 3-table run):
 #   gpt-6.1-terra  reasoning_effort: none  -- synthesis / judgement tasks (was gpt-4.1)

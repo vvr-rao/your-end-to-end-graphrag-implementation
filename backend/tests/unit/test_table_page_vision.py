@@ -335,7 +335,7 @@ def test_vision_off_never_calls_page_vision(monkeypatch, fake_pdf) -> None:
     assert calls == [] and len(res.tables) == 1
 
 
-@pytest.mark.parametrize("preset", ["models.example.yaml", "models.openai.example.yaml",
+@pytest.mark.parametrize("preset", ["models.example.yaml", "models.openai.example.yaml", "models.groq.example.yaml",
                                     "models.anthropic.example.yaml",
                                     "models.deepinfra.example.yaml"])
 def test_every_preset_routes_page_vision_like_crop_vision(preset) -> None:

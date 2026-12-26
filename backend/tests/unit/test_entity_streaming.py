@@ -43,15 +43,19 @@ def test_count_mirrors_the_selection_predicate():
 # Loop behaviour
 # --------------------------------------------------------------------------
 
-def _install(monkeypatch, *, counts, batch_result=None, record=None):
-    """Stub the DB touchpoints; `counts` is the sequence _unprocessed returns."""
+def _install(monkeypatch, *, counts, batch_result=None, record=None, in_scope=None):
+    """Stub the DB touchpoints; `counts` is the sequence _unprocessed returns.
+    `in_scope`: every chunk, done or not (default: none done before)."""
     seq = list(counts)
+    scope = counts[0] if in_scope is None and counts else (in_scope or 0)
     calls = record if record is not None else {}
     calls.setdefault("extract", [])
     calls.setdefault("link", 0)
     calls.setdefault("bump", 0)
 
-    async def _count(**_kw):
+    async def _count(**kw):
+        if kw.get("only_unprocessed") is False:
+            return scope
         return seq.pop(0) if seq else 0
 
     async def _extract(**kw):
@@ -240,3 +244,12 @@ def test_cli_batch_size_resolution():
     # Unset falls through to config; shipped default is 0 = single-shot.
     assert int(cli._resolve_extraction_opt(
         p.parse_args(["extract-entities"]), "batch_size", "batch_size", 0) or 0) == 0
+
+
+def test_chunks_done_by_an_earlier_run_are_reported_as_done_before(monkeypatch):
+    """A test run that covered every document leaves the full run nothing to do;
+    it must say they were done before, not that nothing was read."""
+    calls = _install(monkeypatch, counts=[0], in_scope=2)
+    summary = asyncio.run(dee.extract_entities_streamed(batch_size=8))
+    assert summary.chunks_skipped_already == 2 and summary.chunks_scanned == 0
+    assert calls["extract"] == []

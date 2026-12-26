@@ -98,22 +98,7 @@ summarization:
   # the summaries for free (keep chunking.summarization_threshold_tokens the same
   # for both -- it decides which docs get summarized; it is NOT in the cache key).
   method: evaluated
-  # Concurrent LLM calls for the summarizer, INDEPENDENT of
-  # expansion.max_concurrent_llm_calls (Stage 1/2 run on a different model with
-  # a different rate limit -- see pipeline_llm for why they must not share one
-  # number). Unset => falls back to max_concurrent_llm_calls.
-  #
-  # Sizing: a 1.6M-token corpus is ~139 windows (12k window - 500 overlap), each
-  # up to 9 sequential calls. Wall time ~= (139 / concurrency) * chain_time, so
-  # this value divides total runtime almost linearly until you hit a provider
-  # limit or local memory.
-  #
-  # Rate-limit check before raising: concurrency * (input+output tokens per call)
-  # * (60 / seconds_per_call) must stay under your model's TPM. At 32 concurrent
-  # with ~20k tokens per ~60s call that is ~640k TPM -- 6% of a 10M TPM tier.
-  # OpenAI tier 4 is 10M TPM for gpt-4.1-mini, so 32 is conservative there;
-  # LOWER it to 4-8 on tier 1-2, where 8 concurrent large calls already throttle.
-  concurrency: 8
+  # (Requests at once are sized for every run: see the note below `database:`.)
   # Evaluator revise rounds per chunk (register-documents --eval-rounds overrides).
   # Higher = more fidelity + more cost (~6-9 LLM calls/chunk at 3).
   eval_rounds: 3
@@ -141,32 +126,9 @@ summarization:
 # -----------------------------------------------------------------------------
 # Embeddings — provider/model lives in models.yaml; these are runtime params.
 # -----------------------------------------------------------------------------
-# -----------------------------------------------------------------------------
-# LLM call concurrency, per pipeline stage.
-#
-# WHY PER-STAGE: stages run on different models with very different rate
-# limits, so a single number cannot serve them all. Summarization, entity
-# extraction and artifact generation run on mini-class models (~10M TPM on
-# OpenAI tier 4) making modest calls; expansion Stage 1/2 runs class_proposal
-# on gpt-4.1 at max_tokens=32768 against a ~2M TPM tier. Tying them together
-# pins the cheap stages to the expensive stage's safe value.
-#
-# IMPACT: wall time scales close to linearly with these until you hit a
-# provider limit. A 1.6M-token corpus at concurrency 4 spent ~4 hours using
-# under 1% of a tier-4 allowance; the same work at 32 is ~25 minutes.
-#
-# SIZING: concurrency x tokens_per_call x (60 / seconds_per_call) must stay
-# under the model's TPM. At 32 concurrent, ~20k tokens per ~60s call is
-# ~640k TPM -- 6% of a 10M tier. Cost is unchanged by concurrency (same token
-# volume), though a higher value slightly lowers the prompt-cache hit rate
-# (measured 69% -> 49% at 4 -> 32, about +2% spend).
-#
-# LOWER THESE on OpenAI tier 1-2, where 8 concurrent large calls already
-# throttle and time out. Each CLI also takes --concurrency to override per run.
-# -----------------------------------------------------------------------------
 # ---- Database connection pool.
 # A batch worker holds its session across several slow LLM calls, so the pool
-# must be sized against `concurrency:` below, not against API request volume.
+# must hold one connection per batch worker, not per API request.
 # Measured 2026-09-20: a fixed 4 + 4 pool against concurrency 64 killed 36 of
 # 62 chunks with "QueuePool limit of size 4 overflow 4 reached ... timeout
 # 30.00" -- and a 20-chunk smoke test had passed clean, which is why it stayed
@@ -174,89 +136,31 @@ summarization:
 # at 16 (a Supabase project has a finite client-connection budget). The CLI
 # additionally caps worker concurrency at pool_size + max_overflow.
 database:
-  # Supabase free tier in SESSION mode caps the PROJECT at `pool_size: 15`
-  # client connections, shared by the backend web service and the arq worker.
-  # Left blank, the engine derives the pool from the largest `concurrency:`
-  # value and sets max_overflow to match it (engine.py), which lands on 8 + 8
-  # = 16 here -- one over the server's hard cap. Measured 2026-09-26:
-  # `extract-entities --concurrency 32` derived a 32-connection pool and failed
-  # 62 of its first 71 chunks on
+  # USED ONLY ON A POOLED SERVER: Supabase, a host named *pooler*, port 6543, or
+  # `pooled: true` below. Supabase free tier in SESSION mode caps the PROJECT at
+  # 15 client connections; measured 2026-09-26, a 32-connection pool failed 62 of
+  # its first 71 chunks on
   #   (EMAXCONNSESSION) max clients reached in session mode
-  # Pinned so the derived default cannot outgrow the server. Raise both on a
-  # self-hosted / docker Postgres, which has no such cap.
+  # so the pool is pinned there. On a plain Postgres (the compose one) these two
+  # are ignored: a run reads the server's max_connections instead. Only steps that
+  # hold a connection while waiting for a reply (eval-questions, data table
+  # queries) are bounded by connections; extract-entities and generate-artifacts
+  # hold none during an LLM call.
+  # pooled: true
   pool_size: 10
   max_overflow: 2
   pool_timeout: 60
 
-concurrency:
-  # register-documents / prune-expand summarization. Also settable as
-  # summarization.concurrency (kept for back-compat; this wins if both set).
-  summarization: 8
-  # extract-entities
-  entity_extraction: 8
-  # generate-artifacts + regenerate-stale-artifacts
-  artifact_generation: 8
-  # Expansion Stage 1 -- chunk_classification (gpt-4.1-mini, ~10M TPM tier).
-  # SEPARATE from class_proposal on purpose: they ran on one semaphore, which
-  # pinned this cheap stage to the expensive one's safe value. Measured at 197
-  # chunks / ~8 min at 4, where ~1 min would do.
-  chunk_classification: 8
-  # Expansion Stage 2 -- class_proposal (gpt-4.1 @ max_tokens=32768, ~2M TPM).
-  # Measured at only 6.2% of that tier at concurrency 4, so 12-16 is likely
-  # safe -- but models.yaml warns that concurrent large gpt-4.1 calls throttle,
-  # so raise INCREMENTALLY and watch for 429s. This is 65% of prune-expand cost.
-  class_proposal: 4
-  # Stage 3 dedup batches (match_dedup, gpt-4.1 @ 32768). Its own knob because
-  # batch count scales with proposals, not chunks: a 30-doc run produced 32
-  # batches taking ~15-18 min at 4.
-  dedup: 4
-  # prune-expand / extract-entities --structured-data: concurrent table_profile
-  # calls (one per table; replies average ~8-9k tokens on gpt-6.2-sol and
-  # Claude Sonnet 5.5, so scripts/tpm_check.py caps this stage at 16).
-  table_profile: 4
-  # extract-entities --structured-data / table-metadata-refine: tables refined
-  # + verified CONCURRENTLY (each makes ~10-20 sequential gpt-6.2-sol calls,
-  # 3-6 min per table one at a time). A table looked up by another always
-  # finishes first; DB writes stay one table at a time.
-  table_refine: 3
-  # Table analysis + stored-query tests after a table load (SQL only, no
-  # LLM): how many run at once, each on its own pooled connection. Capped at
-  # the database pool minus 2. Matters against a cloud database: each query
-  # waits one network round trip (~230 ms laptop -> Supabase).
-  table_sql: 8
-  # prune-expand --tables / register-documents --tables: how many PDFs are
-  # extracted CONCURRENTLY. Each PDF runs in its own subprocess
-  # (table_extract_worker) so the kernel reclaims its memory on exit -- the
-  # in-process extractor accumulated heap fragmentation and reliably OOMed
-  # partway through a corpus on a ~2.7 GB host.
-  #
-  # DEFAULT 1 IS DELIBERATE and should stay 1 on small-RAM machines.
-  #
-  # Sizing, from a measured run (125-page pharma label, vision ON):
-  #     one worker  ~152 MB RSS, ~340 s per PDF
-  #     18 PDFs at concurrency 1 = ~100 minutes, serial
-  # So: concurrency ~= (free_MB - 600 reserve) / 200
-  #     1855 MB free -> ~6; 2400 MB free -> ~9
-  # Check free memory FIRST (`free -m`), and prefer to under-shoot: a
-  # pathological PDF (large page rasters for the vision route) can cost several
-  # times the average, and an OOM kills the whole run with no swap on this box.
-  table_extraction: 1
-  # Whole-page vision calls in flight per PDF worker (borderless statements
-  # sent to the vision model page by page). Each call is decode-bound:
-  # serverless Qwen3-VL-30B ran 40-150 s per page at ~33 tok/s per stream, and 8
-  # in flight took 150 s for 8 pages with no per-call slowdown (2026-10-24);
-  # Qwen3-VL-235B ~60-250 s per page (median 124 s).
-  # Output is identical at any value. ~5 MB per call in flight, so
-  # scripts/tpm_check.py sizes this together with table_extraction from free
-  # memory (worker = 200 + 5 x this). 1 = one page at a time (the old behaviour).
-  table_page_vision: 1
-  # prune-expand --tables: one LLM call per extracted table
-  # (table_concept_grouping). Only runs during prune-expand, which has
-  # no --concurrency flag, so this is the ONLY way to set it.
-  table_mining: 8
-  # Questions at once in evaluate-queries and eval-questions. Size it for YOUR
-  # key with scripts/tpm_check.py (per whole question); capped to the DB pool.
-  evaluation: 4
+# REQUESTS AT ONCE ARE NOT SET HERE. Every run of `cli ingest` (and the web app)
+# reads each model's rate limits (RPM, TPM) from the provider, aims at about 70%
+# of them with the request times it measures, raises the number while the
+# provider's replies show room, and lowers it only when the provider says the
+# limit is nearly used or answers 429. This machine's memory, CPUs and database
+# connections are the only other bounds. See backend/app/ingestion/concurrency.py
+# and backend/app/services/rate_gate.py.
+#
+# Commands you run by hand, outside `cli ingest`, keep their own flags
+# (--concurrency N) and built-in defaults; scripts/tpm_check.py suggests values.
 
 embeddings:
   # Number of texts to send per OpenAI batch call. 100 is a safe default.
@@ -388,24 +292,8 @@ expansion:
   # runaway class_proposal replies even on 1200-token chunks, and that preset
   # keeps a 32,768-token reply cap (OpenAI presets: 64,000; Anthropic: 64,000).
   proposal_chunk_tokens: 4000
-  # Concurrency cap for LLM calls inside a run (respects provider rate limits).
-  #
-  # TUNE THIS PER PROVIDER (set via config/models.yaml). Stage-1
-  # chunk_classification sends large prompts (the full top-level BRANCHES list
-  # + the chunk text), so the right concurrency depends on which model serves
-  # that task:
-  #   - Groq (default preset, llama-3.3-70b): very high throughput + low
-  #     latency. 8 is fine; you can push higher. Groq is FASTER and CHEAPER for
-  #     this high-volume tagging step (~10x cheaper than GPT-4-class), but it's
-  #     a second vendor + a second API key + a separate (free-tier) rate limit.
-  #   - OpenAI (openai-only preset, gpt-4o-mini): slower per request, and with
-  #     8 concurrent large requests against a modest OpenAI tier the calls
-  #     queue/throttle and can exceed the task's `timeout`, surfacing as
-  #     "Request timed out" in Stage 1. Drop this to ~3-4 AND raise
-  #     chunk_classification `timeout` (e.g. 180) in config/models.yaml. The
-  #     advantage of OpenAI here is SINGLE-VENDOR simplicity — one key, no Groq.
-  # Rule of thumb: Groq -> 8 (or more); OpenAI gpt-4o-mini -> 3-4.
-  max_concurrent_llm_calls: 8
+  # (No max_concurrent_llm_calls: requests at once are sized for every run; see
+  # the note where `concurrency:` used to be.)
   # Hard cost ceiling per run in USD; run aborts if estimated cost exceeds this.
   max_cost_usd: 25.00
   # Default hops for class-graph expansion in pruning step.

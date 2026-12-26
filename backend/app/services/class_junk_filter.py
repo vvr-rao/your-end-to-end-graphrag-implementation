@@ -37,6 +37,8 @@ import re
 from collections import defaultdict
 from typing import Any
 
+from backend.app.services import rate_gate
+
 FAMILY_MAX = 15
 FAMILY_KEEP = 5
 MAX_WORDS = 6
@@ -178,7 +180,7 @@ async def run_validity_judge(store: Any, router: Any, batch: int = 100, concurre
     from backend.app.services.prompts_qwen import qwen_class_validity_judge
 
     stats = {"judged": 0, "category": 0, "named_thing": 0, "junk": 0, "unanswered": 0, "failed_batches": 0}
-    sem = asyncio.Semaphore(concurrency)
+    sem = asyncio.Semaphore(rate_gate.at_once(concurrency))  # the plan; each model's gate decides
 
     async def one(rows: list[dict[str, Any]]) -> None:
         items = [{"id": n, "label": r["label"], "parent": r.get("parent"), "desc": r.get("description")}

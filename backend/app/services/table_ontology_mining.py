@@ -33,6 +33,7 @@ from typing import Any
 
 from backend.app.services.llm_router import LLMRouter
 from backend.app.services.prompts import PROMPTS
+from backend.app.services import rate_gate
 
 
 # The 6 anchor bucket IRIs in domain_concepts.owl (added in Phase A).
@@ -463,7 +464,7 @@ async def mine_table_concepts_async(
     # PDF is 5s either way; a table-heavy corpus (the financial-reports set is
     # estimated at ~2,550 table rows) is hundreds of calls, where 4-wide on a
     # 10M TPM model is the same bottleneck summarization had.
-    sem = asyncio.Semaphore(max(1, concurrency))
+    sem = asyncio.Semaphore(rate_gate.at_once(max(1, concurrency)))  # the plan; each model's gate decides
 
     async def _one(t: dict[str, Any]) -> dict[str, Any] | None:
         async with sem:

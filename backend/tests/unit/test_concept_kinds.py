@@ -97,7 +97,7 @@ async def test_skipped_makes_no_call(db, router, roots) -> None:
 def test_each_model_has_its_own_prompt_and_all_presets_define_the_task() -> None:
     assert _judge_prompt(None).__name__ == "concept_kind_judge"
     assert _judge_prompt("deepseek").__name__ == "deepseek_concept_kind_judge"
-    for f in ("config/models.example.yaml", "config/models.openai.example.yaml",
+    for f in ("config/models.example.yaml", "config/models.openai.example.yaml", "config/models.groq.example.yaml",
               "config/models.anthropic.example.yaml", "config/models.deepinfra.example.yaml"):
         spec = yaml.safe_load(open(f, encoding="utf-8"))["tasks"]["concept_kind_judge"]
         assert spec["enabled"] is True, f

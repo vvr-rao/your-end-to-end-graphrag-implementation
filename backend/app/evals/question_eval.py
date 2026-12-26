@@ -42,6 +42,7 @@ from backend.app.evals.retrieval_metrics import (
     retrieval_metrics,
 )
 from backend.app.evals.testset import TestSet
+from backend.app.services import rate_gate
 
 _SCORES = ("entities", "concepts", "places", "time_periods", "entity_classes",
            "concept_classes", "place_classes", "time_levels", "matched_classes",
@@ -135,7 +136,7 @@ async def traces_by_retrieval(questions: list[str], *, mode: str = "simple_qa",
 
     from backend.app.services.retrieval import retrieve_and_answer
 
-    sem = asyncio.Semaphore(max(1, int(concurrency)))
+    sem = asyncio.Semaphore(rate_gate.at_once(max(1, int(concurrency))))
     done = 0
 
     async def one(q: str) -> tuple[dict[str, Any], float | None]:

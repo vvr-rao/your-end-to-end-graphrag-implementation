@@ -10,7 +10,9 @@ Nothing here is active without it. A supervised program
 * stops at once, before saving anything further, when no call can succeed (bad
   key, no credit, model gone) or the provider stays unreachable. Replies already
   being written are still received and saved;
-* sends fewer requests at a time after repeated rate limits;
+* sends fewer requests at a time after repeated rate limits, and more again
+  once requests get through (chat requests also do this in the router,
+  per model: services/rate_gate.py);
 * ends when the program that started it is gone.
 """
 from __future__ import annotations
@@ -245,6 +247,8 @@ class _State:
     waiting = 0  # requests sent, reply not yet saved
     parked = 0  # of these, not sent yet: waiting for room in the budget
     limit: int | None = None  # most requests at a time; None: no extra limit
+    asked = 0  # the most at a time before a rate limit lowered it
+    lowered_at = 0.0
     last_success = 0.0
     stopping = False
 
@@ -337,6 +341,8 @@ async def _send(send: Callable[[], Awaitable[Any]]) -> Any:
         while _State.stopping or (_State.limit is not None and _State.waiting >= _State.limit):
             await asyncio.sleep(0.2)
         _State.waiting += 1
+        if _State.limit is None:
+            _State.asked = max(_State.asked, _State.waiting)
         started = time.monotonic()
         try:
             reply = await send()
@@ -356,13 +362,30 @@ async def _send(send: Callable[[], Awaitable[Any]]) -> Any:
                     detail=str(exc))
             if limited:
                 _State.limit = max(1, min(_State.limit or 10_000, _State.waiting + 1) // 2)
+                _State.lowered_at = time.monotonic()
                 print(f"[rate limit] continuing with at most {_State.limit} request(s) at a time", flush=True)
             else:
                 print(f"[outage] provider unreachable; check {checks} of {outage_minutes}", flush=True)
             await asyncio.sleep(pause)
             continue
         _State.last_success = time.monotonic()
+        _recover()
         return reply
+
+
+RECOVER_EVERY = 30.0  # seconds between steps back up after a rate limit
+
+
+def _recover() -> None:
+    """One more request at a time per RECOVER_EVERY of replies, back to what the stage sent."""
+    now = time.monotonic()
+    if _State.limit is None or now - _State.lowered_at < RECOVER_EVERY:
+        return
+    _State.limit += 1
+    _State.lowered_at = now
+    if _State.limit >= max(1, _State.asked):
+        _State.limit = None
+        print("[rate limit] back to the stage's own number of requests at a time", flush=True)
 
 
 # --- the program that started this one --------------------------------------

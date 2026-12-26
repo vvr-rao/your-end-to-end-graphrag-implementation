@@ -27,6 +27,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import Any
 
+from backend.app.services import rate_gate
 from backend.app.services.ontology_build_store import BuildStore, Pair
 
 TASK = "class_pair_judge"
@@ -144,7 +145,7 @@ async def run_pairwise_dedup(store: BuildStore, judge: Judge | None, cfg: DedupC
     st = DedupStats()
     uf = UnionFind(cfg.max_group)
     meta: dict[int, tuple[bool, int, str]] = {}
-    sem = asyncio.Semaphore(cfg.judge_concurrency)
+    sem = asyncio.Semaphore(rate_gate.at_once(cfg.judge_concurrency))  # the plan; each model's gate decides
 
     cache: dict[int, dict[str, Any]] = {}
 

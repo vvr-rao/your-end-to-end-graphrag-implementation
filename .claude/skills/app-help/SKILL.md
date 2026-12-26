@@ -34,7 +34,7 @@ set of 8 **core** ontologies (VIAO, FOAF, ORG, geography, geography features,
 time, SKOS, domain_concepts) is ALWAYS merged in as well.
 
 ## The pipeline (order)
-1. **Choose LLM mode** — Groq+OpenAI (default) / OpenAI-only / Anthropic+OpenAI
+1. **Choose LLM mode** — OpenAI-only (default) / Groq+OpenAI / Anthropic+OpenAI
    (embeddings on OpenAI) / **DeepInfra** (Qwen3.8-27B on a rented dedicated GPU
    for building; serverless DeepSeek-V4.1-Flash for relationships and Q&A;
    Qwen3-Embedding-4B embeddings; no OpenAI key; ~10x cheaper Q&A; its own
@@ -577,7 +577,13 @@ Once a folder is used, the later steps take matching flags (all listed below):
   `FinancialObservation`) are financial by definition. The classifier judges
   each table individually and skips non-financial ones, so a mixed corpus is
   safe. Retrieval never needs `--table-mining`.
-- **If the user asks why a run is slow:** run `uv run python scripts/tpm_check.py`
+- **If the user asks why a run is slow:** for a run of `cli ingest` or the web
+  app, concurrency is automatic: the plan (and `ingest status`, which shows each
+  step's wall time) lists every value and what limited it, and the run page
+  shows the number allowed now, measured request times and any 429s. Only the
+  account's limits (aimed at 70%) and this machine decide it; there is no
+  setting to raise. For commands run by hand,
+  run `uv run python scripts/tpm_check.py`
   first, then recommend raising concurrency. It reads each provider's rate-limit
   headers (OpenAI, Anthropic, Groq) and suggests a value per stage, bound by the
   tightest model among the tasks that stage runs, naming that task. It writes

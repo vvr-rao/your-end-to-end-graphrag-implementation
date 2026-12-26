@@ -36,6 +36,7 @@ the browser is closed; what it does is read from the control database.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import os
 import re
@@ -577,7 +578,24 @@ async def run_detail(run_id: str, events: int = Query(100, ge=1, le=2000)) -> di
             "stages": [{k: s[k] for k in ("name", "status", "attempts", "result", "problem", "started_at",
                                           "finished_at")} for s in stages],
             "events": said, "budget": budget, "costs": by_stage, "gpus": gpus,
-            "items": {i["status"]: i["n"] for i in items}, "folder": row["folder"]}
+            "items": {i["status"]: i["n"] for i in items}, "folder": row["folder"],
+            "requests": _requests_now(Path(row["folder"]), row["status"])}
+
+
+def _requests_now(folder: Path, run_status: str) -> dict[str, Any]:
+    """Requests at a time: the run's own values (lowered under memory pressure), and
+    while a step works, what its rate gates allow now (backend/app/services/rate_gate.py)."""
+    from backend.app.services.rate_gate import STATUS_FILE
+
+    out: dict[str, Any] = {"values": {}, "now": None}
+    with contextlib.suppress(OSError, ValueError, AttributeError):
+        config = yaml.safe_load((folder / "config.yaml").read_text(encoding="utf-8")) or {}
+        out["values"] = {k: v for k, v in (config.get("concurrency") or {}).items() if isinstance(v, int)}
+    path = folder / STATUS_FILE
+    with contextlib.suppress(OSError, ValueError):
+        if run_status == "running" and time.time() - path.stat().st_mtime < 120:
+            out["now"] = json.loads(path.read_text(encoding="utf-8"))
+    return out
 
 
 def _expected(estimate: dict[str, Any], keep: Any) -> float:

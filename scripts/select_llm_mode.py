@@ -24,8 +24,8 @@ import _dedicated  # noqa: E402
 
 # mode -> (models preset relative to config/, required .env keys)
 MODES: dict[str, tuple[str, list[str]]] = {
-    "groq-openai": ("models.example.yaml", ["OPENAI_API_KEY", "GROQ_API_KEY"]),
-    "openai": ("models.openai.example.yaml", ["OPENAI_API_KEY"]),
+    "openai": ("models.openai.example.yaml", ["OPENAI_API_KEY"]),  # = models.example.yaml, the default
+    "groq-openai": ("models.groq.example.yaml", ["OPENAI_API_KEY", "GROQ_API_KEY"]),
     "anthropic": ("models.anthropic.example.yaml", ["OPENAI_API_KEY", "ANTHROPIC_API_KEY"]),
     # DeepInfra-only: every task, embeddings and judges included, runs on
     # DeepInfra -- no OpenAI or Anthropic key.

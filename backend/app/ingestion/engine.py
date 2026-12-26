@@ -23,7 +23,7 @@ from typing import Any
 
 import yaml
 
-from backend.app.core.config import REPO_ROOT, get_settings
+from backend.app.core.config import REPO_ROOT, cache_root, get_settings
 from backend.app.core.files import atomic_write_json, atomic_write_text
 from backend.app.gpu import registry
 from backend.app.ingestion import databases, inputs, machine
@@ -47,12 +47,14 @@ from backend.app.ingestion.stages import (
     new_documents,
     table_metadata_files,
 )
-from backend.app.services import supervised
+from backend.app.services import rate_gate, supervised
 
 _DATABASE_LOST = re.compile(
     r"ConnectionRefusedError|ConnectionDoesNotExistError|CannotConnectNow|TooManyConnections|EMAXCONN|"
     r"connection was closed in the middle|Connect call failed|the database system is|DeadlockDetected|"
     r"SerializationError", re.I)
+# A stage that still met the rate limit after an hour of retries (rate_gate.py slows it down first).
+_RATE_LIMITED = re.compile(r"RateLimitedTooLongError")
 _DISK_FULL = re.compile(r"No space left on device|DiskFullError|could not extend file|not enough space on the disk", re.I)
 DATABASE_TRIES = 5
 
@@ -410,13 +412,17 @@ class Engine:
         tail = _tail(log)
         if _DISK_FULL.search(tail):
             return {"kind": "disk", "message": "The disk is full. Free some space, then resume."}
+        if _RATE_LIMITED.search(tail):
+            return {"kind": "rate_limit", "message": "The provider kept refusing requests over its rate limit for an "
+                                                     "hour, although fewer were sent each time. Finished work is saved; "
+                                                     "resume later, when other programs use less of the same key."}
         if _DATABASE_LOST.search(tail):
             return {"kind": "database", "message": "The database does not answer. Check that it runs, then resume."}
         last = next((line for line in reversed(tail.splitlines()) if line.strip()), "no output")
         return {"kind": "error", "message": f"The command ended with an error: {last.strip()[:500]}"}
 
     async def _execute(self, name: str, command: list[str], c: Context, log: Path) -> int:
-        for leftover in (supervised.PROBLEM, supervised.REPORT):
+        for leftover in (supervised.PROBLEM, supervised.REPORT, rate_gate.STATUS_FILE):
             (self.folder / leftover).unlink(missing_ok=True)
         log.parent.mkdir(parents=True, exist_ok=True)
         documents = self.state["test_documents"] if c.test and "test_documents" in self.state else self.plan["files"]
@@ -471,6 +477,7 @@ class Engine:
             with contextlib.suppress(OSError):
                 process.stdin.close()
             process.wait()
+            self._keep_requests(name)
         if not self.lost:
             await self.control.close_open_charges(self.id)
             await self._warn_about_money()
@@ -478,6 +485,18 @@ class Engine:
             if any(v > seen.get(k, 0) for k, v in self.memory_seen.items()):
                 await self.remember(memory_seen={k: max(v, seen.get(k, 0)) for k, v in self.memory_seen.items()})
         return process.returncode
+
+    def _keep_requests(self, name: str) -> None:
+        """The step's measured requests: folded into the user cache for the next plan
+        (rate_gate.save_shapes), and kept in the run's folder as `requests-<step>.json`
+        (what it sent at once, raises, cuts, 429s), since the next step starts afresh."""
+        status_file = self.folder / rate_gate.STATUS_FILE
+        if not status_file.exists():
+            return
+        with contextlib.suppress(Exception):
+            rate_gate.save_shapes(status_file, cache_root() / rate_gate.SHAPES_FILE)
+        with contextlib.suppress(OSError):
+            shutil.copyfile(status_file, self.folder / f"requests-{re.sub(r'[^a-z0-9-]+', '-', name.lower())}.json")
 
     async def _watch_memory(self, name: str) -> None:
         """Under memory pressure: first make later steps lighter, then stop this one
@@ -739,7 +758,8 @@ class Engine:
 # are mounted, what was shown about the run. Anything else that changes after the
 # test makes its results stale.
 _NOT_RESULTS = frozenset({"max_cost_usd", "sources", "estimate", "gpu", "readiness", "sample", "decisions",
-                          "figures", "limits", "quota_bytes", "batch_size", "accept_ontologies", "output"})
+                          "figures", "limits", "quota_bytes", "batch_size", "accept_ontologies", "output",
+                          "concurrency"})
 
 
 def results_fingerprint(plan: dict[str, Any], folder: Path) -> str:
@@ -755,7 +775,7 @@ def results_fingerprint(plan: dict[str, Any], folder: Path) -> str:
     return hashlib.sha256(json.dumps([used, config, models], sort_keys=True, default=str).encode()).hexdigest()
 
 
-_PAUSE = {"gpu", "credit", "key", "model", "outage", "request", "budget", "price", "memory", "killed", "disk",
+_PAUSE = {"gpu", "credit", "key", "model", "outage", "request", "budget", "price", "memory", "killed", "disk", "rate_limit",
           "database", "source"}
 
 

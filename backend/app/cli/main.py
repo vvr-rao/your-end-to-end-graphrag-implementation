@@ -2056,8 +2056,8 @@ def build_parser() -> argparse.ArgumentParser:
         help="Run the four judge_* tasks on this model instead of the ones in "
              "config/models.yaml (default). Any model: the provider is inferred "
              "from the name (claude-* -> anthropic, gpt-*/o* -> openai, org/model "
-             "-> deepinfra) or given as provider:model (e.g. groq:llama-3.3-70b-"
-             "versatile). Its API key must be set.",
+             "-> deepinfra) or given as provider:model (e.g. groq:openai/gpt-oss-"
+             "120b). Its API key must be set.",
     )
     p_ev.add_argument("--output", type=Path, default=None,
                       help="Detailed JSON log.")
@@ -2192,7 +2192,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_ri.add_argument(
         "--llm-mode", default=None, choices=sorted(_RENDER_MODES),
         help=("LLM mode the deployed backend runs (default: the last mode "
-              "select_llm_mode.py recorded, else groq-openai). Sets "
+              "select_llm_mode.py recorded, else openai). Sets "
               "MODELS_CONFIG_PATH and pushes only that mode's provider keys."),
     )
     p_ri.set_defaults(func=_cmd_render_init)
@@ -4011,8 +4011,8 @@ def _read_env_file(path: str = ".env") -> dict[str, str]:
 # extra keys pushed when present). The image ships only the *.example.yaml
 # presets, so a non-default mode is selected with MODELS_CONFIG_PATH.
 _RENDER_MODES: dict[str, tuple[str | None, tuple[str, ...], tuple[str, ...]]] = {
-    "groq-openai": (None, ("OPENAI_API_KEY",), ("GROQ_API_KEY",)),
-    "openai": ("config/models.openai.example.yaml", ("OPENAI_API_KEY",), ()),
+    "openai": (None, ("OPENAI_API_KEY",), ()),  # the default preset = models.openai.example.yaml
+    "groq-openai": ("config/models.groq.example.yaml", ("OPENAI_API_KEY",), ("GROQ_API_KEY",)),
     "anthropic": ("config/models.anthropic.example.yaml", ("OPENAI_API_KEY", "ANTHROPIC_API_KEY"), ()),
     # Q&A runs on serverless DeepSeek / Qwen embeddings: no GPU, no OpenAI key.
     "deepinfra": ("config/models.deepinfra.example.yaml", ("DEEPINFRA_API_KEY",), ()),
@@ -4093,7 +4093,7 @@ def _cmd_render_init(args: argparse.Namespace) -> int:
         blueprint = yaml.safe_load(f) or {}
 
     env_file = _read_env_file(os.environ.get("YEGI_ENV_FILE", str(repo_root / ".env")))
-    mode = args.llm_mode or _tracked_llm_mode(repo_root) or "groq-openai"
+    mode = args.llm_mode or _tracked_llm_mode(repo_root) or "openai"
     if mode not in _RENDER_MODES:
         print(f"ERROR: unknown LLM mode {mode!r}; pass --llm-mode {{{','.join(_RENDER_MODES)}}}")
         return 1

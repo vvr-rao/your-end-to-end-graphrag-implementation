@@ -81,7 +81,7 @@ uv run python scripts/check_env.py DATABASE_URL DEEPINFRA_API_KEY BEARER_TOKEN R
 ```
 
 **(c2) The LLM mode the database was built in.** `render-init` deploys the mode
-recorded by `select_llm_mode.py` (or `--llm-mode groq-openai|openai|anthropic|deepinfra`)
+recorded by `select_llm_mode.py` (or `--llm-mode openai|groq-openai|anthropic|deepinfra`)
 and sends the backend's COMPLETE env-var set, so switching mode on an existing
 service (e.g. from DeepInfra back to OpenAI) also removes the old mode's
 `MODELS_CONFIG_PATH` and keys. The mode must match how the database was built:

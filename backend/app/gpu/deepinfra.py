@@ -98,9 +98,14 @@ class DeepInfraGpu:
         return self._found(row) if row else Found(provider_id, "", "gone")
 
     async def endpoint(self, provider_id: str) -> Endpoint | None:
-        if (await self.status(provider_id)).state != "running":
+        row = next((r for r in await self._list() if str(r.get("deploy_id")) == provider_id), None)
+        if row is None or self._found(row).state != "running":
             return None
-        return Endpoint("deepinfra", model=f"deploy_id:{provider_id}")
+        # Its own most at once: what the deployment reports, else what it was created with.
+        stated = ((row.get("standard_args") or {}).get("max_concurrent_requests")
+                  or row.get("max_concurrent_requests"))
+        most = int(stated) if isinstance(stated, int | float) and stated > 0 else self.max_requests
+        return Endpoint("deepinfra", model=f"deploy_id:{provider_id}", max_requests=most)
 
     async def delete(self, provider_id: str) -> None:
         await self._call("DELETE", f"/deploy/{provider_id}", gone_ok=True)

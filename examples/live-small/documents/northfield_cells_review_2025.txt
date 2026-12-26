@@ -1,0 +1,58 @@
+Northfield Cells: Annual Review 2025
+
+Everything in this document is invented for YEGI's tests. Northfield Cells, its
+plants, partners and figures do not exist.
+
+Company overview
+
+Northfield Cells is a battery cell manufacturer headquartered in Tampere, Finland.
+It was founded in 2014 by Aino Virtanen and Mikko Laine, who left a university
+research group on solid electrolytes to build lithium-ion cells for heavy trucks
+and grid storage. The company employs 2,140 people across three countries.
+
+In 2025 Northfield Cells reported revenue of EUR 1.18 billion, up 22 percent from
+EUR 967 million in 2024. Operating profit was EUR 74 million. Chief executive
+Aino Virtanen said the year was shaped by lower lithium prices in the first half
+and by the opening of the company's second cell plant.
+
+Plants
+
+The Tampere plant opened in 2019 and makes lithium iron phosphate (LFP) cells for
+stationary storage. Its capacity is 6 gigawatt-hours a year.
+
+The Kokkola plant opened in March 2025 and makes nickel-manganese-cobalt (NMC)
+cells for heavy trucks. Its first-phase capacity is 8 gigawatt-hours a year, with a
+second phase of 8 gigawatt-hours planned for 2027. Kokkola was chosen because it
+sits next to an existing cathode precursor refinery and a deep-water port.
+
+A pilot line in Leipzig, Germany, tests sodium-ion cells. It produced its first
+cells in October 2025 and is not expected to reach commercial output before 2028.
+
+Supply and partners
+
+Northfield Cells buys lithium carbonate under a five-year contract with Altiplano
+Lithium, a producer based in Antofagasta, Chile. Nickel sulphate comes from Boreal
+Metals in Sudbury, Canada. Cobalt is bought from several traders; the company says
+it audits every cobalt supplier against the OECD due-diligence guidance.
+
+Cathode material for the Kokkola plant is supplied by Kestrel Materials, a
+joint venture in which Northfield Cells holds a 35 percent stake. Kestrel Materials
+started production in January 2025.
+
+The largest customer is Hollin Trucks, a Swedish truck maker, which agreed in 2023
+to buy cells for its electric long-haul range through 2030. Grid-storage cells from
+Tampere are sold mainly to Vesta Grid, a storage integrator in Denmark.
+
+Risks
+
+The review names three risks: the price of lithium carbonate, which fell sharply in
+2023 and 2024 before stabilising; the timing of the second Kokkola phase, which
+depends on a public loan still under review; and competition from Asian cell makers
+in the stationary storage market.
+
+Outlook
+
+For 2026 Northfield Cells expects revenue between EUR 1.35 billion and EUR 1.45
+billion, driven by a full year of output at Kokkola. The company plans to raise the
+share of recycled nickel and cobalt in its cathodes to 15 percent by 2027, with
+recycled material supplied by Circula Recycling in Gothenburg, Sweden.

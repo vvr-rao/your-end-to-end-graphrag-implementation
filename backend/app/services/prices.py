@@ -50,7 +50,10 @@ PRICES: dict[str, Price] = {
     "gpt-4o": Price(2.5, 10.0),
     "gpt-4o-mini": Price(0.15, 0.60),
     "text-embedding-3-small": Price(0.020),
-    # Groq
+    # Groq (console.groq.com/pricing, 2026-12-26). llama-3.3-70b-versatile is no
+    # longer served (404); kept so old ledgers and configs still price.
+    "openai/gpt-oss-120b": Price(0.33, 0.71, 0.17),
+    "qwen/qwen3.8-27b": Price(0.80, 4.00),
     "llama-3.3-70b-versatile": Price(0.59, 0.79),
     "llama-3.1-8b-instant": Price(0.05, 0.08),
     # Anthropic

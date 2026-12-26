@@ -119,6 +119,8 @@ _TIER = {
     # by select_llm_mode.py; until then it is this placeholder.
     "__DEEPINFRA_FLASH_MODEL__": 2, "Qwen/Qwen3.8-27B": 2,
     "modal/qwen27b": 2,  # the same model hosted on Modal (scripts/_dedicated.py)
+    # Groq + OpenAI preset (2026-12-26): mid-size open models, reviewed by gpt-6-luna.
+    "openai/gpt-oss-120b": 2, "qwen/qwen3.8-27b": 2,
 }
 
 

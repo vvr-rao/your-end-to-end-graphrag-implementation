@@ -14,8 +14,8 @@ from fastapi import HTTPException
 
 from backend.app.services import ui_settings
 
-CONFIG = {"qa": {"keyword_search": True, "structured_max_rows": 50}, "concurrency": {"summarization": 8},
-          "ingestion": {"warn_at": [0.5, 0.8], "gpu": {"review_idle_seconds": 300}}}
+CONFIG = {"qa": {"keyword_search": True, "structured_max_rows": 50}, 
+          "ingestion": {"warn_at": [0.5, 0.8], "gpu": {"review_idle_seconds": 300}, "test_documents": 5}}
 MODELS = {"tasks": {
     "class_proposal": {"provider": "openai", "model": "gpt-6.1-terra", "reasoning_effort": "none", "max_tokens": 32000},
     "entity_extract": {"provider": "openai", "model": "gpt-4o-mini", "timeout": 120},
@@ -104,7 +104,7 @@ class _Control:
 def launch(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
     import backend.app.ingestion.api as api
 
-    stored = {"concurrency.summarization": 16, "ingestion.log_level": "INFO"}
+    stored = {"ingestion.test_documents": 16, "ingestion.log_level": "INFO"}
 
     async def opened() -> _Control:
         return _Control(stored)
@@ -125,23 +125,23 @@ def launch(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
 
 
 def test_a_guided_run_uses_its_own_values_and_settings_stay(launch) -> None:
-    config, models, used = launch("guided", {"concurrency.summarization": 4, "ingestion.log_level": None,
+    config, models, used = launch("guided", {"ingestion.test_documents": 4, "ingestion.log_level": None,
                                              "models.task.entity_extract": "gpt-4.1-mini"})
-    assert config["concurrency"]["summarization"] == 4
+    assert config["ingestion"]["test_documents"] == 4
     assert "log_level" not in config["ingestion"]  # null: this run uses the default, not the saved INFO
     assert models["tasks"]["entity_extract"]["model"] == "gpt-4.1-mini"
-    assert used["this_run"]["concurrency.summarization"] == 4 and used["notes"] == ["entity_extract: gpt-4.1-mini"]
+    assert used["this_run"]["ingestion.test_documents"] == 4 and used["notes"] == ["entity_extract: gpt-4.1-mini"]
     config, models, used = launch("guided", {})  # the next run: the saved settings again
-    assert config["concurrency"]["summarization"] == 16 and config["ingestion"]["log_level"] == "INFO"
+    assert config["ingestion"]["test_documents"] == 16 and config["ingestion"]["log_level"] == "INFO"
     assert models["tasks"]["entity_extract"]["model"] == "gpt-4o-mini" and used["this_run"] == {}
 
 
 def test_values_for_one_run_are_guided_only_and_checked(launch) -> None:
     with pytest.raises(HTTPException) as refused:
-        launch("choose-for-me", {"concurrency.summarization": 4})
+        launch("choose-for-me", {"ingestion.test_documents": 4})
     assert refused.value.status_code == 400
     with pytest.raises(HTTPException) as bad:
-        launch("guided", {"concurrency.summarization": 0, "no.such.key": 1})
+        launch("guided", {"ingestion.test_documents": 0, "no.such.key": 1})
     assert bad.value.status_code == 422 and "no.such.key" in bad.value.detail
 
 

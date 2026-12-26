@@ -27,8 +27,6 @@ PROFILE, CHAT, INGESTION = "profile", "chat", "ingestion"
 _EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 # The answer modes /qa accepts (backend/app/api/qa.py, _VALID_MODES).
 QA_MODES = ("simple_qa", "deep_research")
-CONCURRENCY_HELP = ("Requests sent at the same time. Size it from your provider's rate limits "
-                    "(scripts/tpm_check.py prints a value for each key); too high only causes rate-limit retries.")
 
 
 @dataclass(frozen=True)
@@ -121,9 +119,14 @@ class Setting:
 
 def _presets() -> tuple[str, ...]:
     """`configured`: config/models.yaml as it is. The others: the shipped presets."""
-    names = sorted(p.name.removeprefix("models.").removesuffix(".example.yaml")
-                   for p in (REPO_ROOT / "config").glob("models.*.example.yaml"))
-    return ("configured", "groq-openai", *names)
+    names = sorted(_PRESET_NAMES.get(n, n) for n in (
+        p.name.removeprefix("models.").removesuffix(".example.yaml")
+        for p in (REPO_ROOT / "config").glob("models.*.example.yaml")))
+    return ("configured", *names)
+
+
+# File name -> preset name, where they differ (models.groq.example.yaml is "groq-openai").
+_PRESET_NAMES = {"groq": "groq-openai"}
 
 
 CHAT_SETTINGS = [
@@ -175,8 +178,10 @@ def _stage_names() -> tuple[str, ...]:
 _PROVIDER_MODELS = {
     "openai": lambda m: m.startswith(("gpt-", "o1", "o3", "o4")),
     "anthropic": lambda m: m.startswith("claude-"),
-    "groq": lambda m: m.startswith("llama-"),
-    "deepinfra": lambda m: "/" in m,
+    # Groq's ids are lower case ("openai/gpt-oss-120b"); DeepInfra's start with an
+    # upper-case organisation ("Qwen/...", "deepseek-ai/..." is the exception).
+    "groq": lambda m: m.startswith(("llama-", "openai/gpt-oss", "qwen/")),
+    "deepinfra": lambda m: "/" in m and not m.startswith(("openai/gpt-oss", "qwen/")),
 }
 
 
@@ -291,9 +296,9 @@ def _ingestion_settings(config: dict[str, Any], models: dict[str, Any] | None = 
                            "Its other parameters stay; the output cap is limited to the new model's.",
                            options=_task_models(str(task.get("provider")), name), section="Models per task",
                            extra={"default_model": task.get("model")}))
-    for key in sorted(config.get("concurrency") or {}):
-        out.append(Setting(f"concurrency.{key}", INGESTION, "integer", key.replace("_", " "), CONCURRENCY_HELP,
-                           low=1, high=512, section="Concurrency"))
+    # No concurrency settings: every run sizes its requests at once from the account's
+    # rate limits and this machine (ingestion/concurrency.py), and adjusts them while
+    # it runs (services/rate_gate.py).
     return out
 
 
@@ -348,7 +353,8 @@ def effective_config(config: dict[str, Any], stored: dict[str, Any]) -> dict[str
     the kept ontology, which are not config.yaml entries)."""
     out = copy.deepcopy(config)
     for key, value in stored.items():
-        if key in ("models.preset", "ingestion.keep_ontology") or key.startswith(("profile.", "chat.", "models.")):
+        if key in ("models.preset", "ingestion.keep_ontology") or key.startswith(
+                ("profile.", "chat.", "models.", "concurrency.")):  # concurrency.*: saved before M7e; never used
             continue
         node = out
         *path, last = key.split(".")
@@ -362,9 +368,8 @@ def preset_file(name: str | None) -> Path | None:
     """The models file of a preset; None for the configured one."""
     if name in (None, "configured"):
         return None
-    if name == "groq-openai":
-        return REPO_ROOT / "config" / "models.example.yaml"
-    path = REPO_ROOT / "config" / f"models.{name}.example.yaml"
+    stem = {v: k for k, v in _PRESET_NAMES.items()}.get(name, name)
+    path = REPO_ROOT / "config" / f"models.{stem}.example.yaml"
     if name not in _presets() or not path.is_file():
         raise ValueError(f"There is no model preset {name}.")
     return path

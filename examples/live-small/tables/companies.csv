@@ -1,0 +1,301 @@
+company_id,name,country,sector,founded,employees
+C0001,Krona Cells,Denmark,mining,1970,4581
+C0002,Onyx Lithium,United States,refining,1965,3036
+C0003,Kestrel Materials,Finland,cathode materials,2022,410
+C0004,Kestrel Chemicals,Japan,storage integration,2022,1157
+C0005,Ridge Metals Group,Brazil,storage integration,1970,585
+C0006,Circula Recycling Oy,Argentina,cathode materials,1966,2006
+C0007,Willow Metals GmbH,United States,cell manufacturing,1963,7372
+C0008,Vesta Cells,Finland,cathode materials,1955,4835
+C0009,Circula Metals,Morocco,cell manufacturing,1959,2946
+C0010,Meridian Cells,France,recycling,1974,6249
+C0011,Meridian Energy Ltd,Indonesia,refining,1997,3023
+C0012,Juniper Cells,Morocco,cell manufacturing,2001,8210
+C0013,Tundra Materials,Portugal,storage integration,2006,1252
+C0014,Umber Minerals Group,Germany,cathode materials,2019,5562
+C0015,Quarry Lithium,Chile,mining,1951,1500
+C0016,Quarry Minerals,Australia,mining,1987,3108
+C0017,Willow Materials,Indonesia,mining,1990,6456
+C0018,Circula Minerals,Sweden,mining,1972,3533
+C0019,Northfield Chemicals AB,Finland,cathode materials,2018,7569
+C0020,Nordic Lithium SA,Indonesia,refining,1962,4178
+C0021,Iris Minerals Group,Japan,recycling,1958,5012
+C0022,Iris Chemicals Inc,Canada,refining,1994,622
+C0023,Basalt Lithium Oy,Australia,cell manufacturing,2003,220
+C0024,Circula Energy,South Korea,cell manufacturing,2011,5166
+C0025,Circula Chemicals Ltd,Chile,storage integration,1984,6580
+C0026,Ember Chemicals,Australia,mining,1967,8397
+C0027,Kestrel Trucks GmbH,Morocco,cathode materials,1955,8194
+C0028,Ember Cells,Morocco,refining,1951,5973
+C0029,Ember Materials,Japan,refining,2009,8287
+C0030,Ridge Grid,Denmark,cathode materials,1951,7528
+C0031,Aurora Trucks,Germany,cathode materials,2006,3323
+C0032,Vesta Grid AB,Norway,recycling,1953,8656
+C0033,Ember Recycling,Australia,mining,2003,6091
+C0034,Vale Grid,Indonesia,mining,2014,5644
+C0035,Delta Recycling Group,Morocco,cathode materials,1967,2607
+C0036,Boreal Energy,Indonesia,recycling,2018,53
+C0037,Altiplano Minerals Inc,Portugal,cathode materials,2000,1994
+C0038,Pioneer Lithium,United States,storage integration,1985,3523
+C0039,Hollin Metals,United States,cathode materials,2016,6687
+C0040,Juniper Minerals,Norway,refining,2006,1445
+C0041,Northfield Cells,Finland,cell manufacturing,2014,2140
+C0042,Basalt Chemicals,France,storage integration,2005,8065
+C0043,Quarry Lithium AB,Denmark,refining,1988,464
+C0044,Vesta Minerals Inc,Norway,cell manufacturing,1959,8333
+C0045,Onyx Energy SA,Canada,cathode materials,2007,522
+C0046,Basalt Chemicals SA,Norway,recycling,2014,8470
+C0047,Circula Chemicals,Brazil,cell manufacturing,2018,2483
+C0048,Altiplano Cells Group,Zambia,recycling,1984,3622
+C0049,Summit Metals,Zambia,refining,1961,8019
+C0050,Altiplano Chemicals,Morocco,recycling,1972,373
+C0051,Tundra Cells Ltd,Japan,recycling,2006,5396
+C0052,Basalt Grid,Finland,storage integration,2016,5041
+C0053,Krona Grid,Norway,cell manufacturing,2000,3446
+C0054,Nordic Trucks,Portugal,mining,1982,7806
+C0055,Vale Cells,Japan,recycling,1979,3474
+C0056,Iris Minerals SA,Australia,recycling,2001,3669
+C0057,Basalt Grid Inc,Finland,cathode materials,1984,2995
+C0058,Circula Materials,Zambia,cell manufacturing,1987,64
+C0059,Ridge Lithium,Sweden,mining,1965,41
+C0060,Fjord Materials,Chile,recycling,1963,7922
+C0061,Altiplano Trucks GmbH,Zambia,cell manufacturing,2013,1490
+C0062,Tundra Minerals,Argentina,cell manufacturing,2005,4139
+C0063,Cobalt Grid,Norway,recycling,1950,2888
+C0064,Vesta Trucks,France,mining,2000,4590
+C0065,Delta Recycling Inc,Canada,cell manufacturing,1999,8127
+C0066,Willow Metals,France,mining,1958,5461
+C0067,Pioneer Grid Oy,Australia,storage integration,1963,5074
+C0068,Circula Recycling,Sweden,recycling,2017,520
+C0069,Basalt Materials,Portugal,recycling,1978,5653
+C0070,Krona Trucks,Spain,recycling,1958,7581
+C0071,Vale Chemicals,Australia,mining,1961,4879
+C0072,Ridge Materials,Finland,mining,1984,8249
+C0073,Willow Energy,Germany,cathode materials,2018,759
+C0074,Onyx Metals,Canada,recycling,1993,7938
+C0075,Krona Metals GmbH,Norway,mining,2006,4102
+C0076,Nordic Minerals,United States,mining,2019,8419
+C0077,Vesta Minerals GmbH,Germany,mining,1950,6547
+C0078,Nordic Lithium,Poland,refining,2009,6959
+C0079,Pioneer Grid,Portugal,cell manufacturing,2016,7136
+C0080,Ridge Minerals,Finland,cell manufacturing,1990,4644
+C0081,Tundra Metals,Chile,refining,1984,3122
+C0082,Vale Energy,Norway,cathode materials,1988,7730
+C0083,Ember Trucks,Japan,cathode materials,1994,2166
+C0084,Circula Trucks,Australia,storage integration,1995,7312
+C0085,Nordic Recycling,Spain,refining,1985,6401
+C0086,Ember Energy,Poland,mining,1958,7790
+C0087,Ridge Cells,Finland,refining,2017,4835
+C0088,Altiplano Lithium Ltd,United States,cathode materials,1951,3596
+C0089,Harbor Cells,Indonesia,storage integration,1965,7411
+C0090,Aurora Lithium,Sweden,refining,2002,4107
+C0091,Willow Chemicals,Australia,recycling,1970,7355
+C0092,Vale Lithium,South Korea,storage integration,2015,1424
+C0093,Umber Minerals,Zambia,recycling,2006,134
+C0094,Summit Materials,Finland,recycling,1995,3548
+C0095,Willow Minerals,South Korea,cell manufacturing,1977,6468
+C0096,Nordic Materials,Chile,mining,1954,4301
+C0097,Delta Cells,Denmark,mining,2011,932
+C0098,Summit Grid SA,Indonesia,storage integration,2001,782
+C0099,Umber Grid,Norway,refining,2011,7326
+C0100,Hollin Lithium AB,Canada,storage integration,1987,4500
+C0101,Cobalt Lithium Inc,South Korea,recycling,1983,3214
+C0102,Kestrel Cells Oy,United States,recycling,2014,4766
+C0103,Aurora Lithium Ltd,Indonesia,recycling,1985,354
+C0104,Onyx Materials,Brazil,recycling,2020,3929
+C0105,Kestrel Recycling,Canada,cell manufacturing,1955,7615
+C0106,Granite Recycling SA,France,cell manufacturing,2013,3404
+C0107,Krona Materials GmbH,United States,mining,1988,5415
+C0108,Harbor Grid,Zambia,refining,1979,5133
+C0109,Basalt Metals,Zambia,recycling,2015,8449
+C0110,Ember Metals,Chile,storage integration,2014,2510
+C0111,Pioneer Energy,Brazil,mining,2016,610
+C0112,Juniper Energy AB,Argentina,refining,1957,5258
+C0113,Boreal Materials,Canada,cathode materials,1954,684
+C0114,Ember Recycling Group,Norway,cell manufacturing,1996,2967
+C0115,Nordic Trucks AB,Japan,recycling,1981,8780
+C0116,Altiplano Chemicals Ltd,Australia,mining,1957,2262
+C0117,Iris Minerals,Australia,recycling,1956,611
+C0118,Granite Recycling,Japan,mining,2010,820
+C0119,Delta Chemicals,Australia,mining,1965,3123
+C0120,Meridian Energy,South Korea,refining,2011,1907
+C0121,Aurora Minerals,Finland,recycling,1988,3950
+C0122,Tundra Cells Group,Morocco,cathode materials,2008,7891
+C0123,Harbor Energy Inc,Canada,cell manufacturing,1990,980
+C0124,Nordic Lithium GmbH,Sweden,recycling,1999,6960
+C0125,Umber Chemicals,Indonesia,mining,1999,8836
+C0126,Juniper Trucks,Denmark,storage integration,2003,1493
+C0127,Onyx Energy,Japan,cell manufacturing,2014,5013
+C0128,Vesta Minerals,Indonesia,recycling,1986,4182
+C0129,Fjord Chemicals,Morocco,refining,1971,5339
+C0130,Ridge Cells Group,Morocco,cathode materials,2007,4536
+C0131,Hollin Cells,Denmark,storage integration,2005,7370
+C0132,Ember Energy AB,Canada,storage integration,1974,1288
+C0133,Krona Minerals Group,Zambia,recycling,1994,7966
+C0134,Boreal Metals SA,Germany,storage integration,1998,7771
+C0135,Circula Chemicals SA,France,cathode materials,1977,1140
+C0136,Summit Cells,Argentina,cathode materials,1966,7447
+C0137,Vesta Chemicals,France,recycling,1989,919
+C0138,Delta Lithium,Australia,cell manufacturing,2019,3609
+C0139,Cobalt Lithium,Canada,storage integration,2013,4097
+C0140,Vale Lithium Group,Chile,storage integration,1969,5847
+C0141,Circula Grid,Finland,storage integration,1995,2301
+C0142,Quarry Trucks,Zambia,recycling,1982,2011
+C0143,Onyx Grid,France,storage integration,1966,477
+C0144,Ridge Metals SA,Spain,storage integration,1953,4446
+C0145,Tundra Energy SA,Canada,refining,2005,4809
+C0146,Summit Lithium,Norway,storage integration,2002,322
+C0147,Lumen Minerals Oy,Denmark,storage integration,2023,2689
+C0148,Lumen Minerals,Finland,cell manufacturing,2016,4193
+C0149,Quarry Recycling Inc,Portugal,mining,1981,3664
+C0150,Krona Materials,Zambia,recycling,2018,8660
+C0151,Delta Energy,Australia,mining,1961,3386
+C0152,Northfield Lithium,Argentina,refining,1999,8887
+C0153,Harbor Energy,Brazil,mining,2018,6024
+C0154,Vale Metals,Zambia,storage integration,1996,5570
+C0155,Umber Cells,Chile,storage integration,2015,4074
+C0156,Umber Lithium,Poland,cell manufacturing,1967,6561
+C0157,Circula Recycling AB,Morocco,mining,1969,7764
+C0158,Ridge Recycling AB,Zambia,refining,1996,1662
+C0159,Lumen Grid SA,Denmark,mining,1979,5331
+C0160,Lumen Grid AB,United States,cathode materials,2015,2666
+C0161,Vesta Energy,Finland,storage integration,2018,3512
+C0162,Altiplano Minerals,Finland,mining,1996,8593
+C0163,Aurora Chemicals,Portugal,recycling,1967,7062
+C0164,Circula Energy Ltd,Poland,refining,1966,1127
+C0165,Meridian Trucks,Indonesia,refining,2019,138
+C0166,Tundra Cells Oy,Germany,mining,2005,1790
+C0167,Summit Chemicals,Finland,recycling,2012,614
+C0168,Kestrel Minerals,Poland,mining,1982,4117
+C0169,Cobalt Minerals,Sweden,recycling,1974,1919
+C0170,Northfield Recycling,France,storage integration,2020,8100
+C0171,Aurora Chemicals Ltd,Australia,recycling,2006,766
+C0172,Aurora Metals,France,refining,1976,312
+C0173,Meridian Trucks GmbH,Finland,refining,2017,8476
+C0174,Quarry Trucks Ltd,Spain,recycling,1995,4727
+C0175,Kestrel Trucks Group,Sweden,mining,2011,7985
+C0176,Ridge Cells Oy,Japan,refining,1994,5574
+C0177,Harbor Trucks,Spain,cell manufacturing,1980,1788
+C0178,Boreal Trucks,Norway,recycling,1987,6909
+C0179,Quarry Energy,Norway,cathode materials,2013,732
+C0180,Nordic Cells,Germany,recycling,1970,6026
+C0181,Summit Metals Inc,Poland,cell manufacturing,1992,3418
+C0182,Iris Cells,South Korea,cathode materials,1962,606
+C0183,Pioneer Chemicals,France,refining,1980,5681
+C0184,Ridge Cells Ltd,Poland,cathode materials,1983,5689
+C0185,Juniper Energy,Indonesia,cell manufacturing,1982,1030
+C0186,Krona Materials SA,Sweden,cell manufacturing,1988,70
+C0187,Onyx Minerals,Germany,cathode materials,2019,6055
+C0188,Nordic Trucks SA,Canada,mining,1980,8405
+C0189,Aurora Chemicals SA,Morocco,storage integration,1975,8099
+C0190,Harbor Minerals,Chile,recycling,2006,3936
+C0191,Aurora Chemicals AB,Portugal,mining,1959,3828
+C0192,Tundra Energy,Japan,cathode materials,1962,5615
+C0193,Northfield Recycling Ltd,Canada,cathode materials,1985,5723
+C0194,Kestrel Materials Inc,Germany,storage integration,1996,6660
+C0195,Ember Recycling Inc,Indonesia,storage integration,2016,8729
+C0196,Fjord Energy,Spain,storage integration,1966,6763
+C0197,Aurora Recycling AB,Zambia,storage integration,1968,2732
+C0198,Granite Energy,Zambia,cathode materials,2010,7851
+C0199,Vale Materials,South Korea,cell manufacturing,1986,7192
+C0200,Quarry Cells,Morocco,mining,1990,3364
+C0201,Pioneer Materials,United States,cathode materials,1969,4111
+C0202,Tundra Cells,Japan,mining,2003,1749
+C0203,Iris Chemicals Ltd,Denmark,refining,1993,4286
+C0204,Umber Energy AB,Zambia,recycling,1998,5334
+C0205,Willow Minerals Ltd,United States,storage integration,1953,7200
+C0206,Basalt Energy,Japan,mining,1970,2227
+C0207,Meridian Lithium SA,Morocco,mining,1965,1625
+C0208,Cobalt Minerals GmbH,South Korea,cathode materials,1980,1280
+C0209,Iris Recycling,Zambia,cathode materials,1978,7794
+C0210,Umber Energy,Denmark,refining,1983,3974
+C0211,Quarry Recycling,South Korea,recycling,1963,8254
+C0212,Cobalt Minerals Oy,Indonesia,cathode materials,1993,4792
+C0213,Lumen Minerals Inc,United States,refining,2007,2767
+C0214,Vale Metals Inc,Portugal,storage integration,2006,5391
+C0215,Onyx Trucks,South Korea,recycling,2011,1000
+C0216,Kestrel Energy,Sweden,refining,2015,318
+C0217,Vesta Grid,Denmark,storage integration,2012,760
+C0218,Basalt Grid SA,France,cell manufacturing,1983,1844
+C0219,Altiplano Grid,Denmark,cell manufacturing,2019,8574
+C0220,Delta Recycling,Chile,refining,2005,3231
+C0221,Basalt Lithium,Denmark,cell manufacturing,1977,5421
+C0222,Iris Lithium,France,mining,1994,7434
+C0223,Pioneer Cells,Chile,storage integration,2004,1603
+C0224,Meridian Minerals,France,cathode materials,2015,4707
+C0225,Cobalt Energy Group,Chile,cathode materials,1971,7059
+C0226,Hollin Lithium,Chile,storage integration,2015,3215
+C0227,Ember Cells SA,Poland,cell manufacturing,1956,8874
+C0228,Lumen Grid,Norway,cathode materials,1971,4549
+C0229,Northfield Cells GmbH,Brazil,refining,2013,3154
+C0230,Summit Grid,Finland,mining,1963,7595
+C0231,Boreal Metals,Canada,refining,1998,2600
+C0232,Kestrel Trucks SA,Brazil,storage integration,2012,2217
+C0233,Kestrel Cells,Australia,cell manufacturing,1979,5110
+C0234,Cobalt Minerals Group,South Korea,mining,2000,2132
+C0235,Aurora Recycling,Sweden,cell manufacturing,1951,4110
+C0236,Krona Metals,Germany,refining,1997,5749
+C0237,Meridian Metals,Poland,mining,1990,5844
+C0238,Meridian Lithium,Australia,refining,1975,1044
+C0239,Lumen Minerals Ltd,Portugal,cell manufacturing,1958,6958
+C0240,Harbor Cells Ltd,Portugal,mining,1986,1618
+C0241,Ridge Trucks,Zambia,storage integration,1953,4595
+C0242,Ridge Trucks SA,Australia,cell manufacturing,2022,1618
+C0243,Iris Metals,Japan,mining,1961,6368
+C0244,Cobalt Energy,Spain,cathode materials,1985,5226
+C0245,Nordic Metals,Morocco,cell manufacturing,1995,3023
+C0246,Cobalt Cells GmbH,Morocco,recycling,1975,1607
+C0247,Altiplano Trucks,Finland,recycling,1965,8496
+C0248,Cobalt Recycling,South Korea,mining,1986,1552
+C0249,Iris Chemicals AB,Portugal,refining,2019,3670
+C0250,Nordic Chemicals,Sweden,cell manufacturing,2023,1376
+C0251,Summit Recycling,Argentina,cell manufacturing,2006,2478
+C0252,Nordic Recycling AB,Denmark,cell manufacturing,1969,4959
+C0253,Harbor Metals,South Korea,cell manufacturing,2012,7920
+C0254,Altiplano Cells,Norway,recycling,2015,6281
+C0255,Delta Metals Inc,South Korea,storage integration,2011,3398
+C0256,Cobalt Energy Inc,France,refining,1971,100
+C0257,Altiplano Recycling,Argentina,recycling,2002,113
+C0258,Northfield Recycling Group,Sweden,recycling,1950,8340
+C0259,Pioneer Chemicals SA,South Korea,recycling,2000,6167
+C0260,Basalt Cells,Finland,storage integration,2014,7014
+C0261,Boreal Metals GmbH,Argentina,recycling,1969,1424
+C0262,Juniper Materials,Morocco,mining,1978,2549
+C0263,Ridge Metals,Germany,refining,1979,2031
+C0264,Basalt Minerals,Japan,cell manufacturing,1989,116
+C0265,Vesta Metals,France,recycling,2000,5018
+C0266,Vale Minerals,Indonesia,cell manufacturing,1987,4923
+C0267,Lumen Recycling,Denmark,storage integration,1974,1897
+C0268,Ridge Recycling,Morocco,recycling,1970,2460
+C0269,Kestrel Recycling Inc,Indonesia,storage integration,2023,2075
+C0270,Hollin Grid,Portugal,refining,1959,2062
+C0271,Kestrel Grid,Denmark,mining,1951,93
+C0272,Granite Materials,Brazil,mining,1988,5475
+C0273,Cobalt Cells,Finland,recycling,1967,2815
+C0274,Delta Metals,Canada,mining,2000,2228
+C0275,Altiplano Lithium,Chile,mining,2009,1850
+C0276,Juniper Grid,Norway,storage integration,1982,2823
+C0277,Vesta Trucks SA,United States,cell manufacturing,2014,1959
+C0278,Delta Minerals,Indonesia,cathode materials,1979,8547
+C0279,Basalt Recycling,Denmark,recycling,1982,7777
+C0280,Iris Chemicals,Japan,storage integration,1983,1306
+C0281,Juniper Minerals GmbH,Germany,storage integration,1969,5771
+C0282,Kestrel Trucks,Australia,cell manufacturing,1988,4065
+C0283,Quarry Chemicals,Chile,storage integration,1996,220
+C0284,Granite Grid,Japan,refining,1951,2832
+C0285,Nordic Energy,Japan,mining,1959,3971
+C0286,Iris Recycling Oy,Norway,cathode materials,2003,4429
+C0287,Hollin Trucks,Sweden,vehicle manufacturing,1946,14200
+C0288,Granite Energy Inc,Germany,refining,2011,801
+C0289,Boreal Materials Oy,Japan,mining,1982,3350
+C0290,Lumen Metals,Morocco,cathode materials,2021,2499
+C0291,Harbor Metals Ltd,Portugal,cell manufacturing,1999,740
+C0292,Boreal Lithium,Norway,storage integration,1987,8636
+C0293,Krona Minerals,Poland,recycling,1958,7238
+C0294,Aurora Trucks Group,Finland,cathode materials,2003,1161
+C0295,Vale Trucks,Brazil,cathode materials,1977,163
+C0296,Ridge Minerals Group,Denmark,mining,1998,1053
+C0297,Vesta Cells Group,United States,recycling,1988,6700
+C0298,Northfield Chemicals,Australia,recycling,2003,5710
+C0299,Harbor Cells SA,Morocco,refining,2019,8005
+C0300,Fjord Minerals,Canada,refining,1990,6171

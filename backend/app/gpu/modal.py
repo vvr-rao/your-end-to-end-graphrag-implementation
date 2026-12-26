@@ -120,7 +120,9 @@ class ModalGpu:
         info = next((v for v in (await self._entries()).values() if v.get("call") == provider_id), None)
         if not info or info.get("state") != "ready":
             return None
-        return Endpoint("modal", base_url=str(info["url"]).rstrip("/") + "/v1")
+        most = info.get("max_num_seqs")
+        return Endpoint("modal", base_url=str(info["url"]).rstrip("/") + "/v1",
+                        max_requests=int(most) if isinstance(most, int | float) and most > 0 else self.max_requests)
 
     async def delete(self, provider_id: str) -> None:
         if (await self.status(provider_id)).state == "gone":  # ended already: nothing to cancel

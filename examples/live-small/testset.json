@@ -1,0 +1,18 @@
+{
+  "format": "graphrag-testset/1",
+  "name": "live_small",
+  "corpus": "examples/live-small (2 documents + 2 tables)",
+  "description": "Invented data for live tests of a whole run (YEGI M7e). q001 needs a document; q002 and q003 need a data table (gold values printed by examples/live-small/generate.py).",
+  "use_structured_data": true,
+  "questions": [
+    {"id": "q001", "question": "Where is Northfield Cells' plant for heavy-truck cells, and what is its first-phase capacity?",
+     "gold_documents": ["northfield_cells_review_2025.txt"], "supporting_documents": [], "tags": ["unstructured", "fact"],
+     "answer_strings": ["Kokkola", "8"], "answer_match": "all"},
+    {"id": "q002", "question": "How many companies in the companies table are based in Chile?",
+     "gold_documents": [], "supporting_documents": [], "tags": ["structured", "count"],
+     "answer_strings": ["15"], "answer_match": "any"},
+    {"id": "q003", "question": "What was the price of lithium carbonate in June 2025, in US dollars per tonne?",
+     "gold_documents": [], "supporting_documents": [], "tags": ["structured", "lookup"],
+     "answer_strings": ["12,094", "12094", "12 094"], "answer_match": "any"}
+  ]
+}

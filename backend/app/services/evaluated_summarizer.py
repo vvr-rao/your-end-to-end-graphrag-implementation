@@ -38,6 +38,7 @@ from typing import Any
 import tiktoken
 
 from backend.app.core.config import cache_root
+from backend.app.services import rate_gate
 from backend.app.services.chunking import TextChunk, chunk_documents
 from backend.app.services.db_artifact_gen import _extract_json
 from backend.app.services.document_io import LoadedDocument
@@ -502,7 +503,7 @@ async def evaluated_summarize_documents_async(
     cache_read_before = router.cache_read_tokens
     input_before = router.total_input_tokens
     cost_hit = asyncio.Event()
-    sem = asyncio.Semaphore(concurrency)
+    sem = asyncio.Semaphore(rate_gate.at_once(concurrency))  # the plan; each model's gate decides
     cache_dir = _cache_dir() if use_cache else None
 
     async def _one(doc: LoadedDocument) -> EvaluatedDocSummary:

@@ -19,13 +19,16 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, Protocol
 
+import anthropic
+import groq
+import openai
 import tenacity
 from anthropic import AsyncAnthropic
 from groq import AsyncGroq
 from openai import AsyncOpenAI
 
 from backend.app.core.config import Settings, get_settings
-from backend.app.services import budget, retry_policy, supervised
+from backend.app.services import budget, rate_gate, retry_policy, supervised
 from backend.app.services.prices import price_of
 from backend.app.services.token_budget import count_tokens
 
@@ -156,6 +159,8 @@ _MODEL_CONTEXT_WINDOW = {
     "gpt-4o-mini": 128_000,
     "llama-3.3-70b-versatile": 131_072,
     "llama-3.1-8b-instant": 131_072,
+    "openai/gpt-oss-120b": 131_072,   # Groq (console.groq.com/docs/models, 2026-12-26)
+    "qwen/qwen3.8-27b": 131_072,
     "claude-opus-5-5": 1_000_000,
     "claude-sonnet-5-5": 1_000_000,
     "claude-haiku-5-5": 1_000_000,
@@ -199,6 +204,8 @@ _MODEL_MAX_OUTPUT = {
     "claude-haiku-4-5": 64_000,
     "llama-3.3-70b-versatile": 32_768,
     "llama-3.1-8b-instant": 32_768,
+    "openai/gpt-oss-120b": 65_536,    # Groq model pages, 2026-12-26
+    "qwen/qwen3.8-27b": 16_384,
 }
 # Input + output window where it differs from the input limit above.
 _MODEL_TOTAL_WINDOW = {"gpt-6.2-sol": 1_050_000, "gpt-6-luna": 1_050_000, "gpt-6.1-terra": 1_050_000}
@@ -221,6 +228,12 @@ def effective_max_tokens(model: str, requested: int, prompt_tokens: int) -> int:
     if left > 0:
         cap = min(cap, left)
     return max(1, cap)
+
+
+class RateLimitedTooLongError(RuntimeError):
+    """The provider refused a request over its rate limit for longer than
+    `defaults.retries.rate_limit_patience_seconds`, although fewer were sent.
+    `cli ingest` pauses the run on it (never fails it)."""
 
 
 class PromptTooLargeError(ValueError):
@@ -298,7 +311,9 @@ class OpenAIProvider:
         # 180s timeout that is ~45 minutes spent on one call, invisible from
         # outside because SDK retries are silent -- an `attempt=1/5` log line
         # covered three requests. tenacity is the single retry authority.
-        self._client = AsyncOpenAI(api_key=api_key, max_retries=0)
+        # Every reply's rate-limit headers reach backend/app/services/rate_gate.py.
+        self._client = AsyncOpenAI(api_key=api_key, max_retries=0,
+                                   http_client=openai.DefaultAsyncHttpxClient(event_hooks=rate_gate.hooks()))
 
     async def chat(
         self,
@@ -401,7 +416,8 @@ class OpenAIProvider:
 
 class GroqProvider:
     def __init__(self, api_key: str) -> None:
-        self._client = AsyncGroq(api_key=api_key, max_retries=0)  # see OpenAIProvider
+        self._client = AsyncGroq(api_key=api_key, max_retries=0,  # see OpenAIProvider
+                                 http_client=groq.DefaultAsyncHttpxClient(event_hooks=rate_gate.hooks()))
 
     async def chat(
         self,
@@ -415,6 +431,7 @@ class GroqProvider:
         response_format: str | None,
         cache_prefix: str | None = None,
         stream: bool = False,
+        reasoning_effort: str | None = None,
     ) -> ChatResult:
         if stream:
             # The groq SDK (1.2.0) exposes `stream` but has no `stream_options`,
@@ -444,6 +461,9 @@ class GroqProvider:
         }
         if response_format == "json_object":
             kwargs["response_format"] = {"type": "json_object"}
+        extra = groq_reasoning_kwargs(model, reasoning_effort)
+        if extra:  # not in the groq SDK's signature: sent in the body as is
+            kwargs["extra_body"] = extra
         resp = await self._client.chat.completions.create(**kwargs)
         choice = resp.choices[0]
         text = choice.message.content or ""
@@ -459,6 +479,40 @@ class GroqProvider:
             completion_tokens=completion_tokens,
             cost_usd=_estimate_cost(model, prompt_tokens, completion_tokens),
         )
+
+
+# Groq reasoning models (console.groq.com/docs/reasoning, 2026-12-26). gpt-oss takes
+# low/medium/high and cannot turn reasoning off: `none`/`minimal` are sent as low.
+# Its reasoning comes in a separate field; include_reasoning=false leaves it out.
+# Qwen 3.x takes none..high; reasoning_format "hidden" keeps any reasoning out of
+# the reply (its default "raw" puts <think> in the content, and JSON mode refuses raw).
+GROQ_EFFORTS = {
+    "openai/gpt-oss-": {"low", "medium", "high"},
+    "qwen/qwen3": {"none", "default", "low", "medium", "high"},
+}
+_GROQ_EFFORT_AS = {"openai/gpt-oss-": {"none": "low", "minimal": "low", "xhigh": "high"}}
+
+
+def _groq_effort_family(model: str) -> str | None:
+    return next((p for p in GROQ_EFFORTS if model.startswith(p)), None)
+
+
+def groq_reasoning_kwargs(model: str, effort: str | None) -> dict[str, Any]:
+    """The reasoning parameters a Groq model takes, from a task's reasoning_effort."""
+    family = _groq_effort_family(model)
+    if family is None:
+        return {}
+    out: dict[str, Any] = {}
+    if effort is not None:
+        effort = _GROQ_EFFORT_AS.get(family, {}).get(effort, effort)
+        if effort not in GROQ_EFFORTS[family]:
+            raise ValueError(f"{model} takes reasoning_effort {sorted(GROQ_EFFORTS[family])}, not {effort!r}")
+        out["reasoning_effort"] = effort
+    if family == "openai/gpt-oss-":
+        out["include_reasoning"] = False
+    else:
+        out["reasoning_format"] = "hidden"
+    return out
 
 
 # Anthropic models that REJECT sampling params (temperature/top_p/top_k) with a
@@ -515,7 +569,8 @@ def _strip_json_fences(text: str) -> str:
 
 class AnthropicProvider:
     def __init__(self, api_key: str) -> None:
-        self._client = AsyncAnthropic(api_key=api_key, max_retries=0)  # see OpenAIProvider
+        self._client = AsyncAnthropic(api_key=api_key, max_retries=0,  # see OpenAIProvider
+                                      http_client=anthropic.DefaultAsyncHttpxClient(event_hooks=rate_gate.hooks()))
 
     async def count_tokens(self, *, model: str, text: str) -> int:
         """The model's own token count for ``text`` (free endpoint, no output)."""
@@ -862,9 +917,12 @@ class LLMRouter:
                 allowed = REASONING_EFFORTS
             elif spec.get("provider") == "anthropic" and _anthropic_takes_effort(model):
                 allowed = ANTHROPIC_EFFORTS
+            elif spec.get("provider") == "groq" and _groq_effort_family(model):
+                family = _groq_effort_family(model)
+                allowed = GROQ_EFFORTS[family] | set(_GROQ_EFFORT_AS.get(family, {}))
             else:
-                bad.append(f"{name} (only OpenAI reasoning models and Anthropic adaptive-"
-                           "thinking models take reasoning_effort)")
+                bad.append(f"{name} (only OpenAI reasoning models, Anthropic adaptive-thinking "
+                           "models and Groq's gpt-oss / Qwen 3 take reasoning_effort)")
                 continue
             if effort not in allowed:
                 bad.append(f"{name} ({effort!r} is not one of {sorted(allowed)})")
@@ -1062,14 +1120,44 @@ class LLMRouter:
                              writes_cache=bool(cache_prefix))
         started = time.monotonic()
 
+        gate = rate_gate.gate(provider_name, model)
+
+        async def once() -> ChatResult:
+            # Fewer at once while the provider is near its rate limit (rate_gate.py).
+            async with gate:
+                mark = rate_gate.CURRENT.set(gate)
+                sent = time.monotonic()
+                try:
+                    reply = await budget.charged(quote, lambda: provider.chat(**kwargs), _used)
+                    # How long a request takes and what it uses: the gate sends more at once
+                    # while the limits have room, and the next plan starts from it.
+                    gate.measured(task, time.monotonic() - sent, reply.prompt_tokens, reply.completion_tokens)
+                except Exception as exc:
+                    if rate_gate.is_rate_limited(exc):
+                        gate.rate_limited(retry_policy.retry_after(exc))
+                    elif rate_gate.is_timeout(exc):
+                        gate.timed_out()  # a rented GPU queues instead of refusing
+                    raise
+                finally:
+                    rate_gate.CURRENT.reset(mark)
+            gate.recover()
+            return reply
+
         async def send() -> ChatResult:
             nonlocal started
-            async for attempt in self._make_retryer(task, provider_name, model):
-                with attempt:
-                    started = time.monotonic()
-                    reply = await budget.charged(quote, lambda: provider.chat(**kwargs), _used)
-                    reply.attempts = attempt.retry_state.attempt_number
-                    return reply
+            try:
+                async for attempt in self._make_retryer(task, provider_name, model):
+                    with attempt:
+                        started = time.monotonic()
+                        reply = await once()
+                        reply.attempts = attempt.retry_state.attempt_number
+                        return reply
+            except Exception as exc:
+                if rate_gate.is_rate_limited(exc):
+                    raise RateLimitedTooLongError(
+                        f"{provider_name}/{model} kept refusing requests over its rate limit for "
+                        f"{self._retry.get('rate_limit_patience_seconds', 3600)} s ({task})") from exc
+                raise
             raise RuntimeError(f"LLM call for task '{task}' exhausted retries")
 
         # In a run of `cli ingest`, a reply this run already paid for is used again.
@@ -1251,6 +1339,11 @@ class LLMRouter:
         self, task: str = "", provider: str = "", model: str = ""
     ) -> tenacity.AsyncRetrying:
         max_attempts = int(self._retry.get("max_attempts", 5))
+        # A refusal for the rate limit is not a failure of the request: it is
+        # tried again (more slowly, see rate_gate.py) for up to
+        # `rate_limit_patience_seconds`, and does not count towards max_attempts.
+        patience = float(self._retry.get("rate_limit_patience_seconds", 3600))
+        failures = {"other": 0, "limited_since": None}
 
         def _log_retry(retry_state: tenacity.RetryCallState) -> None:
             # Surface otherwise-silent transient failures + backoff — especially
@@ -1260,14 +1353,29 @@ class LLMRouter:
             # config (Python's last-resort handler prints WARNING+ to stderr).
             exc = retry_state.outcome.exception() if retry_state.outcome else None
             sleep_s = getattr(retry_state.next_action, "sleep", 0.0)
+            if rate_gate.is_rate_limited(exc):
+                log.warning("rate limited task=%s provider=%s model=%s try=%d wait=%.1fs (sending fewer at once; "
+                            "not counted as a failed attempt)", task, provider, model, retry_state.attempt_number,
+                            sleep_s)
+                return
             log.warning(
                 "retry task=%s provider=%s model=%s attempt=%d/%d err=%s wait=%.1fs",
-                task, provider, model, retry_state.attempt_number, max_attempts,
+                task, provider, model, failures["other"], max_attempts,
                 (f"{type(exc).__name__}: {exc}"[:160] if exc else "?"), sleep_s,
             )
 
+
+        def _stop(retry_state: tenacity.RetryCallState) -> bool:
+            exc = retry_state.outcome.exception() if retry_state.outcome else None
+            if rate_gate.is_rate_limited(exc):
+                since = failures["limited_since"] = failures["limited_since"] or time.monotonic()
+                return time.monotonic() - since >= patience
+            failures["limited_since"] = None
+            failures["other"] += 1
+            return failures["other"] >= max_attempts
+
         return tenacity.AsyncRetrying(
-            stop=tenacity.stop_after_attempt(max_attempts),
+            stop=_stop,
             wait=_wait_as_told(tenacity.wait_exponential(
                 multiplier=float(self._retry.get("initial_wait_seconds", 1)),
                 max=float(self._retry.get("max_wait_seconds", 30)),

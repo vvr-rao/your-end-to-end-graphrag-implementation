@@ -60,6 +60,7 @@ class Endpoint:
     backend: str  # deepinfra or modal (backend/app/services: _dedicated.render)
     model: str | None = None  # DeepInfra: the deployment's model id
     base_url: str | None = None  # Modal: the server's OpenAI-compatible URL
+    max_requests: int | None = None  # the server's own most at once (vLLM max_num_seqs)
 
 
 class GpuProvider(Protocol):

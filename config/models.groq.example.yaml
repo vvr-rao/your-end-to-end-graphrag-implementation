@@ -1,0 +1,831 @@
+# =============================================================================
+# models.groq.example.yaml  —  GROQ + OPENAI PRESET
+#
+# The OpenAI preset with the tasks where a Groq model did as well for less:
+#   cp config/models.groq.example.yaml config/models.yaml
+# Needs OPENAI_API_KEY and GROQ_API_KEY.
+#
+# How tasks were chosen (2026-12-26): the OpenAI preset's recorded requests were
+# replayed on Groq's openai/gpt-oss-120b and qwen/qwen3.8-27b and scored against
+# OpenAI's own repeat of them. A task is on Groq only if its agreement was at
+# least 0.85 of OpenAI's AND it cost less than OpenAI for that task:
+#   openai/gpt-oss-120b (reasoning low): match_dedup, table_lookups
+# table_query_select also passed both tests but stays on OpenAI: large table
+# catalogs come close to Groq's 131k context. Most other tasks agreed well
+# enough but cost more than OpenAI's small models (qwen/qwen3.8-27b is about 8x
+# gpt-6-luna); chunk_classification agreed only 0.81 (qwen) and 0.61 (gpt-oss).
+# llama-3.3-70b-versatile, the old Groq task, is no longer served by Groq.
+#
+# Measured on one account (live 2-document + 2-table run): $0.76 against $0.61 for
+# the OpenAI preset; Groq's 250k tokens a minute held Groq tasks to 1-2 requests
+# at a time. The run had 16 tasks on Groq; with only these two, expect about the
+# OpenAI preset's speed and cost. Small replay: 1-5 requests per task.
+#
+# Model tiers (GPT-6 defaults, 2026-11-25; measured on a 17-doc + 3-table run):
+#   gpt-6.1-terra  reasoning_effort: none  -- synthesis / judgement tasks (was gpt-4.1)
+#   gpt-6.2-sol    (model default effort)  -- table_profile + table_refine only:
+#                  Terra wrote ~40% fewer stored table queries for these two
+#   gpt-6-luna     (model default effort)  -- high-volume tasks (was gpt-4.1-mini/4o-mini)
+#   gpt-5.4        -- summary_merge*;  text-embedding-3-small@1024 -- embeddings
+# Reasoning models count reasoning toward max_tokens, hence the larger
+# max_tokens / timeouts. Previous gpt-4.1 settings: git history of this file.
+# =============================================================================
+
+# USD per million tokens, for a model that backend/app/services/prices.py does not
+# list or whose price has changed (cached_input is optional):
+#   prices:
+#     some-model: {input: 1.0, output: 5.0, cached_input: 0.05}
+
+# USD per million tokens for the Groq model (also in backend/app/services/prices.py):
+prices:
+  openai/gpt-oss-120b: {input: 0.33, output: 0.71, cached_input: 0.17}
+
+tasks:
+  # OpenAI Stage-1 classifier (default now gpt-6-luna). Older notes:
+  #  - gpt-4o-mini was the cheap default and fine for SMALL/MEDIUM ontologies.
+  #  - It needs a longer timeout + lower concurrency
+  #    (expansion.max_concurrent_llm_calls: 3-4 in config.yaml) or it times out.
+  #  - On LARGE, FLAT ontologies (e.g. pharma DRON/HP, ~256 top-level branches)
+  #    gpt-4o-mini ignores the "<=50 IRIs" rule and dumps 200-400+ IRIs: the JSON
+  #    truncates ("salvaged N IRIs") AND the downstream hard-cap then keeps an
+  #    ARBITRARY 50, degrading Stage 2. For those corpora switch to gpt-4.1
+  #    (better instruction-following, 32k output ceiling) — it's one call per
+  #    source chunk so the cost is modest:
+  #      model: gpt-4.1
+  #      max_tokens: 16384
+  # json_object mode is safe here (the prompt already requests JSON).
+  chunk_classification:
+    provider: openai
+    model: gpt-6-luna
+    timeout: 820
+    temperature: 0.0
+    max_tokens: 16384
+    response_format: json_object
+
+  class_proposal:
+    provider: openai
+    model: gpt-6.1-terra
+    reasoning_effort: none
+    timeout: 3200
+    temperature: 0.0
+    max_tokens: 64000
+    response_format: json_object
+
+  match_dedup:
+    # Groq: gpt-oss-120b agreed 0.94 of OpenAI's own repeat at a quarter of
+    # gpt-6.1-terra's cost (replay 2026-12-26).
+    provider: groq
+    model: openai/gpt-oss-120b
+    reasoning_effort: low
+    timeout: 3200
+    temperature: 0.0
+    # Dedup echoes the whole deduplicated batch back, so output size tracks
+    # input size. At 4096 the JSON truncated mid-object, the parse returned
+    # nothing, and the stage silently passed its input through undeduplicated.
+    # pipeline_llm._dedup sizes its batches against this value.
+    max_tokens: 64000
+    response_format: json_object
+
+  concept_grouping:
+    provider: openai
+    model: gpt-6.1-terra
+    reasoning_effort: none
+    timeout: 820
+    temperature: 0.0
+    max_tokens: 16384
+    response_format: json_object
+
+  compact_description:
+    provider: openai
+    model: gpt-6-luna
+    timeout: 820
+    temperature: 0.0
+    max_tokens: 16384
+    response_format: json_object
+
+  # RECOMMENDATION: use gpt-4.1 for summarization, not gpt-4o-mini. Mini ignores
+  # the "preserve entities/lists/numbers, keep 20-50%" instructions and
+  # over-compresses to ~5% of the source, which starves downstream entity/
+  # artifact extraction. gpt-4.1 follows them -> fuller, more faithful summaries.
+  # Combined with segment-wise summarization (docs >4k tokens are split; see
+  # pipeline_llm), a large doc gets several proportional summaries near the 20%
+  # floor. Cost is one-time + cached (~$2 for a ~500k-token corpus).
+  #   model: gpt-4.1  ;  max_tokens: 8192  ;  timeout: 180
+  document_summarize:
+    provider: openai
+    model: gpt-6.1-terra
+    reasoning_effort: none
+    timeout: 600
+    temperature: 0.0
+    max_tokens: 16384
+    stream: true
+
+  # Evaluated (near-lossless) document summarizer -- new default ingestion path
+  # (summarize -> question-gen -> evaluate -> revise). OpenAI-only preset: gpt-4.1.
+  evaluated_summary_chunk:
+    provider: openai
+    model: gpt-6-luna
+    timeout: 600
+    temperature: 0.0
+    max_tokens: 16384
+    stream: true
+  summary_question_gen:
+    provider: openai
+    model: gpt-6-luna
+    timeout: 820
+    temperature: 0.0
+    max_tokens: 16384
+    response_format: json_object
+  summary_evaluate:
+    provider: openai
+    model: gpt-6-luna
+    timeout: 820
+    temperature: 0.0
+    max_tokens: 16384
+    response_format: json_object
+  summary_revise:
+    provider: openai
+    model: gpt-6-luna
+    timeout: 600
+    temperature: 0.0
+    max_tokens: 16384
+    stream: true
+  # One call per summarized document: who/what it is about, from its opening
+  # text. Starts every stored summary piece ("[Document: ...]"). Optional:
+  # without this task the summary's title line or the file name is used.
+  document_subject:
+    provider: openai
+    model: gpt-6-luna
+    timeout: 820
+    temperature: 0.0
+    max_tokens: 16384
+    response_format: json_object
+
+  classification_audit:
+    provider: openai
+    model: gpt-6-luna
+    timeout: 820
+    temperature: 0.0
+    max_tokens: 16384
+    response_format: json_object
+
+  class_summarization:
+    provider: openai
+    model: gpt-6-luna
+    timeout: 820
+    temperature: 0.2
+    max_tokens: 16384
+  # Corpus selection (prune-expand --select-subset): name each document's TYPE
+  # so every type is guaranteed a document in the subset. One call per
+  # document, so it MUST stay on a cheap model -- routing it through
+  # `document_summarize` (gpt-4.1) made labelling 70% of a selection run.
+  document_type_label:
+    provider: openai
+    model: gpt-6-luna
+    timeout: 820
+    temperature: 0.0
+    max_tokens: 16384
+  # Corpus selection: shrink an oversize document summary to fit the embedding
+  # model's input cap. max_tokens MUST comfortably exceed
+  # corpus_selection.embed_target_tokens -- a small cap silently truncates the
+  # compression instead of the embedder truncating the input, which is the
+  # same data loss one step earlier (a 32,614-token summary once collapsed to
+  # 260 tokens through a 256-token task).
+  embed_compress:
+    provider: openai
+    model: gpt-6-luna
+    timeout: 820
+    temperature: 0.2
+    max_tokens: 16384
+
+  qa_synthesis:
+    provider: openai
+    model: gpt-6.1-terra
+    reasoning_effort: none
+    timeout: 820
+    temperature: 0.1
+    max_tokens: 16384
+
+  embeddings:
+    provider: openai
+    model: text-embedding-3-small
+    dim: 1024
+    batch_size: 100
+
+  artifact_chunk_extract:
+    provider: openai
+    model: gpt-6-luna
+    timeout: 820
+    temperature: 0.0
+    max_tokens: 16384
+    response_format: json_object
+
+  artifact_chunk_extract_with_entities:
+    provider: openai
+    model: gpt-6-luna
+    timeout: 820
+    temperature: 0.0
+    max_tokens: 16384
+    response_format: json_object
+
+  # gpt-4.1-mini, NOT gpt-4o-mini. Measured on mhrag_doc_023 (fulltext,
+  # 3 validation rounds, n=3 per model): gpt-4o-mini hit 22/30 on the six
+  # people the passage names, gpt-4.1-mini 17/18. Ramon Fernandez -- the CFO
+  # who speaks the article's central quote -- went 2/5 to 3/3.
+  #
+  # The reason is convergence, and it is what makes the switch pay for itself.
+  # With gpt-4o-mini the review loop NEVER settled: 0 clean rounds across
+  # three runs, all 6 rounds re-extracting, 5-10 class rewrites per run.
+  # With gpt-4.1-mini: 1-2 clean rounds, 1-3 re-extractions, 0-1 rewrites --
+  # it gets the class right the first time. So despite 2.7x the token price,
+  # measured cost per document FELL ($0.0197 -> $0.0146) because the loop
+  # stops instead of thrashing.
+  #
+  # Caveat: that cost win needs --validate-entities ON. Without the loop this
+  # task is a straight 2.7x (~$0.17 -> $0.47 over a 245-chunk summary run;
+  # scale accordingly for --from-fulltext).
+  entity_extract:
+    provider: openai
+    model: gpt-6-luna
+    timeout: 820
+    temperature: 0.0
+    max_tokens: 16384
+    response_format: json_object
+  # Second extraction pass over the SAME chunk, asking only for the CONCEPTS
+  # the passage develops (freight rates, consolidation, overcapacity) rather
+  # than the named things it mentions. Runs only with --concept-pass.
+  # Same model as entity_extract and entity_validate. This is
+  # menu-constrained selection, not synthesis, so the cheap tier was the
+  # starting point -- but gpt-4o-mini's instability on the entity pass
+  # (see the entity_extract note) is a property of the model, not of that
+  # prompt, and the concept pass reads the same chunk against the same
+  # kind of menu. Kept aligned rather than split across tiers.
+  concept_extract:
+    provider: openai
+    model: gpt-6-luna
+    timeout: 820
+    temperature: 0.0
+    max_tokens: 16384
+    response_format: json_object
+  # Review pass over what entity_extract just produced: is each entity real,
+  # and is its class the right KIND of thing? Only runs with
+  # --validate-entities (off by default).
+  #
+  # DELIBERATELY a different, stronger model than entity_extract. A model
+  # reviewing its own output rubber-stamps it, and the errors being hunted are
+  # exactly the ones it produced: it picked ChollaUnit4 because the menu
+  # offered it and the prompt said "pick ONE", so re-asking the same weights
+  # over the same menu reproduces the same reasoning. gpt-4.1-mini is the
+  # cheapest model that reliably holds a 50-item menu and refuses off-menu
+  # answers; gpt-4.1 is ~6x the price for a multiple-choice task.
+  entity_validate:
+    provider: openai
+    model: gpt-6-luna
+    timeout: 820
+    temperature: 0.0
+    max_tokens: 16384
+    response_format: json_object
+  # Second pass of Milestone C: relationships between entities already
+  # extracted from a chunk. Separate from entity_extract so the predicate menu
+  # can be narrowed to the entities' ACTUAL classes -- see
+  # db_entity_extract._candidate_predicates. gpt-4.1-mini, not gpt-4o-mini:
+  # measured 2026-09-13 on multihop-rag-subset, 4o-mini broke the "quote must
+  # NAME BOTH ends" rule on 182 of 515 claims, ~63% of them outright false
+  # ("iPad Pro --awarded--> Brenda Stolyar"). Same model as entity_extract.
+  relationship_extract:
+    provider: openai
+    model: gpt-6-luna
+    timeout: 900
+    temperature: 0.0
+    max_tokens: 16384
+  # Third pass: does each relationship's quoted evidence actually SUPPORT the
+  # claim, in the stated direction? The structural checks verify a quote occurs
+  # in the chunk and names both ends; they cannot tell that "lawsuits filed
+  # against A by B" does not mean A sued B. Judgement over a short quote, so
+  # a mini model is the right tier -- but it decides what enters the graph,
+  # so give it room to answer for every claim in a chunk. gpt-4.1-mini to
+  # match relationship_extract: a weaker model must not judge a stronger one.
+  relationship_verify:
+    provider: openai
+    model: gpt-6-luna
+    timeout: 820
+    temperature: 0.0
+    max_tokens: 16384
+  # Orphan check: after both relationship passes, the chunk's entities that
+  # still have no relationship are listed and the model either returns a
+  # relationship the passage states for each or flags why there is none
+  # (only_listed / no_partner / implied_only / not_an_entity). Its claims face
+  # the same evidence gates and the verifier. gpt-4.1: measured 2026-09-13 with
+  # everything else replayed from one recording, it wrote 515 edges vs 480 on
+  # gpt-4.1-mini and its unique edges were ~84% correct vs ~75%. The VERIFIER
+  # stays on gpt-4.1-mini -- on gpt-4.1 it removed ~80 correct edges (team
+  # lineups, accessories) to catch ~12 wrong ones.
+  relationship_orphan_check:
+    provider: openai
+    model: gpt-6.1-terra
+    reasoning_effort: none
+    timeout: 820
+    temperature: 0.0
+    max_tokens: 16384
+  # Rescue pass: re-home relationship claims whose evidence is sound but whose
+  # predicate failed the domain/range check, using a WIDER predicate menu. The
+  # strict menu offered a median of 8 of 620 predicates on the news corpus, so
+  # real relationships were being forced onto wrong predicates and dropped.
+  relationship_repair:
+    provider: openai
+    model: gpt-6-luna
+    timeout: 820
+    temperature: 0.0
+    max_tokens: 16384
+
+  question_parse:
+    provider: openai
+    model: gpt-6-luna
+    timeout: 820
+    temperature: 0.0
+    max_tokens: 16384
+    response_format: json_object
+
+  # Parses the RELATIONSHIPS a question implies, for relationship-aware
+  # graph traversal ("which company in Germany" -> company is in a place,
+  # that place is in Germany). gpt-4.1-mini rather than gpt-4o-mini: the
+  # multi-step decomposition is where mini-class models collapse two hops
+  # into one, and one bad parse costs the whole walk. One call per query.
+  question_relations:
+    provider: openai
+    model: gpt-6-luna
+    timeout: 820
+    temperature: 0.0
+    max_tokens: 16384
+    response_format: json_object
+
+  # enrich-geo: which named places contain which other named places. Closed
+  # list, one call per 40 places -- but gpt-4o-mini got it wrong in both
+  # directions on a 46-place list: it returned NOTHING when the list was
+  # grouped by class, and when it did answer it produced "Canada is in United
+  # States". These edges are world knowledge with no document behind them, so
+  # a wrong one is unfalsifiable from the corpus. A level guard rejects the
+  # impossible ones; gpt-4.1-mini is what makes the rest trustworthy.
+  geographic_containment:
+    provider: openai
+    model: gpt-6-luna
+    timeout: 820
+    temperature: 0.0
+    max_tokens: 16384
+    response_format: json_object
+
+  concept_expansion:
+    provider: openai
+    model: gpt-6-luna
+    timeout: 820
+    temperature: 0.0
+    max_tokens: 16384
+    response_format: json_object
+
+  query_decompose:
+    provider: openai
+    model: gpt-6-luna
+    timeout: 820
+    temperature: 0.0
+    max_tokens: 16384
+    response_format: json_object
+
+  # Iterative-retrieval planner: decides whether a question needs a second,
+  # DEPENDENT round (e.g. "compare X to its competitors" must discover the
+  # competitor list before it can retrieve their attributes). Sized like its
+  # sibling query_decompose -- a short JSON object of two sub-questions.
+  #
+  # This task was called by retrieval.py but defined in NO preset, so every
+  # lookup raised KeyError, was swallowed by the caller's fail-safe, and
+  # two-round retrieval silently never ran. Keep it present in ALL presets.
+  retrieval_rounds_plan:
+    provider: openai
+    model: gpt-6-luna
+    timeout: 820
+    temperature: 0.0
+    max_tokens: 16384
+    response_format: json_object
+
+  entity_probes:
+    provider: openai
+    model: gpt-6-luna
+    timeout: 820
+    temperature: 0.0
+    max_tokens: 16384
+    response_format: json_object
+
+  chunk_relevance_filter:
+    provider: openai
+    model: gpt-6-luna
+    timeout: 820
+    temperature: 0.0
+    max_tokens: 16384
+    response_format: json_object
+
+  answer_simple_qa:
+    provider: openai
+    model: gpt-6.1-terra
+    reasoning_effort: none
+    timeout: 820
+    temperature: 0.0
+    max_tokens: 16384
+
+  answer_deep_research:
+    provider: openai
+    model: gpt-6.1-terra
+    reasoning_effort: none
+    timeout: 820
+    temperature: 0.1
+    max_tokens: 16384
+
+  follow_up_resolution:
+    provider: openai
+    model: gpt-6-luna
+    timeout: 820
+    temperature: 0.0
+    max_tokens: 16384
+
+  answer_conversation_turn:
+    provider: openai
+    model: gpt-6-luna
+    timeout: 820
+    temperature: 0.1
+    max_tokens: 16384
+
+  insight_gen:
+    provider: openai
+    model: gpt-6.1-terra
+    reasoning_effort: none
+    timeout: 820
+    temperature: 0.2
+    max_tokens: 16384
+    response_format: json_object
+
+  recommendation_gen:
+    provider: openai
+    model: gpt-6.1-terra
+    reasoning_effort: none
+    timeout: 820
+    temperature: 0.2
+    max_tokens: 16384
+    response_format: json_object
+
+  # Artifact rollup (clustered merge) + lossless evaluate->revise loop.
+  artifact_merge:
+    provider: openai
+    model: gpt-6.1-terra
+    reasoning_effort: none
+    timeout: 820
+    temperature: 0.2
+    max_tokens: 16384
+    response_format: json_object
+  artifact_merge_evaluate:
+    provider: openai
+    model: gpt-6.1-terra
+    reasoning_effort: none
+    timeout: 820
+    temperature: 0.0
+    max_tokens: 16384
+    response_format: json_object
+  artifact_merge_revise:
+    provider: openai
+    model: gpt-6.1-terra
+    reasoning_effort: none
+    timeout: 820
+    temperature: 0.2
+    max_tokens: 16384
+    response_format: json_object
+
+  # Summary rollup uses a MORE CAPABLE model than the short-artifact merge:
+  # gpt-5.4 gives measurably higher retention on the 9-section Summary,
+  # while Claim/Finding/Observation/Event merges are handled perfectly by
+  # the cheaper artifact_merge* (gpt-4.1) -- so no premium is paid there.
+  summary_merge:
+    provider: openai
+    model: gpt-5.4
+    timeout: 1200
+    temperature: 0.2
+    max_tokens: 16384
+    response_format: json_object
+  summary_merge_evaluate:
+    provider: openai
+    model: gpt-5.4
+    timeout: 600
+    temperature: 0.0
+    max_tokens: 8192
+    response_format: json_object
+  summary_merge_revise:
+    provider: openai
+    model: gpt-5.4
+    timeout: 1200
+    temperature: 0.2
+    max_tokens: 16384
+    response_format: json_object
+  judge_comprehensiveness:
+    provider: openai
+    model: gpt-6.1-terra
+    reasoning_effort: none
+    timeout: 820
+    temperature: 0.0
+    max_tokens: 16384
+    response_format: json_object
+
+  judge_no_hallucination:
+    provider: openai
+    model: gpt-6.1-terra
+    reasoning_effort: none
+    timeout: 820
+    temperature: 0.0
+    max_tokens: 16384
+    response_format: json_object
+
+  judge_gap_detection:
+    provider: openai
+    model: gpt-6.1-terra
+    reasoning_effort: none
+    timeout: 820
+    temperature: 0.0
+    max_tokens: 16384
+    response_format: json_object
+
+  judge_consistency:
+    provider: openai
+    model: gpt-6.1-terra
+    reasoning_effort: none
+    timeout: 820
+    temperature: 0.0
+    max_tokens: 16384
+    response_format: json_object
+
+  artifact_document_summary:
+    provider: openai
+    model: gpt-6-luna
+    timeout: 820
+    temperature: 0.2
+    max_tokens: 16384
+
+  table_extract_vision:
+    provider: openai
+    model: gpt-6-luna
+    timeout: 820
+    temperature: 0.0
+    max_tokens: 16384
+    response_format: json_object
+  # Whole-page vision (--tables): a figure-dense page whose tables the
+  # line-based detector missed (borderless financial statements). Same
+  # model as table_extract_vision; a full statement page runs 3-6k tokens.
+  table_extract_page_vision:
+    provider: openai
+    model: gpt-6-luna
+    timeout: 820
+    temperature: 0.0
+    max_tokens: 16384
+    response_format: json_object
+
+  table_concept_grouping:
+    provider: openai
+    model: gpt-6-luna
+    timeout: 410
+    temperature: 0.0
+    max_tokens: 8192
+    response_format: json_object
+
+  # Structured data (prune-expand / extract-entities --structured-data):
+  # one call per table writes its metadata + metrics/filters/queries SQL, and
+  # also repairs SQL the validator rejected (services/structured/profiler.py).
+  table_profile:
+    provider: openai
+    model: gpt-6.2-sol
+    timeout: 600
+    temperature: 0.0
+    max_tokens: 65536
+    continuation: {batch: 40, max_calls: 40, max_output_tokens: 1500000, no_progress_calls: 2}   # wide tables: columns per call + per-table budgets
+    response_format: json_object
+    max_tokens_by_model: {gpt-6.2-sol: 65536, claude-sonnet-4-6: 65536, claude-opus-4-8: 65536}
+    # Streamed (2026-12-01): a long NON-streamed table_refine reply on
+    # gpt-6.2-sol never arrived (connection open, no bytes, 25+ min) while the
+    # same request streamed finished in 6 min. Streamed, `timeout` is the
+    # gap BETWEEN chunks (600 s covers a long reasoning pause).
+    stream: true
+
+  # Second, data-driven pass on a LOADED table (refine): measured structure ->
+  # measures, usage notes, typical questions; also repairs queries that fail
+  # their data test. One call per table, cached with the metadata.
+  table_refine:
+    provider: openai
+    model: gpt-6.2-sol
+    timeout: 600
+    temperature: 0.0
+    max_tokens: 32768
+    continuation: {batch: 15, max_calls: 40, max_output_tokens: 1500000, no_progress_calls: 2}   # candidate ids per call + per-table budgets
+    response_format: json_object
+    # Streamed (2026-12-01): a long NON-streamed table_refine reply on
+    # gpt-6.2-sol never arrived (connection open, no bytes, 25+ min) while the
+    # same request streamed finished in 6 min. Streamed, `timeout` is the
+    # gap BETWEEN chunks (600 s covers a long reasoning pause).
+    stream: true
+
+  # Independent check after table_refine (on by default): column metadata vs
+  # the measured data, then every stored query's SQL vs its label/description.
+  # One call for the columns + one per 8 stored queries. enabled: false skips it.
+  table_verify:
+    provider: openai
+    model: gpt-6.1-terra
+    reasoning_effort: none
+    timeout: 600
+    temperature: 0.0
+    max_tokens: 16384
+    response_format: json_object
+    # Streamed (2026-12-01): a long NON-streamed table_refine reply on
+    # gpt-6.2-sol never arrived (connection open, no bytes, 25+ min) while the
+    # same request streamed finished in 6 min. Streamed, `timeout` is the
+    # gap BETWEEN chunks (600 s covers a long reasoning pause).
+    stream: true
+
+  # One call over all tables: shared keys -> LOOKUP join queries.
+  table_lookups:
+    # Groq: gpt-oss-120b gave the same lookups as OpenAI, for less (replay 2026-12-26).
+    provider: groq
+    model: openai/gpt-oss-120b
+    reasoning_effort: low
+    timeout: 820
+    temperature: 0.0
+    max_tokens: 16384
+    response_format: json_object
+
+  # Final catalog -> ontology concepts (after verification): reuse a class or propose one.
+  table_concept_map:
+    provider: openai
+    model: gpt-6.1-terra
+    reasoning_effort: none
+    timeout: 820
+    temperature: 0.0
+    max_tokens: 16384
+    response_format: json_object
+
+  # query --use-structured-data: is a table needed, and which stored SQL to run.
+  table_query_select:
+    provider: openai
+    model: gpt-6.1-terra
+    reasoning_effort: none
+    timeout: 240
+    temperature: 0.0
+    max_tokens: 4800
+    response_format: json_object
+
+  # mine-aliases judge (alias_judge.py, migration 0013): drops mined synonym
+  # pairs that are not two names for one thing -- on the 2026-10-19 web-search
+  # build ~440 of 614 judged pairs were false (Refinery <-> PetroChina, Energy <-> DoE).
+  # Verdicts are cached per model, so a pair is paid for once.
+  # `enabled: false` writes pairs unjudged.
+  # Model measured 2026-10-22 on the 614 web-search pairs: gpt-4.1-mini kept
+  # ~85 wrong pairs (76 refinery <-> owner) of 264; gpt-4.1 ~5 of 185 ($0.17),
+  # claude-sonnet-4-6 ~5 of 184 ($0.26), Qwen3.8-27B ~5 of 187. Do not use a
+  # small model here.
+  alias_judge:
+    provider: openai
+    model: gpt-6.1-terra
+    reasoning_effort: none
+    enabled: true
+    pairs_per_call: 40
+    concurrency: 8
+    timeout: 820
+    temperature: 0.0
+    max_tokens: 16384
+    response_format: json_object
+
+  # Stage 3b duplicate-class merge: OFF in this preset (enabled only in the
+  # deepinfra preset, which ships the model-specific judge prompt).
+  class_synonym_judge:
+    provider: openai
+    model: gpt-6-luna
+    enabled: false
+    timeout: 820
+    temperature: 0.0
+    max_tokens: 16384
+    response_format: json_object
+
+  # Source-ontology duplicates (prune-expand / expand-only / build): pairs of
+  # EXISTING classes from different ontologies with the same name or close
+  # embeddings -> equivalent (owl:equivalentClass + primary) / subclass
+  # (rdfs:subClassOf) / overlap / different. Decisions are disk-cached per pair.
+  # Same model as class_synonym_judge; on by default (--no-source-class-relations
+  # skips the pass). ~10-300 pairs per merge -> cents.
+  source_class_relation_judge:
+    provider: openai
+    model: gpt-6-luna
+    timeout: 820
+    temperature: 0.0
+    response_format: json_object
+    enabled: true
+    threshold: 0.83
+    max_pairs: 300
+    pairs_per_call: 40
+    max_tokens: 16384
+
+  # Reviews each chunk's concepts against the passage: keep, move to a better
+  # listed class, or drop. A different model from concept_extract where possible.
+  # ~1 extra call per chunk with concepts; a failed call keeps them unreviewed.
+  # Set enabled: true to run it.
+  concept_review:
+    provider: openai
+    model: gpt-6-luna
+    enabled: false        # off until it beats the blind test; see concept_review.py
+    timeout: 820
+    temperature: 0.0
+    max_tokens: 16384
+    response_format: json_object
+
+  # Named things vs concepts among entities typed under the concept roots
+  # (`BMW iX3` vs `operating margin`). Runs after extract-entities; ~1 call per
+  # 25 entities with no verdict. enabled: false skips it.
+  concept_kind_judge:
+    provider: openai
+    model: gpt-6-luna
+    enabled: true
+    entities_per_call: 25
+    concurrency: 8
+    timeout: 820
+    temperature: 0.0
+    max_tokens: 16384
+    response_format: json_object
+
+  # Standing LLM-as-judge evaluations (eval-typing after extract-entities;
+  # eval-ontology after prune-expand). Yes/no per item with a short reason;
+  # nothing is changed. ~1 call per 20 items.
+  eval_typing_judge:
+    provider: openai
+    model: gpt-6-luna
+    items_per_call: 20
+    concurrency: 8
+    timeout: 820
+    temperature: 0.0
+    max_tokens: 16384
+    response_format: json_object
+
+  eval_definition_judge:
+    provider: openai
+    model: gpt-6-luna
+    items_per_call: 20
+    concurrency: 8
+    timeout: 820
+    temperature: 0.0
+    max_tokens: 16384
+    response_format: json_object
+
+  # prune-expand: review classes created from relation endpoints (parent was
+  # copied from the other end, definition a placeholder): keep/drop, pick a
+  # root parent, write a definition (endpoint_class_review.py). Remove this
+  # task or set enabled: false to skip. ~100-150 classes per build.
+  endpoint_class_review:
+    provider: openai
+    model: gpt-6-luna
+    items_per_call: 20
+    concurrency: 8
+    timeout: 820
+    temperature: 0.0
+    max_tokens: 16384
+    response_format: json_object
+
+
+  # Stage 3c: generic parent for qualified concept classes
+  # (SemiconductorRevenue, RelatedPartyRevenue -> Revenue < Measure). Groups
+  # proposals by head noun; the judge confirms each group and picks the root.
+  # ~1 call per 25 groups. enabled: false skips the pass.
+  concept_head_judge:
+    provider: openai
+    model: gpt-6-luna
+    enabled: true
+    min_members: 3          # 2 let in chance groups: replay 2026-11-03, 3 cut bad heads 23 -> 7 (finance) and 32 -> 17 (pharma)
+    groups_per_call: 25
+    max_groups: 300
+    timeout: 820
+    temperature: 0.0
+    max_tokens: 16384
+    response_format: json_object
+
+  # Pairwise-dedup judges. UNUSED in this preset: they run only when
+  # match_dedup sets `method: pairwise`, which only the deepinfra preset does
+  # (this mode keeps the echo dedup). Defined so every preset has one task set.
+  class_pair_judge:
+    provider: openai
+    model: gpt-6-luna
+    timeout: 820
+    temperature: 0.0
+    max_tokens: 16384
+    response_format: json_object
+
+  class_validity_judge:
+    provider: openai
+    model: gpt-6-luna
+    timeout: 820
+    temperature: 0.0
+    max_tokens: 16384
+    response_format: json_object
+
+defaults:
+  retries:
+    max_attempts: 5
+    initial_wait_seconds: 1
+    max_wait_seconds: 30
+    retry_on_status: [429, 500, 502, 503, 504]

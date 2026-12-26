@@ -41,6 +41,8 @@ from typing import Any
 
 from sqlalchemy import text as sql_text
 
+from backend.app.services import rate_gate
+
 TASK = "alias_judge"
 # Bump when either prompt changes meaning: cached verdicts are keyed by it.
 JUDGE_VERSION = "v1"
@@ -204,7 +206,7 @@ async def judge_batches(
     {index into items: same}. A failed call leaves its pairs out."""
     build = judge_prompt(spec.get("prompt_set"))
     size = max(1, int(spec.get("pairs_per_call", 40)))
-    sem = asyncio.Semaphore(max(1, concurrency or int(spec.get("concurrency", 8))))
+    sem = asyncio.Semaphore(rate_gate.at_once(max(1, concurrency or int(spec.get("concurrency", 8)))))  # the plan; each model's gate decides
     verdicts: dict[int, bool] = {}
     # A Modal-hosted dedicated model's serverless fallback lives on DeepInfra
     # (`fallback_provider`, written by select_llm_mode for the Modal backend).

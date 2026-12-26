@@ -131,14 +131,13 @@ def test_missing_attr_is_treated_as_unset(cfg) -> None:
     assert _resolve_concurrency(argparse.Namespace(), "entity_extraction") == 9
 
 
-def test_shipped_config_defines_every_stage() -> None:
-    """A stage missing from config.example.yaml would silently fall back to 4."""
-    import yaml
+def test_every_stage_is_sized_for_a_run() -> None:
+    """A stage the plan does not size would fall back to a built-in number in a run
+    (M7e: config.example.yaml carries no concurrency numbers)."""
+    from backend.app.ingestion import concurrency
 
-    example = yaml.safe_load(open("config/config.example.yaml", encoding="utf-8"))
-    block = example.get("concurrency") or {}
-    missing = [s for s in STAGES + CONFIG_ONLY_STAGES if s not in block]
-    assert not missing, f"config.example.yaml is missing concurrency keys: {missing}"
+    missing = [s for s in STAGES + CONFIG_ONLY_STAGES if s not in concurrency.KNOBS]
+    assert not missing, f"not sized for a run: {missing}"
 
 
 # --------------------------------------------------------------------------- #
@@ -255,11 +254,10 @@ def test_new_per_stage_flags_exist(command, flag) -> None:
 def test_dedup_concurrency_is_its_own_key() -> None:
     """Batch count scales with proposals, not chunks: a 30-doc run produced 32
     dedup batches but only 196 Stage-2 chunks."""
-    import yaml
+    from backend.app.ingestion import concurrency
 
-    block = yaml.safe_load(open("config/config.example.yaml", encoding="utf-8")).get("concurrency") or {}
     for key in ("chunk_classification", "class_proposal", "dedup"):
-        assert key in block, f"config.example.yaml missing concurrency.{key}"
+        assert key in concurrency.KNOBS, f"concurrency.{key} is not sized for a run"
 
 
 # --------------------------------------------------------------------------- #

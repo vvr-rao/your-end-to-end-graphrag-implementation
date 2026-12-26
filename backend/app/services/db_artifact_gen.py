@@ -48,6 +48,7 @@ from backend.app.db.models.entities import Entity
 from backend.app.db.models.graph import GraphRelationship, insert_relationships
 from backend.app.db.models.ontology import OntologyClass
 from backend.app.db.session import session_scope
+from backend.app.services import rate_gate
 from backend.app.services.embeddings import Embedder
 from backend.app.services.llm_router import LLMRouter
 from backend.app.services.predicates import (
@@ -232,6 +233,17 @@ async def _unprocessed_artifact_chunk_count(
         return int((await session.execute(stmt)).scalar() or 0)
 
 
+async def _artifact_chunk_count(*, chunk_kind: str, scope_document_iri: str | None = None) -> int:
+    """Every chunk in scope, done or not (the same scope as the filter above)."""
+    async with session_scope() as session:
+        doc_id = await _scope_doc_id(session, scope_document_iri)
+        clauses = [Chunk.status == "ACTIVE", Chunk.kind == chunk_kind]
+        if doc_id is not None:
+            clauses.append(Chunk.document_id == doc_id)
+        stmt = select(func.count()).select_from(Chunk).where(*clauses)
+        return int((await session.execute(stmt)).scalar() or 0)
+
+
 async def generate_per_chunk_artifacts(
     *,
     scope_document_iri: str | None = None,
@@ -337,7 +349,7 @@ async def generate_per_chunk_artifacts(
 
     router = LLMRouter()
     cost_before = router.total_cost_usd
-    sem = asyncio.Semaphore(concurrency)
+    sem = asyncio.Semaphore(rate_gate.at_once(concurrency))  # the plan; each model's gate decides
     # Each task returns (chunk_id, chunk_iri, doc_id, parsed_dict or None)
     results: list[tuple[Any, str, Any, dict[str, Any] | None]] = [None] * len(chunks)  # type: ignore[list-item]
     cost_limit_hit = asyncio.Event()
@@ -722,11 +734,18 @@ async def generate_per_chunk_artifacts_streamed(
     batch_no = 0
     offset = 0
     stalled = 0
+    done_before: int | None = None
     while True:
         before = await _unprocessed_artifact_chunk_count(
             types=types, chunk_kind=chunk_kind,
             scope_document_iri=scope_document_iri,
         )
+        if done_before is None:
+            # Finished by an earlier run (a test run, a stopped run): the batches
+            # never see these, so they are counted here.
+            done_before = await _artifact_chunk_count(
+                chunk_kind=chunk_kind, scope_document_iri=scope_document_iri) - before
+            total.chunks_skipped_already_processed += max(0, done_before)
         if before <= offset:
             break
 
@@ -877,7 +896,7 @@ async def generate_document_summaries(
 
     router = LLMRouter()
     cost_before = router.total_cost_usd
-    sem = asyncio.Semaphore(concurrency)
+    sem = asyncio.Semaphore(rate_gate.at_once(concurrency))  # the plan; each model's gate decides
     doc_results: list[tuple[Any, str, str, str | None] | None] = [None] * len(docs)
     cost_limit_hit = asyncio.Event()
 

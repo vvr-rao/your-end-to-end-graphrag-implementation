@@ -353,6 +353,23 @@ export function NewRunPage() {
           {!!plan.estimate_lines?.length && (
             <pre className="text-sm bg-stone-50 rounded p-3 whitespace-pre-wrap">{plan.estimate_lines.join("\n")}</pre>
           )}
+          {!!plan.concurrency_lines?.length && (
+            <details className="text-sm" role="region" aria-label="Requests at a time">
+              <summary className="cursor-pointer">
+                Requests at a time: from your account's rate limits and this computer, adjusted while the run works
+              </summary>
+              <ul className="list-disc pl-5 text-xs mt-1">
+                {plan.concurrency_lines.map((line) => (
+                  <li key={line}>{line}</li>
+                ))}
+                {Object.entries(plan.not_measured ?? {}).map(([model, why]) => (
+                  <li key={model} className="text-amber-800">
+                    {model}: limits not read ({why}); starts at 1 and rises from the provider&apos;s replies
+                  </li>
+                ))}
+              </ul>
+            </details>
+          )}
           {!!Object.keys(plan.this_run ?? {}).length && (
             <div className="text-sm" role="region" aria-label="Values for this run">
               <p className="font-medium">Values for this run only</p>

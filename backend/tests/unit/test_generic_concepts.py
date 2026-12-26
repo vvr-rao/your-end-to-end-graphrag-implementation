@@ -184,7 +184,7 @@ def test_generalize_skips_an_unknown_prompt_set() -> None:
 
 def test_every_preset_defines_the_concept_head_judge() -> None:
     import yaml
-    for f in ("config/models.example.yaml", "config/models.openai.example.yaml",
+    for f in ("config/models.example.yaml", "config/models.openai.example.yaml", "config/models.groq.example.yaml",
               "config/models.anthropic.example.yaml", "config/models.deepinfra.example.yaml"):
         spec = yaml.safe_load(open(f, encoding="utf-8"))["tasks"]["concept_head_judge"]
         assert spec["enabled"] is True, f

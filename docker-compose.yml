@@ -43,6 +43,10 @@ services:
       POSTGRES_USER: ontologist
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-ontologist}
       POSTGRES_DB: ontologist
+    # More connections than Postgres's default 100: a run sizes the steps that hold
+    # one while waiting for a reply (eval-questions, data table queries) from the
+    # free ones. An idle allowance costs a few hundred bytes of shared memory each.
+    command: ["postgres", "-c", "max_connections=300"]
     ports:
       - "127.0.0.1:${YEGI_POSTGRES_PORT:-5432}:5432"
     volumes:

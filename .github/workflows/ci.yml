@@ -224,6 +224,11 @@ jobs:
           backend/tests/unit/test_third_party_notices.py
           backend/tests/unit/test_evidence_heading_context.py
           backend/tests/unit/test_tpm_check.py
+          backend/tests/unit/test_auto_concurrency.py
+          backend/tests/unit/test_groq_reasoning.py
+          backend/tests/unit/test_limit_notes.py
+          backend/tests/unit/test_embeddings_concurrency.py
+          backend/tests/unit/test_nothing_left_after_the_test_run.py
           backend/tests/unit/test_alias_mining.py
           backend/tests/unit/test_alias_judge.py
           backend/tests/unit/test_memory_probe.py
