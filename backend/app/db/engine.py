@@ -20,13 +20,42 @@ from sqlalchemy.pool import NullPool
 
 from backend.app.core.config import get_settings
 
-# Ceiling on the auto-derived pool: a Supabase project has a finite
-# client-connection budget shared by every process.
+# Ceilings on a POOLED server only (`is_pooled_server`): a Supabase project has a
+# finite client-connection budget shared by every process. A plain Postgres is
+# bounded by its own max_connections, which the run's plan reads.
 _MAX_POOL = 16
 
 # Hard ceiling, including an explicit request. Past this a run is more likely
 # to exhaust the project's connection budget than to go faster.
 _ABS_MAX_POOL = 64
+
+def is_pooled_server(dsn: str | None = None) -> bool:
+    """A server behind a connection pooler with a client budget of its own:
+    Supabase (session or transaction pooler), any host named `*pooler*`, port 6543
+    (pgbouncer's usual), or `database.pooled: true` in config.yaml. Only there do
+    `database.pool_size` / `max_overflow` pin the pool; on a plain Postgres (the
+    compose one) the pool follows what the run asks for, and the plan sizes that
+    from the server's own `max_connections`."""
+    settings = get_settings()
+    if (settings.app_config.get("database", {}) or {}).get("pooled") is True:
+        return True
+    try:
+        url = make_url(str(dsn or settings.database_url))
+    except Exception:
+        return False
+    host = (url.host or "").lower()
+    return host.endswith((".supabase.co", ".supabase.com")) or "pooler" in host or url.port == 6543
+
+
+def _pin() -> dict:
+    """`database.pool_size` / `max_overflow` / `pool_timeout`, the pool size and
+    overflow only on a pooled server."""
+    cfg = dict(get_settings().app_config.get("database", {}) or {})
+    if not is_pooled_server():
+        cfg.pop("pool_size", None)
+        cfg.pop("max_overflow", None)
+    return cfg
+
 
 # Raised by `set_pool_minimum` before the engine is built, so a caller that
 # knows it will run N concurrent workers gets a pool that can serve them.
@@ -45,10 +74,11 @@ def configured_pool_ceiling() -> int | None:
     engine opened a 64-connection pool -- reproducing the EMAXCONNSESSION
     failure the pin was added to prevent. Measured 2026-09-27.
 
-    Returns None when pool_size is unset, leaving the derived-pool behaviour
-    (and `_ABS_MAX_POOL`) in charge -- a self-hosted Postgres has no such cap.
+    Returns None when pool_size is unset or the server is not pooled
+    (`is_pooled_server`): a plain Postgres has no client budget beyond its own
+    `max_connections`, which the plan reads.
     """
-    cfg = (get_settings().app_config.get("database", {}) or {})
+    cfg = _pin()
     if cfg.get("pool_size") in (None, ""):
         return None
     pool = int(cfg["pool_size"])
@@ -76,6 +106,11 @@ def set_pool_minimum(n: int) -> bool:
         # Do not raise the minimum: the pool must stay within the declared
         # ceiling, and the caller is told to cap its worker count instead.
         return False
+    if ceiling is None and not is_pooled_server():
+        # A plain Postgres: the server's max_connections is the bound (the plan
+        # sizes the run from it), not a number of ours.
+        _pool_minimum = max(_pool_minimum, int(n))
+        return True
     _pool_minimum = max(_pool_minimum, min(int(n), _ABS_MAX_POOL))
     return int(n) <= _ABS_MAX_POOL
 
@@ -155,11 +190,12 @@ def get_engine() -> AsyncEngine:
     # default now follows the largest configured concurrency rather than a
     # constant -- capped, because a Supabase project has a finite client
     # budget and one runaway process should not consume it.
-    _db_cfg = (settings.app_config.get("database", {}) or {})
+    _db_cfg = _pin()
+    _pooled = is_pooled_server()
     _conc = (settings.app_config.get("concurrency", {}) or {})
     _want = max([4, *(int(v) for v in _conc.values()
                       if isinstance(v, (int, float)) and v)])
-    _derived = min(_MAX_POOL, _want)
+    _derived = min(_MAX_POOL, _want) if _pooled else _want
     _pool = int(_db_cfg.get("pool_size") or _derived)
     _overflow = int(_db_cfg.get("max_overflow") or _pool)
     # A caller that declared its worker count wins over the DERIVED default:
@@ -168,7 +204,7 @@ def get_engine() -> AsyncEngine:
     # declaring what the server accepts -- see `configured_pool_ceiling`.
     if _pool_minimum and (_pool + _overflow) < _pool_minimum:
         if _db_cfg.get("pool_size") in (None, ""):
-            _pool = min(_ABS_MAX_POOL, _pool_minimum)
+            _pool = min(_ABS_MAX_POOL, _pool_minimum) if _pooled else _pool_minimum
             _overflow = 0
     return create_async_engine(
         dsn,

@@ -12,6 +12,7 @@ import signal
 import subprocess
 import sys
 from collections import Counter
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -23,7 +24,7 @@ from backend.app.core.config import (
     get_settings,
     models_config_path,
 )
-from backend.app.ingestion import databases, estimates, inputs, readiness, rules
+from backend.app.ingestion import concurrency, databases, estimates, inputs, readiness, rules
 from backend.app.ingestion.control import Control, IngestError, LeaseLost, cost_figures, cost_text, new_run_id
 from backend.app.ingestion.engine import Engine, cancel, roll_back, settings_for_runs
 from backend.app.ingestion.gpu_steps import gpu_plan
@@ -232,6 +233,7 @@ async def _start(args: argparse.Namespace) -> int:
         plan["gpu"] = gpu_plan(plan["estimate"], settings.models_config, config, names)
     except (OSError, ValueError) as exc:  # the test set is read for it
         raise IngestError(str(exc)) from exc
+    plan["concurrency"] = await _size_concurrency(settings, config, live, structured=bool(tables))
     folder = (REPO_ROOT / (settings_for_runs().get("runs_dir") or ".runs/ingest") / run_id).resolve()
     ready = readiness.check(plan, config, run_dir=folder, cache_dir=cache_root())
     plan["readiness"] = {"verdict": ready.verdict, "blocked": ready.blocked, "warnings": ready.warnings}
@@ -246,6 +248,9 @@ async def _start(args: argparse.Namespace) -> int:
                            "decisions": decisions.record,
                            "estimate_lines": estimates.lines(plan["estimate"], None) if plan.get("estimate") else [],
                            "readiness": readiness.lines(ready),
+                           "concurrency_lines": [line.strip() for line in concurrency.lines(
+                               plan["concurrency"]["values"], settings.models_config.get("tasks") or {})],
+                           "not_measured": plan["concurrency"].get("not_measured") or {},
                            "not_used": [{"path": i["path"], "reason": i["reason"]} for i in items
                                         if i["status"] != "eligible"][:200],
                            "saved_limit": saved}
@@ -266,6 +271,8 @@ async def _start(args: argparse.Namespace) -> int:
     # Settings changed while the run is going do not affect it.
     shutil.copyfile(config_file(app_config_path()), folder / "config.yaml")
     shutil.copyfile(config_file(models_config_path()), folder / "models.yaml")
+    concurrency.write_into(folder / "config.yaml", plan["concurrency"]["values"])  # the ceilings: workers
+    concurrency.write_starts(folder, plan["concurrency"]["values"], settings.models_config.get("tasks") or {})
     control = await Control.open()
     try:
         await control.create(run_id, graph=databases.name_of(live), folder=folder, plan=plan,
@@ -274,6 +281,34 @@ async def _start(args: argparse.Namespace) -> int:
         return await _work(control, run_id)
     finally:
         await control.close()
+
+
+async def _size_concurrency(settings: Any, config: dict[str, Any], dsn: str, *, structured: bool) -> dict[str, Any]:
+    """Requests at once per stage, from the rate limits (one tiny request per model,
+    recorded in the run's ledger), this machine and the database."""
+    from datetime import UTC, datetime
+
+    from backend.app.db.engine import configured_pool_ceiling
+    from backend.app.services.prices import price_of
+
+    specs = settings.models_config.get("tasks") or {}
+    limits, sent = await concurrency.measure(specs, cache=cache_root() / "rate-limits.json")
+    box = concurrency.machine_now()
+    box.connections, box.connections_why = concurrency.database_connections(
+        await concurrency.server_connections(dsn), configured_pool_ceiling())
+    structured = structured or bool((config.get("qa") or {}).get("use_structured_data"))
+    probes = []
+    for p in sent:
+        price = price_of(p["model"])
+        probes.append({**p, "usd": price.usd(p["tokens_in"], p["tokens_out"]) if price else None})
+    failed = {f"{p}/{m}": r["error"] for (p, m), r in limits.items() if r.get("error")}
+    from backend.app.services import rate_gate
+
+    # Seconds and tokens per request measured on earlier runs: the start uses them.
+    shapes = rate_gate.load_shapes(cache_root() / rate_gate.SHAPES_FILE)
+    return {"values": concurrency.size(limits, specs, config, box, structured=structured, shapes=shapes),
+            "probes": probes,
+            "not_measured": failed, "measured_at": datetime.now(UTC).isoformat(timespec="seconds")}
 
 
 def _check_models(settings: Any) -> None:
@@ -466,6 +501,13 @@ def _show_plan(plan: dict[str, Any], decisions: rules.Decisions, names: list[str
         print(f"Note: {w}")
     for line in estimates.lines(plan["estimate"], plan["max_cost_usd"]):
         print(line)
+    if plan.get("concurrency"):
+        print("Requests at a time (from your account's rate limits at 70% and this machine; raised while the "
+              "provider's replies show room, lowered only near the limit or on a 429):")
+        for line in concurrency.lines(plan["concurrency"]["values"], get_settings().models_config.get("tasks") or {}):
+            print(line)
+        for model, why in (plan["concurrency"].get("not_measured") or {}).items():
+            print(f"  limits not read: {model} ({why}); starts at 1 and rises from the provider's replies")
 
 
 # --- the other actions ------------------------------------------------------
@@ -759,13 +801,24 @@ async def _status(args: argparse.Namespace) -> int:
                 print(f"Log: {run['problem']['log']}")
         for s in await control.stages(run["id"]):
             said = (s["problem"] or s["result"] or {}).get("message", "")
-            print(f"  {s['status']:<24} {s['name']:<28} {said}")
+            print(f"  {s['status']:<24} {s['name']:<28} {_took(s):>9}  {said}")
         _show_statistics(run["state"])
         await _show_gpus(control, run["id"])
         await _show_money(control, run)
         return 0
     finally:
         await control.close()
+
+
+def _took(stage: dict) -> str:
+    """Wall time of a step's last attempt: "12 m 05 s"; blank before it starts."""
+    start, end = stage.get("started_at"), stage.get("finished_at")
+    if start is None:
+        return ""
+    if end is None:
+        end = datetime.now(start.tzinfo)
+    seconds = max(0, int((end - start).total_seconds()))
+    return f"{seconds // 60} m {seconds % 60:02d} s" if seconds >= 60 else f"{seconds} s"
 
 
 async def _show_gpus(control: Control, run_id: str | None) -> None:

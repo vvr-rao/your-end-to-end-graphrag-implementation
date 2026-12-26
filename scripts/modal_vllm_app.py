@@ -120,7 +120,8 @@ def serve(*, run_id: str, api_key: str, repo: str, served_model: str,
             time.sleep(5)
 
     with modal.forward(PORT) as tunnel:
-        endpoint[run_id] = {"url": tunnel.url, "call": call_id, "state": "loading", "at": time.time()}
+        endpoint[run_id] = {"url": tunnel.url, "call": call_id, "state": "loading", "at": time.time(),
+                            "max_num_seqs": max_num_seqs}
         print(f"[yegi] container up {time.strftime('%H:%M:%S')}; starting vLLM", flush=True)
         proc = subprocess.Popen(cmd, env=env)
         threading.Thread(target=persist_compile_cache, daemon=True).start()
@@ -129,4 +130,5 @@ def serve(*, run_id: str, api_key: str, repo: str, served_model: str,
         try:
             return proc.wait()
         finally:
-            endpoint[run_id] = {"url": tunnel.url, "call": call_id, "state": "exited", "at": time.time()}
+            endpoint[run_id] = {"url": tunnel.url, "call": call_id, "state": "exited", "at": time.time(),
+                            "max_num_seqs": max_num_seqs}

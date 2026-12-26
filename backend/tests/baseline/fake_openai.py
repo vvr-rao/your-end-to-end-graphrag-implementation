@@ -31,6 +31,7 @@ class FakeOpenAI:
         self.requests: list[tuple[str, str]] = []
         self.open: list[tuple[str, str]] = []
         self.unexpected: list[str] = []
+        self.probes: list[str] = []  # models whose rate limits a plan asked for
         # A rented model's name -> the tasks it answers: the task is found from the request.
         self.rented: dict[str, list[str]] = {}
         self.before: Callable[[str], tuple[int, dict[str, Any]] | None] = lambda task: None
@@ -50,6 +51,8 @@ class FakeOpenAI:
                 try:
                     self.send_response(status)
                     self.send_header("Content-Type", "application/json")
+                    for name, value in RATE_LIMIT_HEADERS.items():  # what a high tier says (rate_gate.py reads them)
+                        self.send_header(name, value)
                     self.send_header("Content-Length", str(len(data)))
                     self.end_headers()
                     self.wfile.write(data)
@@ -79,6 +82,10 @@ class FakeOpenAI:
         return cut_off + self.requests[n:]
 
     def receive(self, body: dict[str, Any]) -> tuple[list[tuple[str, str]], int, dict[str, Any]]:
+        if _is_probe(body):  # the plan's rate-limit probe: not a request of the pipeline
+            with self._lock:
+                self.probes.append(body["model"])
+            return [], 200, _completion(body["model"], "hi")
         texts = body.get("input")
         task = EMBEDDING if texts is not None else body["model"]
         user = "" if texts is not None else next(
@@ -121,6 +128,17 @@ class FakeOpenAI:
         if reply == "@same_as_input":
             reply = user.split("INPUT:\n", 1)[1].split("\n\nReturn", 1)[0]
         return 200, _completion(task, reply)
+
+
+RATE_LIMIT_HEADERS = {"x-ratelimit-limit-tokens": "10000000", "x-ratelimit-remaining-tokens": "9990000",
+                      "x-ratelimit-limit-requests": "10000", "x-ratelimit-remaining-requests": "9990"}
+
+
+def _is_probe(body: dict[str, Any]) -> bool:
+    """backend/app/services/concurrency_sizing.py's probe: "hi", at most 16 tokens back."""
+    messages = body.get("messages") or []
+    return (len(messages) == 1 and messages[0].get("content") == "hi"
+            and (body.get("max_tokens") == 1 or body.get("max_completion_tokens") == 16))
 
 
 def _completion(task: str, reply: Any) -> dict[str, Any]:

@@ -61,7 +61,7 @@ async def ledger(models: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     get_settings.cache_clear()
     monkeypatch.setattr(budget, "_ledger", budget._Ledger())
     monkeypatch.setattr(supervised, "_State", type("_State", (), {
-        "waiting": 0, "parked": 0, "limit": None, "last_success": 0.0, "stopping": False}))
+        "waiting": 0, "parked": 0, "limit": None, "asked": 0, "lowered_at": 0.0, "last_success": 0.0, "stopping": False}))
 
     def stopped(kind: str, message: str, detail: str = "") -> None:
         supervised._State.stopping = False
@@ -384,7 +384,9 @@ async def test_outside_a_run_nothing_is_reserved(monkeypatch: pytest.MonkeyPatch
 
 def test_no_other_code_creates_a_client_of_a_paid_provider() -> None:
     """Each request must pass budget.charged, and the library must not repeat one by itself."""
-    allowed = {"llm_router.py", "embeddings.py", "table_extract.py"}
+    # concurrency_sizing.py: the plan's rate-limit probes (a few tokens per model). There is no
+    # run yet to reserve against; control.create records them in the run's ledger (step `plan`).
+    allowed = {"llm_router.py", "embeddings.py", "table_extract.py", "concurrency_sizing.py"}
     found = set()
     for path in (ROOT / "backend" / "app").rglob("*.py"):
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
@@ -470,7 +472,7 @@ async def test_a_worker_that_stopped_stops_its_parent(tmp_path: Path, monkeypatc
     monkeypatch.setenv("YEGI_RUN_DIR", str(tmp_path))
     monkeypatch.delenv("YEGI_BUDGET_RUN", raising=False)
     monkeypatch.setenv("GRAPHRAG_CACHE_ROOT", str(tmp_path / "cache"))
-    monkeypatch.setattr(supervised, "_State", type("_State", (), {"waiting": 0, "parked": 0, "stopping": False}))
+    monkeypatch.setattr(supervised, "_State", type("_State", (), {"waiting": 0, "parked": 0, "stopping": False, "limit": None, "asked": 0, "lowered_at": 0.0}))
     (tmp_path / supervised.PROBLEM).write_text('{"kind": "budget", "message": "no money"}', encoding="utf-8")
     (tmp_path / "a.pdf").write_bytes(b"x")
 

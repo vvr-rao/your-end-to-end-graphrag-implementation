@@ -228,6 +228,10 @@ class GpuSteps:
         self.models_path = folder / "models.rented.yaml"
         atomic_write_text(self.models_path, render(text, backend=endpoint.backend, flash=endpoint.model))
         self.env = {"MODELS_CONFIG_PATH": str(self.models_path)}
+        if endpoint.max_requests:  # the server's own most at once: the gate's ceiling (rate_gate.py)
+            from backend.app.services.rate_gate import GPU_MAX_ENV
+
+            self.env[GPU_MAX_ENV] = str(endpoint.max_requests)
         if endpoint.backend == "modal":
             self.env |= {"MODAL_LLM_BASE_URL": endpoint.base_url or "", "MODAL_LLM_API_KEY": key or ""}
 

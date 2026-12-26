@@ -79,6 +79,11 @@ export function RunPage() {
               <li key={s.name} className="flex items-start gap-2 text-sm">
                 <StageIcon status={s.status} />
                 <span className={s.status === "pending" ? "text-stone-400" : ""}>{s.name}</span>
+                {s.started_at && (
+                  <span className="text-xs text-stone-500" title="Wall time of this step">
+                    {took(s.started_at, s.finished_at)}
+                  </span>
+                )}
                 {s.attempts > 1 && <span className="text-xs text-stone-400">attempt {s.attempts}</span>}
                 {s.status === "failed" && s.problem && (
                   <span className="text-xs text-rose-700">{s.problem.message.split("\n")[0]}</span>
@@ -86,6 +91,7 @@ export function RunPage() {
               </li>
             ))}
           </ol>
+          <RequestsAtATime run={r} />
         </section>
         <section className="card space-y-3" aria-label="Costs">
           <h2 className="font-semibold">Costs</h2>
@@ -179,6 +185,60 @@ const pct = (v: number | null | undefined) => (v === null || v === undefined ? "
 
 /** The run's test set: how often the right documents and the expected text were
  * found, and every question with its answer. */
+/** Wall time of a step's last attempt, as "12 m 05 s"; a working step counts up to now. */
+export function took(start: string, end: string | null, now = Date.now()): string {
+  const seconds = Math.max(0, Math.round(((end ? Date.parse(end) : now) - Date.parse(start)) / 1000));
+  return seconds >= 60 ? `${Math.floor(seconds / 60)} m ${String(seconds % 60).padStart(2, "0")} s` : `${seconds} s`;
+}
+
+// The `concurrency:` settings each step uses (backend/app/ingestion/concurrency.py, USED_IN).
+const STEP_SETTINGS: Record<string, string[]> = {
+  "expand-ontology": ["summarization", "chunk_classification", "class_proposal", "dedup"],
+  "preview-subset": ["summarization"],
+  "register-documents": ["summarization"],
+  "extract-entities": ["entity_extraction"],
+  "load-tables": ["table_profile", "table_refine", "table_sql"],
+  "generate-artifacts": ["artifact_generation"],
+  "eval-questions": ["evaluation"],
+};
+
+function RequestsAtATime({ run }: { run: RunDetail }) {
+  const req = run.requests;
+  const working = run.stages.find((s) => s.status === "running")?.name;
+  if (!req || !working) return null;
+  const settings = STEP_SETTINGS[working.replace(/^test: /, "")] ?? [];
+  const values = settings.filter((k) => k in req.values);
+  const models = req.now && req.now.stage === working ? Object.entries(req.now.models) : [];
+  if (!values.length && !models.length) return null;
+  return (
+    <div className="mt-3 text-xs text-stone-600 space-y-1" role="region" aria-label="Requests at a time">
+      {!!values.length && (
+        <p>
+          Most at once this computer allows in {working}:{" "}
+          {values.map((k) => `${k.replace(/_/g, " ")} ${req.values[k]}`).join(", ")}
+        </p>
+      )}
+      {models.map(([model, m]) => {
+        const timed = Object.entries(m.measured ?? {}).map(
+          ([task, t]) => `${task} ${t.seconds} s and ${(t.tokens_in + t.tokens_out).toLocaleString()} tokens a request`,
+        );
+        return (
+          <p key={model}>
+            {model}: {m.in_flight} waiting for a reply, up to {m.allowed ?? "all"} at once now
+            {m.start != null && ` (started at ${m.start}`}
+            {m.start != null && m.target != null && `; 70% of its limits allows ${m.target}`}
+            {m.start != null && ")"}
+            {!!timed.length && `; measured: ${timed.join("; ")}`}
+            {m.refusals > 0 && <span className="text-amber-800">; {m.refusals} refused with 429</span>}
+            {m.reason && <span className="text-amber-800">; lowered because {m.reason}</span>}
+            {m.waiting_seconds > 0 ? `; next request in ${Math.ceil(m.waiting_seconds)} s` : ""}
+          </p>
+        );
+      })}
+    </div>
+  );
+}
+
 function EvaluationResults({ run }: { run: RunDetail }) {
   const q = useQuery({ queryKey: ["evaluation", run.id], queryFn: () => ingestion.evaluation(run.id), retry: false });
   if (q.error) return <p className="text-sm text-rose-700">{errorText(q.error)}</p>;

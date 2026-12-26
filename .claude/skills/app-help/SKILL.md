@@ -577,7 +577,13 @@ Once a folder is used, the later steps take matching flags (all listed below):
   `FinancialObservation`) are financial by definition. The classifier judges
   each table individually and skips non-financial ones, so a mixed corpus is
   safe. Retrieval never needs `--table-mining`.
-- **If the user asks why a run is slow:** run `uv run python scripts/tpm_check.py`
+- **If the user asks why a run is slow:** for a run of `cli ingest` or the web
+  app, concurrency is automatic: the plan (and `ingest status`, which shows each
+  step's wall time) lists every value and what limited it, and the run page
+  shows the number allowed now, measured request times and any 429s. Only the
+  account's limits (aimed at 70%) and this machine decide it; there is no
+  setting to raise. For commands run by hand,
+  run `uv run python scripts/tpm_check.py`
   first, then recommend raising concurrency. It reads each provider's rate-limit
   headers (OpenAI, Anthropic, Groq) and suggests a value per stage, bound by the
   tightest model among the tasks that stage runs, naming that task. It writes

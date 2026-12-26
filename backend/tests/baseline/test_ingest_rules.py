@@ -156,7 +156,7 @@ def run_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setenv("YEGI_RUN_DIR", str(tmp_path))
     monkeypatch.setattr(supervised, "_journals", {})
     monkeypatch.setattr(supervised, "_State", type("_State", (), {
-        "waiting": 0, "parked": 0, "limit": None, "last_success": 0.0, "stopping": False}))
+        "waiting": 0, "parked": 0, "limit": None, "asked": 0, "lowered_at": 0.0, "last_success": 0.0, "stopping": False}))
     monkeypatch.setenv("YEGI_OUTAGE_WAIT_SECONDS", "0")
     return tmp_path
 

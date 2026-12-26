@@ -71,6 +71,10 @@ export interface PlanAnswer {
   decisions?: Decision[];
   estimate_lines?: string[];
   readiness?: string[];
+  /** Requests at a time per setting, and what limited each ("class_proposal: 14, limited by gpt-x TPM 2M"). */
+  concurrency_lines?: string[];
+  /** Models whose rate limits could not be read, and why. */
+  not_measured?: Record<string, string>;
   not_used?: { path: string; reason: string }[];
   no_copy?: string | null;
   saved_limit?: number | null;
@@ -148,6 +152,34 @@ export interface RunDetail extends RunRow {
   gpus: Gpu[];
   items: Record<string, number>;
   folder: string;
+  /** Requests at a time: the run's values, and what the rate gates allow now while a step works. */
+  requests?: RequestsNow;
+}
+
+export interface RequestsNow {
+  values: Record<string, number>;
+  now: {
+    stage: string;
+    at: number;
+    models: Record<
+      string,
+      {
+        in_flight: number;
+        allowed: number | null;
+        asked: number;
+        /** The plan's start and the machine's ceiling; what the limits allow at 70% now. */
+        start?: number | null;
+        ceiling?: number | null;
+        target?: number | null;
+        reason: string;
+        refusals: number;
+        slowed: number;
+        raised?: number;
+        waiting_seconds: number;
+        measured?: Record<string, { n: number; seconds: number; tokens_in: number; tokens_out: number }>;
+      }
+    >;
+  } | null;
 }
 
 export interface OntologyClass {

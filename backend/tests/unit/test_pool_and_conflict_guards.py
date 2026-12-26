@@ -95,13 +95,17 @@ def test_pool_is_not_a_fixed_four():
 # Found 2026-09-27, before an end-to-end run, by checking rather than assuming.
 # ---------------------------------------------------------------------------
 
-def _fake_db_cfg(monkeypatch, db: dict, concurrency: dict | None = None):
+POOLER = "postgresql+asyncpg://postgres.ref:pw@aws-1-us-east-1.pooler.supabase.com:5432/postgres"
+LOCAL = "postgresql+asyncpg://ontologist:pw@postgres:5432/ontologist"
+
+
+def _fake_db_cfg(monkeypatch, db: dict, concurrency: dict | None = None, dsn: str = POOLER):
     from backend.app.db import engine as eng
 
     cfg = {"database": db, "concurrency": concurrency or {"entity_extraction": 64}}
     monkeypatch.setattr(
         eng, "get_settings",
-        lambda: type("S", (), {"app_config": cfg})(), raising=True,
+        lambda: type("S", (), {"app_config": cfg, "database_url": dsn})(), raising=True,
     )
     monkeypatch.setattr(eng, "_pool_minimum", 0, raising=False)
     return eng
@@ -197,3 +201,42 @@ def test_uncapped_stages_hold_no_session_across_an_await(path):
 
     walk(tree, False)
     assert not offenders, f"awaited inside session_scope in {path}: {offenders}"
+
+
+# ---------------------------------------------------------------------------
+# M7e: the pin is the POOLED server's budget. A plain Postgres (the compose one)
+# is bounded by its own max_connections, which the run's plan reads.
+# ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize("dsn, pooled", [
+    (POOLER, True),
+    ("postgresql+asyncpg://postgres:pw@db.abc.supabase.co:5432/postgres", True),
+    ("postgresql+asyncpg://u:pw@pgbouncer.internal:6543/app", True),
+    ("postgresql+asyncpg://u:pw@my-pooler.example.org:5432/app", True),
+    (LOCAL, False),
+    ("postgresql+asyncpg://u:pw@localhost:5432/yegi_test", False),
+])
+def test_only_a_pooled_server_is_pinned(monkeypatch, dsn, pooled):
+    eng = _fake_db_cfg(monkeypatch, {"pool_size": 10, "max_overflow": 2}, dsn=dsn)
+    assert eng.is_pooled_server() is pooled
+    assert eng.configured_pool_ceiling() == (12 if pooled else None)
+
+
+def test_a_plain_postgres_gets_the_pool_the_run_asks_for(monkeypatch):
+    """No 12 from config.yaml, and no 64 of ours: the run's plan sized it from
+    the server's max_connections."""
+    eng = _fake_db_cfg(monkeypatch, {"pool_size": 10, "max_overflow": 2, "pool_timeout": 60},
+                       concurrency={"evaluation": 150}, dsn=LOCAL)
+    monkeypatch.setattr(eng, "_asyncpg_args", lambda dsn: (dsn, {}))
+    eng.get_engine.cache_clear()
+    try:
+        assert eng.set_pool_minimum(200) is True
+        assert eng.pool_capacity() >= 200
+    finally:
+        eng.get_engine.cache_clear()
+        monkeypatch.setattr(eng, "_pool_minimum", 0, raising=False)
+
+
+def test_pooled_server_marked_in_config(monkeypatch):
+    eng = _fake_db_cfg(monkeypatch, {"pooled": True, "pool_size": 10, "max_overflow": 2}, dsn=LOCAL)
+    assert eng.is_pooled_server() and eng.configured_pool_ceiling() == 12
