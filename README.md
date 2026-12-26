@@ -1396,8 +1396,8 @@ Why this split: on a 17-document + 3-table end-to-end run, Terra (no reasoning) 
 
 **Groq + OpenAI preset** (`config/models.example.yaml`, 2026-12-26). `llama-3.3-70b-versatile` is no longer served by Groq. The preset now runs 16 tasks on Groq. Each Groq model replayed the OpenAI preset's recorded requests on `examples/live-small`, and a task moved when its agreement with OpenAI reached about 0.85 of OpenAI's agreement with itself and every reply was usable:
 
-- `qwen/qwen3.8-27b` (reasoning off, 16k output maximum): `chunk_classification`, `compact_description`, `classification_audit`, `concept_extract`, `relationship_extract`, `table_verify`, `table_concept_map`, `geographic_containment`, `question_parse`.
-- `openai/gpt-oss-120b` (reasoning low): `match_dedup`, which needs its 64k output, `source_class_relation_judge`, `concept_head_judge`, `endpoint_class_review`, `table_lookups`, `entity_extract`, `concept_kind_judge`.
+- `qwen/qwen3.8-27b` (reasoning off, 16k output maximum): `chunk_classification`, `compact_description`, `classification_audit`, `relationship_extract`, `table_verify`, `table_concept_map`, `geographic_containment`, `question_parse`.
+- `openai/gpt-oss-120b` (reasoning low): `match_dedup`, which needs its 64k output, `source_class_relation_judge`, `concept_head_judge`, `endpoint_class_review`, `table_lookups`, `entity_extract`, `concept_kind_judge`, and `concept_extract`, which stays on `entity_extract`'s model.
 - Everything else stays on OpenAI. `class_proposal`, `table_profile`, `table_refine` and the relationship checks agreed clearly less. `table_query_select` agreed, but large table catalogs come close to Groq's 131k context. Tasks the small corpus never called were not measured.
 
 Groq replies were 2–15× faster per call. They are not always cheaper: qwen3.8-27b costs $0.80 / $4.00 per million tokens, about 8× `gpt-6-luna`.

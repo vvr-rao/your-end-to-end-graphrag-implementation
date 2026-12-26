@@ -196,9 +196,9 @@
   },
   "concept_extract": {
    "max_tokens": 16384,
-   "model": "qwen/qwen3.8-27b",
+   "model": "openai/gpt-oss-120b",
    "provider": "groq",
-   "reasoning_effort": "none",
+   "reasoning_effort": "low",
    "response_format": "json_object",
    "temperature": 0.0,
    "timeout": 820
@@ -651,7 +651,7 @@
    "reasoning_effort": "none",
    "response_format": "json_object",
    "temperature": 0.0,
-   "timeout": 600
+   "timeout": 900
   }
  }
 }

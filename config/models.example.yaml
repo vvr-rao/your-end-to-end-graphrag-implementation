@@ -15,12 +15,13 @@
 # of them; a task moved when its agreement was at least ~0.85 of OpenAI's and
 # every reply was usable):
 #   qwen/qwen3.8-27b (reasoning off, 16k output max): chunk_classification,
-#     compact_description, classification_audit, concept_extract,
-#     relationship_extract, table_verify, table_concept_map,
+#     compact_description, classification_audit, relationship_extract,
+#     table_verify, table_concept_map,
 #     geographic_containment, question_parse
 #   openai/gpt-oss-120b (reasoning low, 64k output max): match_dedup (needs the
 #     64k output), source_class_relation_judge, concept_head_judge,
-#     endpoint_class_review, table_lookups, entity_extract, concept_kind_judge
+#     endpoint_class_review, table_lookups, entity_extract, concept_kind_judge,
+#     concept_extract (kept on entity_extract's model)
 # Kept on OpenAI because both Groq models agreed clearly less than OpenAI with
 # itself: class_proposal, table_profile, table_refine, relationship_verify,
 # relationship_orphan_check, artifact_chunk_extract_with_entities,
@@ -339,8 +340,9 @@ tasks:
   # kind of menu. Kept aligned rather than split across tiers.
   concept_extract:
     provider: groq
-    model: qwen/qwen3.8-27b
-    reasoning_effort: none
+    # Kept on entity_extract's model (test_concept_extraction pins the pair).
+    model: openai/gpt-oss-120b
+    reasoning_effort: low
     timeout: 820
     temperature: 0.0
     max_tokens: 16384
@@ -752,7 +754,7 @@ tasks:
     provider: groq
     model: qwen/qwen3.8-27b
     reasoning_effort: none
-    timeout: 600
+    timeout: 900  # not streamed on Groq: 16384 tokens at the slowest 20 tok/s
     temperature: 0.0
     max_tokens: 16384
     response_format: json_object
