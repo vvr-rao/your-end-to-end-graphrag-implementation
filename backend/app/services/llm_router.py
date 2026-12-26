@@ -19,13 +19,16 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, Protocol
 
+import anthropic
+import groq
+import openai
 import tenacity
 from anthropic import AsyncAnthropic
 from groq import AsyncGroq
 from openai import AsyncOpenAI
 
 from backend.app.core.config import Settings, get_settings
-from backend.app.services import budget, retry_policy, supervised
+from backend.app.services import budget, rate_gate, retry_policy, supervised
 from backend.app.services.prices import price_of
 from backend.app.services.token_budget import count_tokens
 
@@ -223,6 +226,12 @@ def effective_max_tokens(model: str, requested: int, prompt_tokens: int) -> int:
     return max(1, cap)
 
 
+class RateLimitedTooLongError(RuntimeError):
+    """The provider refused a request over its rate limit for longer than
+    `defaults.retries.rate_limit_patience_seconds`, although fewer were sent.
+    `cli ingest` pauses the run on it (never fails it)."""
+
+
 class PromptTooLargeError(ValueError):
     """The rendered prompt cannot fit the model's context window.
 
@@ -298,7 +307,9 @@ class OpenAIProvider:
         # 180s timeout that is ~45 minutes spent on one call, invisible from
         # outside because SDK retries are silent -- an `attempt=1/5` log line
         # covered three requests. tenacity is the single retry authority.
-        self._client = AsyncOpenAI(api_key=api_key, max_retries=0)
+        # Every reply's rate-limit headers reach backend/app/services/rate_gate.py.
+        self._client = AsyncOpenAI(api_key=api_key, max_retries=0,
+                                   http_client=openai.DefaultAsyncHttpxClient(event_hooks=rate_gate.hooks()))
 
     async def chat(
         self,
@@ -401,7 +412,8 @@ class OpenAIProvider:
 
 class GroqProvider:
     def __init__(self, api_key: str) -> None:
-        self._client = AsyncGroq(api_key=api_key, max_retries=0)  # see OpenAIProvider
+        self._client = AsyncGroq(api_key=api_key, max_retries=0,  # see OpenAIProvider
+                                 http_client=groq.DefaultAsyncHttpxClient(event_hooks=rate_gate.hooks()))
 
     async def chat(
         self,
@@ -515,7 +527,8 @@ def _strip_json_fences(text: str) -> str:
 
 class AnthropicProvider:
     def __init__(self, api_key: str) -> None:
-        self._client = AsyncAnthropic(api_key=api_key, max_retries=0)  # see OpenAIProvider
+        self._client = AsyncAnthropic(api_key=api_key, max_retries=0,  # see OpenAIProvider
+                                      http_client=anthropic.DefaultAsyncHttpxClient(event_hooks=rate_gate.hooks()))
 
     async def count_tokens(self, *, model: str, text: str) -> int:
         """The model's own token count for ``text`` (free endpoint, no output)."""
@@ -1062,14 +1075,38 @@ class LLMRouter:
                              writes_cache=bool(cache_prefix))
         started = time.monotonic()
 
+        gate = rate_gate.gate(provider_name, model)
+
+        async def once() -> ChatResult:
+            # Fewer at once while the provider is near its rate limit (rate_gate.py).
+            async with gate:
+                mark = rate_gate.CURRENT.set(gate)
+                try:
+                    reply = await budget.charged(quote, lambda: provider.chat(**kwargs), _used)
+                except Exception as exc:
+                    if rate_gate.is_rate_limited(exc):
+                        gate.rate_limited(retry_policy.retry_after(exc))
+                    raise
+                finally:
+                    rate_gate.CURRENT.reset(mark)
+            gate.recover()
+            return reply
+
         async def send() -> ChatResult:
             nonlocal started
-            async for attempt in self._make_retryer(task, provider_name, model):
-                with attempt:
-                    started = time.monotonic()
-                    reply = await budget.charged(quote, lambda: provider.chat(**kwargs), _used)
-                    reply.attempts = attempt.retry_state.attempt_number
-                    return reply
+            try:
+                async for attempt in self._make_retryer(task, provider_name, model):
+                    with attempt:
+                        started = time.monotonic()
+                        reply = await once()
+                        reply.attempts = attempt.retry_state.attempt_number
+                        return reply
+            except Exception as exc:
+                if rate_gate.is_rate_limited(exc):
+                    raise RateLimitedTooLongError(
+                        f"{provider_name}/{model} kept refusing requests over its rate limit for "
+                        f"{self._retry.get('rate_limit_patience_seconds', 3600)} s ({task})") from exc
+                raise
             raise RuntimeError(f"LLM call for task '{task}' exhausted retries")
 
         # In a run of `cli ingest`, a reply this run already paid for is used again.
@@ -1251,6 +1288,11 @@ class LLMRouter:
         self, task: str = "", provider: str = "", model: str = ""
     ) -> tenacity.AsyncRetrying:
         max_attempts = int(self._retry.get("max_attempts", 5))
+        # A refusal for the rate limit is not a failure of the request: it is
+        # tried again (more slowly, see rate_gate.py) for up to
+        # `rate_limit_patience_seconds`, and does not count towards max_attempts.
+        patience = float(self._retry.get("rate_limit_patience_seconds", 3600))
+        failures = {"other": 0, "limited_since": None}
 
         def _log_retry(retry_state: tenacity.RetryCallState) -> None:
             # Surface otherwise-silent transient failures + backoff — especially
@@ -1260,14 +1302,29 @@ class LLMRouter:
             # config (Python's last-resort handler prints WARNING+ to stderr).
             exc = retry_state.outcome.exception() if retry_state.outcome else None
             sleep_s = getattr(retry_state.next_action, "sleep", 0.0)
+            if rate_gate.is_rate_limited(exc):
+                log.warning("rate limited task=%s provider=%s model=%s try=%d wait=%.1fs (sending fewer at once; "
+                            "not counted as a failed attempt)", task, provider, model, retry_state.attempt_number,
+                            sleep_s)
+                return
             log.warning(
                 "retry task=%s provider=%s model=%s attempt=%d/%d err=%s wait=%.1fs",
-                task, provider, model, retry_state.attempt_number, max_attempts,
+                task, provider, model, failures["other"], max_attempts,
                 (f"{type(exc).__name__}: {exc}"[:160] if exc else "?"), sleep_s,
             )
 
+
+        def _stop(retry_state: tenacity.RetryCallState) -> bool:
+            exc = retry_state.outcome.exception() if retry_state.outcome else None
+            if rate_gate.is_rate_limited(exc):
+                since = failures["limited_since"] = failures["limited_since"] or time.monotonic()
+                return time.monotonic() - since >= patience
+            failures["limited_since"] = None
+            failures["other"] += 1
+            return failures["other"] >= max_attempts
+
         return tenacity.AsyncRetrying(
-            stop=tenacity.stop_after_attempt(max_attempts),
+            stop=_stop,
             wait=_wait_as_told(tenacity.wait_exponential(
                 multiplier=float(self._retry.get("initial_wait_seconds", 1)),
                 max=float(self._retry.get("max_wait_seconds", 30)),

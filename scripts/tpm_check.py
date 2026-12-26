@@ -41,133 +41,36 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+# The sizing itself lives in the backend, so `cli ingest` sizes every run with it.
 from backend.app.core.config import get_settings  # noqa: E402
-from backend.app.services.llm_router import (  # noqa: E402
-    _openai_uses_completion_tokens,
+from backend.app.services import concurrency_sizing as _sizing
+from backend.app.services.concurrency_sizing import (  # noqa: F401
+    _PAGE_VISION_MAX,
+    _PAGE_VISION_MB,
+    _RESERVE_MB,
+    _TABLE_WORKER_MB,
+    _TABLE_WORKERS_MAX,
+    INPUT_TOKENS_PER_CALL,
+    LARGE_CALL_CAP,
+    LARGE_CALL_TASKS,
+    MAX_SUGGESTION,
+    OUTPUT_TOKENS_PER_CALL,
+    PHASE2_STAGES,
+    QUESTION_CALLS,
+    QUESTION_STRUCTURED_CALLS,
+    QUESTIONS_PER_WORKER_MINUTE,
+    STAGE_TASKS,
+    STRUCTURED_ONLY_TASKS,
+    TARGET_UTILISATION,
+    TYPICAL_CALL_TOKENS,
+    _num,
+    call_shape,
+    probe,
+    question_bound,
+    suggest,
+    suggest_why,
+    table_concurrency_for_budget,
 )
-
-# Stay well under the ceiling: bursts, retries and other traffic share the bucket.
-TARGET_UTILISATION = 0.25
-
-
-def _num(v) -> int | None:
-    if v is None:
-        return None
-    s = str(v).strip()
-    try:
-        return int(s)
-    except ValueError:
-        pass
-    mult = {"k": 1_000, "m": 1_000_000}
-    if s and s[-1].lower() in mult:
-        try:
-            return int(float(s[:-1]) * mult[s[-1].lower()])
-        except ValueError:
-            return None
-    return None
-
-
-# Every concurrency knob that bounds LLM calls, and the models.yaml tasks that
-# run under it. A stage is sized by the TIGHTEST of its tasks: one semaphore
-# covers all of them, so a mini-model stage that also makes gpt-4.1 calls
-# (extract-entities' orphan check; generate-artifacts' Insight / rollup) can
-# only go as wide as gpt-4.1 allows.
-#
-# test_tpm_check.py asserts every task listed here exists in the shipped
-# models presets, and that every task the stage's own modules call is listed.
-STAGE_TASKS: dict[str, tuple[str, ...]] = {
-    "summarization": (
-        "evaluated_summary_chunk", "summary_question_gen", "summary_evaluate",
-        "summary_revise", "document_subject",
-    ),
-    "chunk_classification": ("chunk_classification",),
-    "class_proposal": ("class_proposal",),
-    "dedup": ("match_dedup", "class_synonym_judge"),
-    "table_mining": ("table_concept_grouping",),
-    # prune-expand / extract-entities --structured-data: the table_profile
-    # semaphore (concurrency.table_profile). table_refine / table_verify /
-    # table_concept_map run one table at a time after loading -- no knob.
-    "table_profile": ("table_profile", "table_lookups"),
-    "entity_extraction": (
-        "entity_extract", "concept_extract", "entity_validate",
-        "relationship_extract", "relationship_verify",
-        "relationship_orphan_check", "relationship_repair",
-    ),
-    "artifact_generation": (
-        "artifact_chunk_extract", "artifact_chunk_extract_with_entities",
-        "artifact_document_summary", "insight_gen",
-        "artifact_merge", "artifact_merge_evaluate", "artifact_merge_revise",
-        "summary_merge", "summary_merge_evaluate", "summary_merge_revise",
-    ),
-    # evaluate-queries and eval-questions: questions traced at once.
-    "evaluation": (
-        "judge_comprehensiveness", "judge_no_hallucination",
-        "judge_gap_detection", "judge_consistency",
-        "question_parse", "question_relations", "query_decompose", "entity_probes",
-        "answer_simple_qa", "answer_deep_research", "table_query_select",
-    ),
-}
-
-# Stages that touch Postgres. They are sized by TPM/RPM like the rest; the DB
-# only bounds the POOL (see db_pool_report), except for `_POOL_BOUND_STAGES`.
-PHASE2_STAGES = ("entity_extraction", "artifact_generation", "evaluation")
-
-# The rough input side of one call (a source window plus the prompt).
-INPUT_TOKENS_PER_CALL = 12_000
-# A task's typical reply when nothing better is known.
-OUTPUT_TOKENS_PER_CALL = 3_000
-MAX_SUGGESTION = 128
-# Typical (input, output) tokens per call, rounded up from the per-task cost
-# reports of the GPT-6 and Claude 5.5 runs of 2026-11-25/26 (router
-# `by_task` in_tokens / out_tokens means; replies include thinking). Sizing
-# uses min(max_tokens, typical output): `max_tokens` is a CEILING -- the
-# Claude 5.5 preset sets 64,000 on every chat task because thinking counts
-# against it -- and sizing on the ceiling suggested 1-3 workers for every
-# Anthropic stage. A task missing here uses INPUT/OUTPUT_TOKENS_PER_CALL.
-TYPICAL_CALL_TOKENS: dict[str, tuple[int, int]] = {
-    "class_proposal": (28_000, 12_000),
-    "match_dedup": (20_000, 12_000),
-    "table_profile": (10_000, 10_000),
-    "table_refine": (14_000, 10_000),
-    "table_verify": (12_000, 4_000),
-    "table_query_select": (100_000, 1_000),   # carries the candidate catalogs
-    "answer_simple_qa": (30_000, 1_500),
-    "question_parse": (3_000, 300),
-    "question_relations": (3_000, 400),
-    "query_decompose": (2_000, 200),
-    "entity_probes": (2_000, 200),
-    "answer_deep_research": (40_000, 6_000),
-    "evaluated_summary_chunk": (12_000, 8_000),
-    "summary_revise": (12_000, 8_000),
-}
-# One QUESTION (eval-questions, evaluate-queries, a live query) is a chain of
-# calls, not one call: measured 2026-12-05 on gpt-6 (OpenAI preset), simple_qa
-# without tables: parse + relations + decompose (+ entity probes) + the answer,
-# ~26k input tokens, ~12 s per question when nothing else runs -> one worker
-# finishes ~5 questions a minute. A data-table question adds the selector twice
-# (proposal + preview round). The `evaluation` stage is also bounded by that
-# per-question load, so a lower-tier key is not told to run 30 at once.
-QUESTION_CALLS: dict[str, int] = {
-    "question_parse": 1, "question_relations": 1, "query_decompose": 1,
-    "entity_probes": 1, "answer_simple_qa": 1,
-}
-QUESTION_STRUCTURED_CALLS: dict[str, int] = {"table_query_select": 2}
-QUESTIONS_PER_WORKER_MINUTE = 5
-
-# Tasks whose replies are LARGE (thousands of tokens of JSON per call).
-# Many such calls at once throttle even with TPM to spare -- measured on
-# gpt-4.1 at 32k output: the safe range was 12-16, where TPM alone would
-# suggest 128 on a 30M-TPM account. Raise past this only incrementally,
-# watching for 429s.
-LARGE_CALL_TASKS = frozenset({"class_proposal", "match_dedup", "table_profile", "table_refine"})
-LARGE_CALL_CAP = 16
-
-
-def call_shape(task: str, spec: dict) -> tuple[int, int, bool]:
-    """(input tokens, expected output tokens, large) for one call of `task`."""
-    tin, tout = TYPICAL_CALL_TOKENS.get(task, (INPUT_TOKENS_PER_CALL, OUTPUT_TOKENS_PER_CALL))
-    cap = int(spec.get("max_tokens") or 8192)
-    return tin, min(cap, tout), task in LARGE_CALL_TASKS
 
 
 def _task_specs() -> dict[str, dict]:
@@ -187,182 +90,10 @@ def _models_in_use() -> list[tuple[str, str]]:
     return seen
 
 
-async def _probe_openai_compatible(client, provider: str, model: str) -> dict:
-    # gpt-5.x / o-series reject `max_tokens` and non-default temperature.
-    #
-    # They are also REASONING models: a budget of 1 is spent entirely on
-    # reasoning tokens and the call 400s with "Could not finish the message
-    # because max_tokens or model output limit was reached", so the probe used
-    # to report gpt-5.x as an error and silently omit its TPM/RPM from the gate
-    # -- which matters, because summary_merge (the Summary rollup that runs in
-    # generate-artifacts even without --rollup) is one of them. 16 is enough to
-    # get a reply and still costs ~nothing. Measured 2026-09-27: gpt-5.4 then
-    # reports 40M TPM / 15k RPM.
-    kw = ({"max_completion_tokens": 16}
-          if provider == "openai" and _openai_uses_completion_tokens(model)
-          else {"max_tokens": 1})
-    raw = await client.chat.completions.with_raw_response.create(
-        model=model, messages=[{"role": "user", "content": "hi"}], **kw,
-    )
-    h = raw.headers
-    return {
-        "tpm": _num(h.get("x-ratelimit-limit-tokens")),
-        # Groq's x-ratelimit-limit-requests is per DAY, not per minute --
-        # dividing it as RPM would overstate headroom 1440x. Leave RPM unknown.
-        "rpm": None if provider == "groq" else _num(h.get("x-ratelimit-limit-requests")),
-    }
-
-
-async def _probe_anthropic(client, model: str) -> dict:
-    raw = await client.messages.with_raw_response.create(
-        model=model, max_tokens=1, messages=[{"role": "user", "content": "hi"}],
-    )
-    h = raw.headers
-    # Anthropic meters input and output tokens separately (ITPM / OTPM).
-    return {
-        "itpm": _num(h.get("anthropic-ratelimit-input-tokens-limit")),
-        "otpm": _num(h.get("anthropic-ratelimit-output-tokens-limit")),
-        "tpm": _num(h.get("anthropic-ratelimit-tokens-limit")),
-        "rpm": _num(h.get("anthropic-ratelimit-requests-limit")),
-    }
-
-
-async def probe(provider: str, model: str) -> dict:
-    """One tiny call; returns the model's limits, or an `error`."""
-    s = get_settings()
-    row: dict = {"provider": provider, "model": model}
-    try:
-        if provider == "openai":
-            if not s.openai_api_key:
-                return {**row, "error": "OPENAI_API_KEY not set"}
-            from openai import AsyncOpenAI
-            client = AsyncOpenAI(api_key=s.openai_api_key, max_retries=0)
-            row.update(await _probe_openai_compatible(client, provider, model))
-        elif provider == "groq":
-            if not s.groq_api_key:
-                return {**row, "error": "GROQ_API_KEY not set"}
-            from groq import AsyncGroq
-            client = AsyncGroq(api_key=s.groq_api_key, max_retries=0)
-            row.update(await _probe_openai_compatible(client, provider, model))
-        elif provider == "anthropic":
-            if not s.anthropic_api_key:
-                return {**row, "error": "ANTHROPIC_API_KEY not set"}
-            from anthropic import AsyncAnthropic
-            client = AsyncAnthropic(api_key=s.anthropic_api_key, max_retries=0)
-            row.update(await _probe_anthropic(client, model))
-        elif provider == "deepinfra":
-            # Dedicated deployments have no rate limit (GPUs are rented), and
-            # serverless sends no limit headers. Sized by deepinfra_sizing.py.
-            return {**row, "error": "no limit headers: use deepinfra_sizing.py"}
-        else:
-            return {**row, "error": f"unknown provider {provider!r}"}
-    except Exception as exc:
-        return {**row, "error": f"{type(exc).__name__}: {str(exc)[:70]}"}
-    return row
-
-
-def suggest(limits: dict, output_tokens: int, input_tokens: int = INPUT_TOKENS_PER_CALL,
-            large: bool = False) -> int | None:
-    """Workers one model's limits support for calls of this shape.
-
-    Assumes each worker issues about one call a minute (heavy calls take tens
-    of seconds) and aims at 25% of the limit, leaving room for bursts, retries
-    and other traffic on the same key. Returns None when no token limit is
-    known -- an unknown limit must not look like an unlimited one.
-    """
-    per_call = input_tokens + output_tokens
-    bounds: list[int] = []
-    if limits.get("itpm"):
-        bounds.append(int(limits["itpm"] * TARGET_UTILISATION / max(1, input_tokens)))
-    if limits.get("otpm"):
-        bounds.append(int(limits["otpm"] * TARGET_UTILISATION / max(1, output_tokens)))
-    if limits.get("tpm") and not (limits.get("itpm") or limits.get("otpm")):
-        bounds.append(int(limits["tpm"] * TARGET_UTILISATION / per_call))
-    if not bounds:
-        return None
-    if limits.get("rpm"):
-        bounds.append(int(limits["rpm"] * TARGET_UTILISATION))
-    if large:
-        bounds.append(LARGE_CALL_CAP)
-    return max(1, min(min(bounds), MAX_SUGGESTION))
-
-
-# Tasks that only run when structured data (data tables) is in use. The table
-# selector's ~100k-token prompt would otherwise bind `evaluation` for users who
-# never load a table.
-STRUCTURED_ONLY_TASKS = frozenset({"table_query_select"})
-
-
 def stage_suggestions(limits_by_model: dict[tuple[str, str], dict],
                       structured: bool = True) -> dict[str, dict]:
-    """Per stage: the suggestion and the task/model that binds it.
-    `structured=False` leaves out STRUCTURED_ONLY_TASKS."""
-    specs = _task_specs()
-    out: dict[str, dict] = {}
-    for stage, tasks in STAGE_TASKS.items():
-        best: dict | None = None
-        unknown: list[str] = []
-        for t in tasks:
-            spec = specs.get(t)
-            if not spec or (not structured and t in STRUCTURED_ONLY_TASKS):
-                continue  # task not routed in this preset / not in use
-            key = (spec.get("provider"), spec.get("model"))
-            lim = limits_by_model.get(key) or {}
-            tin, tout, large = call_shape(t, spec)
-            n = None if lim.get("error") else suggest(lim, tout, tin, large)
-            if n is None:
-                unknown.append(f"{t} ({key[0]}/{key[1]})")
-                continue
-            if best is None or n < best["value"]:
-                best = {"value": n, "task": t, "provider": key[0], "model": key[1]}
-        if stage == "evaluation":
-            q = question_bound(limits_by_model, specs, structured)
-            if q and (best is None or q["value"] < best["value"]):
-                best = q
-        out[stage] = {**(best or {"value": None}), "unknown": unknown}
-    return out
-
-
-def question_bound(limits_by_model: dict[tuple[str, str], dict], specs: dict,
-                   structured: bool = True) -> dict | None:
-    """Questions at once that each model's limits carry, when one worker runs
-    QUESTIONS_PER_WORKER_MINUTE whole questions a minute (every call of the
-    chain, per model). None when no model of the chain has a known limit."""
-    calls = dict(QUESTION_CALLS)
-    if structured:
-        calls.update(QUESTION_STRUCTURED_CALLS)
-    per_model: dict[tuple[str, str], list[int]] = {}
-    for task, n in calls.items():
-        spec = specs.get(task)
-        if not spec:
-            continue
-        tin, tout, _ = call_shape(task, spec)
-        acc = per_model.setdefault((spec.get("provider"), spec.get("model")), [0, 0, 0])
-        acc[0] += n * tin
-        acc[1] += n * tout
-        acc[2] += n
-    best: dict | None = None
-    for key, (tin, tout, reqs) in per_model.items():
-        lim = limits_by_model.get(key) or {}
-        if lim.get("error"):
-            continue
-        rate = QUESTIONS_PER_WORKER_MINUTE
-        bounds = []
-        if lim.get("itpm"):
-            bounds.append(lim["itpm"] * TARGET_UTILISATION / max(1, tin * rate))
-        if lim.get("otpm"):
-            bounds.append(lim["otpm"] * TARGET_UTILISATION / max(1, tout * rate))
-        if lim.get("tpm") and not (lim.get("itpm") or lim.get("otpm")):
-            bounds.append(lim["tpm"] * TARGET_UTILISATION / max(1, (tin + tout) * rate))
-        if not bounds:
-            continue
-        if lim.get("rpm"):
-            bounds.append(lim["rpm"] * TARGET_UTILISATION / max(1, reqs * rate))
-        n = max(1, min(int(min(bounds)), MAX_SUGGESTION))
-        if best is None or n < best["value"]:
-            best = {"value": n, "task": "one whole question (parse ... answer)",
-                    "provider": key[0], "model": key[1]}
-    return best
+    """Per stage: the suggestion and the task/model that binds it."""
+    return _sizing.stage_suggestions(limits_by_model, structured, specs=_task_specs(), stages=STAGE_TASKS)
 
 
 def apply_concurrency(path: Path, values: dict[str, int]) -> list[str]:
@@ -547,37 +278,6 @@ def _has_swap() -> bool:
     except Exception:
         pass
     return False
-
-
-# Measured on this project: one table_extract_worker subprocess (125-page
-# pharma label, vision ON) peaks around 152 MB RSS. 200 MB is that plus margin,
-# since a PDF with large page rasters costs several times the average.
-_TABLE_WORKER_MB = 200
-# Never plan to consume the last of RAM: the pipeline itself, Postgres client
-# buffers and the OS page cache all need room, and on a swapless box an OOM is
-# a hard kill rather than a slowdown.
-_RESERVE_MB = 600
-# Whole-page vision calls in flight inside ONE worker
-# (concurrency.table_page_vision). A waiting call holds its base64 page PNG
-# (~0.05 MB at 150 dpi) plus request/response buffers; pages are rendered one
-# at a time per worker, so the ~51 MB render spike does not multiply. 5 MB per
-# call is that with a wide margin. Capped at 8: serverless Qwen3-VL kept ~33
-# tok/s per stream at 8 in flight (2026-10-24), not measured beyond.
-_PAGE_VISION_MB = 5
-_PAGE_VISION_MAX = 8
-_TABLE_WORKERS_MAX = 8
-
-
-def table_concurrency_for_budget(budget_mb: int) -> tuple[int, int]:
-    """(concurrency.table_extraction, concurrency.table_page_vision) for a
-    memory budget. Each worker costs _TABLE_WORKER_MB plus _PAGE_VISION_MB per
-    page call it keeps in flight; the most pages per worker that still leave
-    room for one worker wins, then as many such workers as fit."""
-    for pages in (_PAGE_VISION_MAX, 4, 2, 1):
-        workers = budget_mb // (_TABLE_WORKER_MB + pages * _PAGE_VISION_MB)
-        if workers >= 1:
-            return min(_TABLE_WORKERS_MAX, workers), pages
-    return 1, 1
 
 
 # --------------------------------------------------------------------------- #

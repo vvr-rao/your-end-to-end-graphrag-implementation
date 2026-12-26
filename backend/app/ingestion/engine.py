@@ -47,12 +47,14 @@ from backend.app.ingestion.stages import (
     new_documents,
     table_metadata_files,
 )
-from backend.app.services import supervised
+from backend.app.services import rate_gate, supervised
 
 _DATABASE_LOST = re.compile(
     r"ConnectionRefusedError|ConnectionDoesNotExistError|CannotConnectNow|TooManyConnections|EMAXCONN|"
     r"connection was closed in the middle|Connect call failed|the database system is|DeadlockDetected|"
     r"SerializationError", re.I)
+# A stage that still met the rate limit after an hour of retries (rate_gate.py slows it down first).
+_RATE_LIMITED = re.compile(r"RateLimitedTooLongError")
 _DISK_FULL = re.compile(r"No space left on device|DiskFullError|could not extend file|not enough space on the disk", re.I)
 DATABASE_TRIES = 5
 
@@ -410,13 +412,18 @@ class Engine:
         tail = _tail(log)
         if _DISK_FULL.search(tail):
             return {"kind": "disk", "message": "The disk is full. Free some space, then resume."}
+        if _RATE_LIMITED.search(tail):
+            return {"kind": "rate_limit", "message": "The provider kept refusing requests over its rate limit for an "
+                                                     "hour, although fewer were sent each time. Finished work is saved; "
+                                                     "resume later. If other programs use the same key, set a cap in "
+                                                     "Settings > Concurrency."}
         if _DATABASE_LOST.search(tail):
             return {"kind": "database", "message": "The database does not answer. Check that it runs, then resume."}
         last = next((line for line in reversed(tail.splitlines()) if line.strip()), "no output")
         return {"kind": "error", "message": f"The command ended with an error: {last.strip()[:500]}"}
 
     async def _execute(self, name: str, command: list[str], c: Context, log: Path) -> int:
-        for leftover in (supervised.PROBLEM, supervised.REPORT):
+        for leftover in (supervised.PROBLEM, supervised.REPORT, rate_gate.STATUS_FILE):
             (self.folder / leftover).unlink(missing_ok=True)
         log.parent.mkdir(parents=True, exist_ok=True)
         documents = self.state["test_documents"] if c.test and "test_documents" in self.state else self.plan["files"]
@@ -739,7 +746,8 @@ class Engine:
 # are mounted, what was shown about the run. Anything else that changes after the
 # test makes its results stale.
 _NOT_RESULTS = frozenset({"max_cost_usd", "sources", "estimate", "gpu", "readiness", "sample", "decisions",
-                          "figures", "limits", "quota_bytes", "batch_size", "accept_ontologies", "output"})
+                          "figures", "limits", "quota_bytes", "batch_size", "accept_ontologies", "output",
+                          "concurrency"})
 
 
 def results_fingerprint(plan: dict[str, Any], folder: Path) -> str:
@@ -755,7 +763,7 @@ def results_fingerprint(plan: dict[str, Any], folder: Path) -> str:
     return hashlib.sha256(json.dumps([used, config, models], sort_keys=True, default=str).encode()).hexdigest()
 
 
-_PAUSE = {"gpu", "credit", "key", "model", "outage", "request", "budget", "price", "memory", "killed", "disk",
+_PAUSE = {"gpu", "credit", "key", "model", "outage", "request", "budget", "price", "memory", "killed", "disk", "rate_limit",
           "database", "source"}
 
 

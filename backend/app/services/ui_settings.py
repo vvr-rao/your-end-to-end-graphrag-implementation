@@ -27,8 +27,9 @@ PROFILE, CHAT, INGESTION = "profile", "chat", "ingestion"
 _EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 # The answer modes /qa accepts (backend/app/api/qa.py, _VALID_MODES).
 QA_MODES = ("simple_qa", "deep_research")
-CONCURRENCY_HELP = ("Requests sent at the same time. Size it from your provider's rate limits "
-                    "(scripts/tpm_check.py prints a value for each key); too high only causes rate-limit retries.")
+CONCURRENCY_HELP = ("Most requests sent at the same time. Blank: automatic, from your provider's rate limits, "
+                    "this machine and the database, measured for each run. Set a number only as a cap, for a key "
+                    "that other programs use too.")
 
 
 @dataclass(frozen=True)
@@ -291,7 +292,9 @@ def _ingestion_settings(config: dict[str, Any], models: dict[str, Any] | None = 
                            "Its other parameters stay; the output cap is limited to the new model's.",
                            options=_task_models(str(task.get("provider")), name), section="Models per task",
                            extra={"default_model": task.get("model")}))
-    for key in sorted(config.get("concurrency") or {}):
+    from backend.app.services.concurrency_sizing import CONCURRENCY_KNOBS
+
+    for key in sorted(CONCURRENCY_KNOBS):
         out.append(Setting(f"concurrency.{key}", INGESTION, "integer", key.replace("_", " "), CONCURRENCY_HELP,
                            low=1, high=512, section="Concurrency"))
     return out

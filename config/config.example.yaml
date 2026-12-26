@@ -189,58 +189,66 @@ database:
   pool_timeout: 60
 
 concurrency:
+  # BLANK = AUTOMATIC. `cli ingest` (and the web app) sizes each of these for
+  # every run: the lowest of what your provider's rate limits allow for the
+  # stage's requests (one tiny request per model reads the limits), what this
+  # machine's memory and CPUs allow, and the database connections. During the
+  # run it sends fewer when the provider refuses requests (429) or says its
+  # limit is nearly used, and more again when it recovers. The plan shows each
+  # value and what limited it.
+  #
+  # A NUMBER here is a CAP, for a key that other programs use too. A command
+  # run by hand (not through `cli ingest`) uses its old default for a blank
+  # value; size those with scripts/tpm_check.py.
   # register-documents / prune-expand summarization. Also settable as
   # summarization.concurrency (kept for back-compat; this wins if both set).
-  summarization: 8
+  summarization:
   # extract-entities
-  entity_extraction: 8
+  entity_extraction:
   # generate-artifacts + regenerate-stale-artifacts
-  artifact_generation: 8
+  artifact_generation:
   # Expansion Stage 1 -- chunk_classification (gpt-4.1-mini, ~10M TPM tier).
   # SEPARATE from class_proposal on purpose: they ran on one semaphore, which
   # pinned this cheap stage to the expensive one's safe value. Measured at 197
   # chunks / ~8 min at 4, where ~1 min would do.
-  chunk_classification: 8
+  chunk_classification:
   # Expansion Stage 2 -- class_proposal (gpt-4.1 @ max_tokens=32768, ~2M TPM).
   # Measured at only 6.2% of that tier at concurrency 4, so 12-16 is likely
   # safe -- but models.yaml warns that concurrent large gpt-4.1 calls throttle,
   # so raise INCREMENTALLY and watch for 429s. This is 65% of prune-expand cost.
-  class_proposal: 4
+  class_proposal:
   # Stage 3 dedup batches (match_dedup, gpt-4.1 @ 32768). Its own knob because
   # batch count scales with proposals, not chunks: a 30-doc run produced 32
   # batches taking ~15-18 min at 4.
-  dedup: 4
+  dedup:
   # prune-expand / extract-entities --structured-data: concurrent table_profile
   # calls (one per table; replies average ~8-9k tokens on gpt-6.2-sol and
   # Claude Sonnet 5.5, so scripts/tpm_check.py caps this stage at 16).
-  table_profile: 4
+  table_profile:
   # extract-entities --structured-data / table-metadata-refine: tables refined
   # + verified CONCURRENTLY (each makes ~10-20 sequential gpt-6.2-sol calls,
   # 3-6 min per table one at a time). A table looked up by another always
   # finishes first; DB writes stay one table at a time.
-  table_refine: 3
+  table_refine:
   # Table analysis + stored-query tests after a table load (SQL only, no
   # LLM): how many run at once, each on its own pooled connection. Capped at
   # the database pool minus 2. Matters against a cloud database: each query
   # waits one network round trip (~230 ms laptop -> Supabase).
-  table_sql: 8
+  table_sql:
   # prune-expand --tables / register-documents --tables: how many PDFs are
   # extracted CONCURRENTLY. Each PDF runs in its own subprocess
   # (table_extract_worker) so the kernel reclaims its memory on exit -- the
   # in-process extractor accumulated heap fragmentation and reliably OOMed
   # partway through a corpus on a ~2.7 GB host.
   #
-  # DEFAULT 1 IS DELIBERATE and should stay 1 on small-RAM machines.
+  # Blank: sized from free memory for each run (about 200 MB per worker, see
+  # below). As a cap, keep it at 1 on small-RAM machines.
   #
   # Sizing, from a measured run (125-page pharma label, vision ON):
   #     one worker  ~152 MB RSS, ~340 s per PDF
   #     18 PDFs at concurrency 1 = ~100 minutes, serial
   # So: concurrency ~= (free_MB - 600 reserve) / 200
-  #     1855 MB free -> ~6; 2400 MB free -> ~9
-  # Check free memory FIRST (`free -m`), and prefer to under-shoot: a
-  # pathological PDF (large page rasters for the vision route) can cost several
-  # times the average, and an OOM kills the whole run with no swap on this box.
-  table_extraction: 1
+  table_extraction:
   # Whole-page vision calls in flight per PDF worker (borderless statements
   # sent to the vision model page by page). Each call is decode-bound:
   # serverless Qwen3-VL-30B ran 40-150 s per page at ~33 tok/s per stream, and 8
@@ -249,14 +257,17 @@ concurrency:
   # Output is identical at any value. ~5 MB per call in flight, so
   # scripts/tpm_check.py sizes this together with table_extraction from free
   # memory (worker = 200 + 5 x this). 1 = one page at a time (the old behaviour).
-  table_page_vision: 1
+  table_page_vision:
   # prune-expand --tables: one LLM call per extracted table
   # (table_concept_grouping). Only runs during prune-expand, which has
   # no --concurrency flag, so this is the ONLY way to set it.
-  table_mining: 8
-  # Questions at once in evaluate-queries and eval-questions. Size it for YOUR
-  # key with scripts/tpm_check.py (per whole question); capped to the DB pool.
-  evaluation: 4
+  table_mining:
+  # Questions at once in evaluate-queries and eval-questions (sized per whole
+  # question); capped to the DB pool.
+  evaluation:
+  # DeepInfra mode on a rented GPU: dedup judges at once (blank: dedup's value,
+  # or the preset's judge_concurrency when run by hand).
+  class_judges:
 
 embeddings:
   # Number of texts to send per OpenAI batch call. 100 is a safe default.

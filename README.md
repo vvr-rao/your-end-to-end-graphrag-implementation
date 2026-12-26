@@ -100,7 +100,7 @@ An ontology review lists the new classes first. Reject, rename and move-under-an
 
 - **Connection:** the shared token and the addresses of CHAT and INGESTION. Kept in this browser only. "Save and check" says whether each service accepted the token; a wrong token is reported as refused, not as a network error.
 - **Profile and CHAT:** your name and email (shown in the app only) and the defaults of a question (mode, passages, graph steps, data tables, most an answer may cost, keyword search, the full text behind summaries, and how many data tables and rows an answer may read). The last four are sent with each question as the request fields `keyword_search`, `keyword_bridge`, `structured_max_tables` and `structured_max_rows` of `POST /qa` and conversation turns (also MCP parameters); empty uses the server's `qa` values. Stored next to the saved conversations, so they work on Render too; anyone with the shared token can change them.
-- **Ingestion** (local only): model preset, a model per task (another priced model of the same provider; not embeddings, whose model the database is stamped with, nor a rented GPU's; the task's other parameters stay, a `reasoning_effort` the new model refuses is dropped, and a choice for a task the preset runs on another provider is not used and the plan says so), a kept ontology (if its `merged.json` changes after you keep it, a new run asks before using it), the suggested spending limit, the spending warning levels (`ingestion.warn_at`), limits of single steps (`ingestion.stage_limits_usd`, as `step=USD` pairs), the GPU wait during a review, the steps' log level, the test size, CHOOSE FOR ME limits and requests at a time. Stored in the control database as differences from `config.yaml`, so "Restore the default" simply removes them. A run copies the settings it starts with into its own folder; a later change applies to the next run only.
+- **Ingestion** (local only): model preset, a model per task (another priced model of the same provider; not embeddings, whose model the database is stamped with, nor a rented GPU's; the task's other parameters stay, a `reasoning_effort` the new model refuses is dropped, and a choice for a task the preset runs on another provider is not used and the plan says so), a kept ontology (if its `merged.json` changes after you keep it, a new run asks before using it), the suggested spending limit, the spending warning levels (`ingestion.warn_at`), limits of single steps (`ingestion.stage_limits_usd`, as `step=USD` pairs), the GPU wait during a review, the steps' log level, the test size, CHOOSE FOR ME limits and caps on requests at a time (blank: automatic, see *Tuning throughput*). Stored in the control database as differences from `config.yaml`, so "Restore the default" simply removes them. A run copies the settings it starts with into its own folder; a later change applies to the next run only.
 
 A GUIDED run can change any ingestion setting for itself ("Settings for this run only" in New run; the API's `overrides`); Settings keep their values, and the plan lists what the run uses. CHOOSE FOR ME runs with the saved settings.
 
@@ -794,6 +794,43 @@ Fill `.env` with:
 `pgvector` must be enabled in Supabase: Dashboard → Database → Extensions → toggle on **vector**.
 
 #### Tuning throughput (`concurrency`) — the single biggest lever on wall time
+
+**In a run of `cli ingest` (and the web app) this is automatic.** At plan time
+YEGI sends one tiny request per model the run uses (a few tokens, recorded in
+the run's spending ledger as step `plan`) and reads the provider's rate-limit
+headers: TPM and RPM for OpenAI and Groq, input and output tokens per minute
+for Anthropic. DeepInfra sends no limit headers, so its serverless models get
+a stated safe value (50, a quarter of the 200 requests at once it allows per
+model), and a rented GPU 16. Each `concurrency:` setting is then the lowest of
+
+- what those limits allow for the stage's own requests (their typical input
+  and reply size, at a quarter of the limit, and at most 16 for stages with
+  very large replies: class proposals, dedup, table profiles);
+- what this machine's memory (the container's limit when it has one) and CPUs
+  allow;
+- the database connections, for the stages that use the database (the
+  server's free connections less 10, `database.pool_size + max_overflow` when
+  set, at most 64);
+- your own cap, if you set one.
+
+The plan lists each value and what limited it, for example
+`class_proposal: 14, limited by gpt-x TPM 2M`; the run page shows the value of
+the step that is working. Limits read in the last 15 minutes are used again
+(Plan, then Start, probes once).
+
+**While a step works** the router sends fewer requests to a model that
+answers 429 (half as many, and none before its `Retry-After`) or whose reply
+headers say less than 10% of the minute's limit is left (a quarter fewer), and
+more again, one at a time, once at least 30% is left. A rate-limit refusal is
+retried without counting as a failed attempt; only after an hour
+(`defaults.retries.rate_limit_patience_seconds` in models.yaml) does the step
+stop, and the run is then **paused**, not failed.
+
+**Caps.** The values in `config.example.yaml` are blank. A number (in
+Settings > Concurrency, in `config.yaml`, or for one GUIDED run) is a cap:
+use one for a key that other programs use too. Commands you run by hand,
+outside `cli ingest`, use the numbers in `config.yaml`, or their old default
+for a blank value; size those with `scripts/tpm_check.py`, as below.
 
 Every LLM-bound stage has its own concurrency, because the stages run on
 different models with very different rate limits. In `config/config.yaml`:

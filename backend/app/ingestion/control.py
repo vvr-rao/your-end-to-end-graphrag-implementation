@@ -98,6 +98,18 @@ class Control:
                 {"s": json.dumps(state), "id": run_id, "m": plan["mode"], "g": graph, "p": json.dumps(plan), "c": json.dumps(config),
                  "f": str(folder)})
             await con.execute(text("INSERT INTO budgets (run_id, cap) VALUES (:r, :c)"), {"r": run_id, "c": plan["max_cost_usd"]})
+            # The plan's rate-limit probes: one tiny request per model, paid before the run existed.
+            probes = (plan.get("concurrency") or {}).get("probes") or []
+            if probes:
+                await con.execute(text(
+                    "INSERT INTO charges (run_id, stage, task, provider, model, state, reserved_usd, usd, input_tokens, "
+                    "output_tokens, holder, closed_at) VALUES (:r, 'plan', 'rate-limit probe', :p, :m, 'settled', :u, :u, "
+                    ":a, :b, 'plan', now())"),
+                    [{"r": run_id, "p": x["provider"], "m": x["model"], "u": x.get("usd"), "a": x.get("tokens_in", 0),
+                      "b": x.get("tokens_out", 0)} for x in probes])
+                spent = sum(x.get("usd") or 0 for x in probes)
+                await con.execute(text("UPDATE budgets SET spent = spent + :u, stages = stages || jsonb_build_object("
+                                       "'plan', CAST(:u AS float8)) WHERE run_id = :r"), {"r": run_id, "u": spent})
             if stages:
                 await con.execute(text("INSERT INTO stages (run_id, name, position) VALUES (:r, :n, :p)"),
                                   [{"r": run_id, "n": n, "p": i} for i, n in enumerate(stages)])

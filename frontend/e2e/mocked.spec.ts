@@ -701,3 +701,39 @@ test("GUIDED: settings changed for one run are sent with the plan and listed in 
   await own.getByRole("button", { name: "Use the saved settings" }).click();
   await expect(own.getByText("(1 changed)")).toHaveCount(0);
 });
+
+// --- M7e: requests at a time --------------------------------------------------------
+
+test("the plan lists the requests at a time of each setting and what limited it", async ({ page }) => {
+  const m = await mock(page);
+  m.ingest["POST /plan"] = () => ({ plan: { files_count: 3 }, stages: [], decisions: [], estimate_lines: [],
+    concurrency_lines: ["class_proposal: 14, limited by gpt-x TPM 2M", "entity_extraction: 12, limited by CPUs: 0.25"],
+    not_measured: { "groq/llama": "AuthenticationError: invalid key" } });
+  await withToken(page);
+  await page.goto("/ingest/new");
+  await page.getByRole("button", { name: "reports" }).first().click();
+  await page.getByRole("button", { name: "Make the plan" }).click();
+  const box = page.getByRole("region", { name: "Requests at a time" });
+  await box.getByText(/Requests at a time: measured for this run/).click();
+  await expect(box.getByText("class_proposal: 14, limited by gpt-x TPM 2M")).toBeVisible();
+  await expect(box.getByText("groq/llama: limits not read (AuthenticationError: invalid key)")).toBeVisible();
+});
+
+test("the run page shows the requests at a time now, and why they were lowered", async ({ page }) => {
+  const m = await mock(page);
+  m.ingest["GET /runs/{id}"] = () => ({ ...RUN, status: "running", problem: null,
+    stages: [{ name: "expand-ontology", status: "completed", attempts: 1, result: null, problem: null,
+               started_at: "2026-12-26T10:00:00Z", finished_at: "2026-12-26T10:12:05Z" },
+             { name: "extract-entities", status: "running", attempts: 1, result: null, problem: null,
+               started_at: null, finished_at: null }],
+    requests: { values: { entity_extraction: 24, dedup: 4 }, now: { stage: "extract-entities", at: 0, models: {
+      "openai/gpt-x": { in_flight: 6, allowed: 6, asked: 24, refusals: 3, slowed: 1, waiting_seconds: 0,
+                        reason: "the provider refused requests over its rate limit (429)" } } } } });
+  await withToken(page);
+  await page.goto(`/ingest/runs/${RUN.id}`);
+  await expect(page.getByRole("region", { name: "Steps" }).getByText("12 m 05 s")).toBeVisible(); // wall time
+  const box = page.getByRole("region", { name: "Requests at a time" });
+  await expect(box.getByText("Requests at a time in extract-entities: entity extraction 24")).toBeVisible();
+  await expect(box.getByText(/slowed to 6 at a time because the provider refused requests over its rate limit/))
+    .toBeVisible();
+});

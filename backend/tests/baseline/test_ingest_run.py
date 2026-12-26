@@ -211,7 +211,8 @@ def undisturbed(tmp_path_factory: pytest.TempPathFactory) -> Iterator[SimpleName
             assert w.alone() == 0, w.run()["problem"]
             assert not w.fake.unexpected, w.fake.unexpected[0]
             yield SimpleNamespace(graph=w.graph(), requests=Counter(w.fake.requests), databases=w.databases(),
-                                  run=w.run(), uploads=w.uploads(),
+                                  run=w.run(), uploads=w.uploads(), probes=list(w.fake.probes),
+                                  probe_charges=w.control("SELECT * FROM charges WHERE stage = 'plan'"),
                                   events=w.control("SELECT * FROM events ORDER BY id"), stages=w.control("SELECT * FROM stages ORDER BY position"))
         finally:
             w.close()
@@ -233,6 +234,21 @@ def test_a_whole_run(undisturbed: SimpleNamespace) -> None:
     assert max(_paid(undisturbed.requests).values()) == 1
     assert undisturbed.databases == ["", f"_before_{undisturbed.run['id']}", "_chat", "_control"]
     assert not (Path(undisturbed.run["folder"]) / "replies.jsonl").exists()
+
+
+def test_the_run_is_sized_from_the_providers_limits(undisturbed: SimpleNamespace) -> None:
+    """One probe per model, in the ledger; the run's own config.yaml has the values the
+    plan shows, from the fake's 10M TPM / 10k RPM headers, not a number from a file."""
+    import yaml
+
+    probes = undisturbed.probes
+    assert probes and len(probes) == len(set(probes))
+    assert sorted(c["model"] for c in undisturbed.probe_charges) == sorted(probes)
+    assert all(c["state"] == "settled" and c["task"] == "rate-limit probe" for c in undisturbed.probe_charges)
+    planned = undisturbed.run["plan"]["concurrency"]["values"]
+    used = yaml.safe_load((Path(undisturbed.run["folder"]) / "config.yaml").read_text(encoding="utf-8"))
+    assert {k: v["value"] for k, v in planned.items()} == {k: used["concurrency"][k] for k in planned}
+    assert not any(v["limited_by"].startswith("the rate limits are unknown") for v in planned.values())
 
 
 def test_a_test_covering_most_documents_is_not_paid_for_again(undisturbed: SimpleNamespace, world: World) -> None:
