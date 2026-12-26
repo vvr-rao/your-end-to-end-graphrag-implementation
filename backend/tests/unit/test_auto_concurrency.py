@@ -499,7 +499,8 @@ def test_the_router_measures_every_reply_for_its_gate():
 
     g = asyncio.run(go())
     shape = g.shapes["entity_extract"].mean()
-    assert shape["n"] == 5 and shape["seconds"] > 0 and shape["tokens_in"] == 1
+    # >= 0: Windows' monotonic clock ticks every ~15 ms, so a fake reply can measure 0.0 s
+    assert shape["n"] == 5 and shape["seconds"] >= 0 and shape["tokens_in"] == 1
 
 
 def test_an_account_without_credit_is_not_a_rate_limit():

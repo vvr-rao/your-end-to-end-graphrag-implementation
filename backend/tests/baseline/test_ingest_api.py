@@ -44,8 +44,12 @@ def test_settings_are_stored_as_differences_and_reach_only_the_next_run(short: S
     assert r.status_code == 200, r.text
     assert short.control("SELECT key, value FROM settings ORDER BY key") == [
         {"key": "ingestion.test_documents", "value": 3}, {"key": "models.preset", "value": "openai"}]
-    bad = api.put("/settings", headers=AUTH, json={"values": {"OPENAI_API_KEY": "x", "concurrency.evaluation": 0}})
-    assert bad.status_code == 422 and "not a setting" in bad.json()["detail"] and "from 1" in bad.json()["detail"]
+    # A key, and a concurrency number (none is a setting since M7e: the run sizes them), are refused.
+    for key in ("OPENAI_API_KEY", "concurrency.evaluation"):
+        bad = api.put("/settings", headers=AUTH, json={"values": {key: 4}})
+        assert bad.status_code == 422 and "not a setting" in bad.json()["detail"], key
+    bad = api.put("/settings", headers=AUTH, json={"values": {"ingestion.test_documents": 0}})
+    assert bad.status_code == 422 and "from 1 to 100" in bad.json()["detail"]
     assert len(short.control("SELECT key FROM settings")) == 2  # nothing of a refused change is stored
 
     from backend.app.ingestion import api as routes
