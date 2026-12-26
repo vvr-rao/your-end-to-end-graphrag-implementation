@@ -1090,6 +1090,8 @@ class LLMRouter:
                 except Exception as exc:
                     if rate_gate.is_rate_limited(exc):
                         gate.rate_limited(retry_policy.retry_after(exc))
+                    elif rate_gate.is_timeout(exc):
+                        gate.timed_out()  # a rented GPU queues instead of refusing
                     raise
                 finally:
                     rate_gate.CURRENT.reset(mark)

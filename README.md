@@ -815,16 +815,28 @@ setting: not in Settings, not in `config.yaml`, not per run.
   70% of the limit allows with the requests measured so far. It falls only when
   the provider says less than 10% is left (a quarter fewer) or refuses with 429
   (half as many, and none before its `Retry-After`). A model whose limits could
-  not be read, DeepInfra and a rented GPU (which state none) start at 1 and add
-  one per round of replies until a 429. A rate-limit refusal is retried without
+  not be read, and DeepInfra's serverless models (which send no headers), start
+  at 1 and add one per round of replies until a 429.
+- **A rented GPU** (Modal, a DeepInfra deployment) never answers 429: it queues.
+  Its number starts at 1 and follows throughput, tokens per second across all
+  replies, one round at a time: half as many again while throughput rises by 5%
+  or more; back to the best level when it stops rising (one more try higher
+  after 10 rounds there); fewer when replies take twice as long as at the best
+  level or a request times out. The server's own most at once (vLLM
+  `max_num_seqs`, a deployment's `max_concurrent_requests`) is the ceiling. A rate-limit refusal is retried without
   counting as a failed attempt; only after an hour
   (`defaults.retries.rate_limit_patience_seconds` in models.yaml) does the step
   stop, and the run is then **paused**, not failed.
 - **This machine** bounds it only where it must: memory (the container's limit
   when it has one; 4 MB per request, 16 MB for very large replies), CPUs (48
-  requests per CPU), the database's free connections (less 10, and
-  `database.pool_size + max_overflow` when set), and DeepInfra's own requests
-  at once. That is the most a step's workers can send.
+  requests per CPU), and DeepInfra's own requests at once. Database
+  connections bound only the steps that hold one while waiting for a reply
+  (eval-questions, data table queries): the server's free connections (less
+  10). extract-entities and generate-artifacts hold no connection during an LLM
+  call, so connections never limit them. `database.pool_size + max_overflow`
+  pin the pool only on a pooled server (Supabase, a `*pooler*` host, port 6543,
+  or `database.pooled: true`); the compose Postgres allows 300 connections.
+  That is the most a step's workers can send.
 
 The plan lists, per step, where it starts and how far it may rise, for example
 `class_proposal: 14 at first, limited by gpt-x TPM 2M at 70%; up to 96 while the

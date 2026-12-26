@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import json
 import re
 from pathlib import Path
 from typing import ClassVar
@@ -117,20 +118,22 @@ def test_memory_is_measured_from_the_container_when_it_has_a_limit():
 
 
 def test_cpus_and_database_connections_bound_their_stages():
+    """Connections bound only the stages that hold one while waiting for a reply.
+    extract-entities and generate-artifacts hold none during an LLM call."""
     box = concurrency.Machine(memory_mb=100_000, cpus=1, connections=12, connections_why="database connections: 12")
     sized = concurrency.size(HIGH, _specs(), {}, box)
-    assert (sized["entity_extraction"]["value"], sized["entity_extraction"]["ceiling_by"]) == (
-        12, "database connections: 12")
+    assert (sized["evaluation"]["value"], sized["evaluation"]["ceiling_by"]) == (12, "database connections: 12")
     assert sized["table_sql"]["value"] == 10
-    assert (sized["summarization"]["value"], sized["summarization"]["ceiling_by"]) == (
-        concurrency.CALLS_PER_CPU, "CPUs: 1")
+    for knob in ("entity_extraction", "artifact_generation", "summarization"):
+        assert (sized[knob]["value"], sized[knob]["ceiling_by"]) == (concurrency.CALLS_PER_CPU, "CPUs: 1"), knob
 
 
 def test_database_connections_are_what_the_server_has_free():
-    n, why = concurrency.database_connections((100, 30), None)
-    assert (n, why) == (60, "database connections: 70 of 100 free")
-    assert concurrency.database_connections((100, 30), 20)[0] == 20
-    assert concurrency.database_connections(None, None)[0] == 64
+    n, why = concurrency.database_connections((300, 30), None)
+    assert (n, why) == (260, "database connections: 270 of 300 free")  # no 64 of ours
+    assert concurrency.database_connections((100, 30), 12) == (
+        12, "database.pool_size + max_overflow on a pooled server: 12")
+    assert concurrency.database_connections(None, None) == (None, "")
 
 
 def test_a_number_in_config_yaml_never_decides_a_run():
@@ -596,9 +599,9 @@ def test_a_supervised_program_also_speeds_back_up_after_a_rate_limit(monkeypatch
 
 
 def test_without_limit_headers_a_run_gate_grows_from_its_replies_and_halves_on_a_429():
-    """DeepInfra, a rented GPU or limits that could not be read: one more per round."""
+    """DeepInfra serverless or limits that could not be read: one more per round."""
     clock = Clock()
-    g = rate_gate.Gate("modal/modal/qwen27b", "modal", start=1, ceiling=12, _clock=clock)
+    g = rate_gate.Gate("deepinfra/Qwen/x", "deepinfra", start=1, ceiling=12, _clock=clock)
     seen = []
     for _ in range(40):
         clock.t += 3
@@ -609,3 +612,119 @@ def test_without_limit_headers_a_run_gate_grows_from_its_replies_and_halves_on_a
     clock.t += 3
     g.rate_limited(0)
     assert g.allowed() == 6
+
+
+# --- a rented GPU: it queues instead of answering 429 ----------------------------------
+
+
+def _gpu(ceiling: int = 64, clock: Clock | None = None) -> rate_gate.Gate:
+    return rate_gate.Gate("modal/modal/qwen27b", "modal", start=1, ceiling=ceiling, queues=True,
+                          _clock=clock or Clock())
+
+
+def _round(g: rate_gate.Gate, clock: Clock, tokens_per_second: float, seconds: float) -> None:
+    """One round at the gate's level: as many replies as allowed, arriving over
+    `seconds`, carrying `tokens_per_second` in total."""
+    n = max(2, g.allowed())
+    for _ in range(n):
+        clock.t += seconds / n
+        g.measured("entity_extract", seconds, int(tokens_per_second * seconds / n), 0)
+
+
+def test_a_rented_gpu_rises_while_throughput_rises_and_stops_where_it_stops():
+    """A GPU serving 300 tokens/s per request up to 8 at once, then flat: the gate
+    settles at the first level it tried past 8 (1, 2, 3, 4, 6, 9, 13: 9), not at
+    the machine's ceiling of 64."""
+    clock = Clock()
+    g = _gpu(64, clock)
+    levels = []
+    for _ in range(14):
+        n = g.allowed()
+        _round(g, clock, 300 * min(n, 8), seconds=10.0)
+        levels.append(g.allowed())
+    assert max(levels) < 64 and g.allowed() == 9
+    assert g.best[0] == 9 and "throughput stopped rising above 9 at once" in g.reason
+    g.recover()  # the "+1 until a 429" climb is off for a rented GPU
+    assert g.allowed() == 9
+
+
+def test_a_rented_gpu_backs_off_when_replies_slow_down_sharply():
+    clock = Clock()
+    g = _gpu(64, clock)
+    for n_tps in (300, 600, 900):  # 1 -> 2 -> 3 -> 4
+        _round(g, clock, n_tps, seconds=10.0)
+    best = g.best
+    assert g.allowed() > best[0]
+    _round(g, clock, best[1], seconds=10.0 * 3)  # same throughput, replies 3x slower
+    assert g.allowed() <= best[0] and "requests were waiting on the GPU" in g.reason
+
+
+def test_a_rented_gpu_tries_higher_again_after_settling():
+    clock = Clock()
+    g = _gpu(64, clock)
+    for _ in range(6):
+        _round(g, clock, 300 * min(g.allowed(), 4), seconds=10.0)
+    assert g.allowed() == 4
+    tried = 0
+    for _ in range(rate_gate.QUEUE_RETRY + 1):
+        _round(g, clock, 1200, seconds=10.0)
+        if g.allowed() > 4:  # one more try after QUEUE_RETRY rounds at the best level
+            tried += 1
+            break
+    assert tried == 1
+    _round(g, clock, 1200, seconds=10.0)  # nothing gained: back to the best level
+    assert g.allowed() == 4
+
+
+def test_a_rented_gpu_halves_on_a_timeout_and_never_passes_the_servers_own_most(monkeypatch, tmp_path):
+    clock = Clock()
+    g = _gpu(64, clock)
+    for _ in range(8):
+        _round(g, clock, 300 * g.allowed(), seconds=10.0)  # keeps improving
+    high = g.allowed()
+    clock.t += 5
+    g.timed_out()
+    assert g.allowed() == max(1, high // 2) and "timed out" in g.reason
+
+    # the server's max_num_seqs, from the rental, is the ceiling
+    (tmp_path / rate_gate.START_FILE).write_text(json.dumps(
+        {"*": {"modal/modal/qwen27b": {"start": 1, "ceiling": 96}}}), encoding="utf-8")
+    monkeypatch.setenv("YEGI_RUN_DIR", str(tmp_path))
+    monkeypatch.setenv(rate_gate.GPU_MAX_ENV, "6")
+    rate_gate._GATES.clear()
+    try:
+        gpu = rate_gate.gate("modal", "modal/qwen27b")
+        assert gpu.queues and gpu.ceiling == 6
+        gpu._clock = clock
+        for _ in range(10):
+            _round(gpu, clock, 300 * gpu.allowed(), seconds=10.0)
+        assert gpu.allowed() == 6
+        assert not rate_gate.gate("openai", "gpt-x").queues
+    finally:
+        rate_gate._GATES.clear()
+
+
+def test_the_rented_servers_own_most_reaches_the_steps(tmp_path):
+    """Modal records the server's max_num_seqs; a DeepInfra deployment reports
+    its max_concurrent_requests. Either becomes YEGI_GPU_MAX_REQUESTS."""
+    import asyncio as aio
+
+    from backend.app.gpu.deepinfra import DeepInfraGpu
+    from backend.app.gpu.providers import Endpoint
+
+    gpu = DeepInfraGpu("k", max_requests=64)
+
+    async def rows():
+        return [{"deploy_id": "d1", "status": "running", "model_name": "u/yegi-x",
+                 "standard_args": {"max_concurrent_requests": 24}}]
+
+    gpu._list = rows
+    assert aio.run(gpu.endpoint("d1")).max_requests == 24
+
+    from backend.app.ingestion.gpu_steps import GpuSteps
+
+    steps = GpuSteps.__new__(GpuSteps)
+    steps.engine = type("E", (), {"folder": tmp_path})()
+    (tmp_path / "models.yaml").write_text("tasks: {}\n", encoding="utf-8")
+    steps._use(Endpoint("modal", base_url="http://x/v1", max_requests=12), "key")
+    assert steps.env[rate_gate.GPU_MAX_ENV] == "12"

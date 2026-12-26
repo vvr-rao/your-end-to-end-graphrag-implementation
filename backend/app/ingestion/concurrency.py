@@ -1,18 +1,22 @@
 """How many requests each stage of a run sends at once, decided at plan time.
 
-Per setting under `concurrency:` the value is the lowest of
-* what the provider's rate limits allow for that stage's tasks, with the size of
-  their requests and replies (backend/app/services/concurrency_sizing.py, measured
-  with one tiny request per model);
-* what this machine's memory and CPUs allow;
-* the database connections, for the stages that use the database;
-* the user's own cap (Settings, or a value for one GUIDED run), when there is one.
+Only two things decide it: the account's rate limits for each model the stage
+uses, and this machine. Per setting under `concurrency:`
+* START: about 70% of the provider's rate limits (RPM, TPM) for the stage's
+  tasks, with the seconds and tokens per request measured on earlier runs, or
+  the probe's own round trip before anything was measured (read with one tiny
+  request per model; backend/app/services/concurrency_sizing.py). Limits that
+  could not be read, and a rented GPU, start at 1.
+* CEILING (`value`, which sizes the stage's workers): what this machine's memory
+  and CPUs allow, the database's free connections for the stages that hold one
+  while waiting for a reply, and DeepInfra's own requests at once.
 
-Blank caps are the default: then nothing here is a fixed number from a file. The
-result is written into the run's own config.yaml, so every stage reads it as it
-always read `concurrency:`. While a stage runs, the router sends fewer requests
-when the provider answers 429 or says little of its limit is left
-(backend/app/services/rate_gate.py).
+No number from Settings, config.yaml or a GUIDED run takes part. The ceiling is
+written into the run's own config.yaml, so every stage reads it as it always
+read `concurrency:`; the starts go to `requests-start.json`. While a stage runs,
+backend/app/services/rate_gate.py raises the number from the start while the
+provider shows room and lowers it near the limit, on a 429, or (a rented GPU)
+when throughput stops rising or replies slow down.
 """
 from __future__ import annotations
 
@@ -37,7 +41,11 @@ MB = 1024 * 1024
 #   memory: sized by memory alone (PDF table workers)
 RATE = {stage: stage for stage in sizing.STAGE_TASKS}
 RATE["class_judges"] = "dedup"  # the dedup judges of a rented GPU: dedup's tasks
-DATABASE = frozenset({"entity_extraction", "artifact_generation", "evaluation", "table_sql"})
+# Only the stages whose workers hold a connection while they wait for a reply.
+# extract-entities and generate-artifacts take one for each short read or write
+# and hold none during an LLM call (test_pool_and_conflict_guards enforces it),
+# so connections never bound them.
+DATABASE = frozenset({"evaluation", "table_sql"})
 MEMORY_ONLY = ("table_extraction", "table_page_vision")
 KNOBS: tuple[str, ...] = sizing.CONCURRENCY_KNOBS
 assert set(KNOBS) == {*RATE, "table_sql", *MEMORY_ONLY}
@@ -301,18 +309,18 @@ def write_starts(folder: Path, sized: dict[str, dict[str, Any]], specs: dict[str
 
 
 def database_connections(found: tuple[int, int] | None, configured: int | None) -> tuple[int | None, str]:
-    """Connections one stage may use: the server's free ones (max_connections less
-    those in use and DATABASE_RESERVE), `database.pool_size + max_overflow` when set,
-    and the most any program asks for."""
-    from backend.app.db.engine import _ABS_MAX_POOL
-
-    bounds = [(_ABS_MAX_POOL, f"database connections: at most {_ABS_MAX_POOL} per program")]
+    """Connections one stage may hold: the server's free ones (max_connections less
+    those in use and DATABASE_RESERVE) and, on a pooled server only,
+    `database.pool_size + max_overflow`. None: nothing known bounds it."""
+    bounds = []
     if configured:
-        bounds.append((configured, f"database.pool_size + max_overflow: {configured}"))
+        bounds.append((configured, f"database.pool_size + max_overflow on a pooled server: {configured}"))
     if found:
         most, used = found
         bounds.append((max(1, most - used - DATABASE_RESERVE),
                        f"database connections: {most - used} of {most} free"))
+    if not bounds:
+        return None, ""
     n, why = min(bounds, key=lambda b: b[0])
     return n, why
 

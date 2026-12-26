@@ -136,16 +136,17 @@ summarization:
 # at 16 (a Supabase project has a finite client-connection budget). The CLI
 # additionally caps worker concurrency at pool_size + max_overflow.
 database:
-  # Supabase free tier in SESSION mode caps the PROJECT at `pool_size: 15`
-  # client connections, shared by the backend web service and the arq worker.
-  # Left blank, the engine derives the pool from the largest `concurrency:`
-  # value and sets max_overflow to match it (engine.py), which lands on 8 + 8
-  # = 16 here -- one over the server's hard cap. Measured 2026-09-26:
-  # `extract-entities --concurrency 32` derived a 32-connection pool and failed
-  # 62 of its first 71 chunks on
+  # USED ONLY ON A POOLED SERVER: Supabase, a host named *pooler*, port 6543, or
+  # `pooled: true` below. Supabase free tier in SESSION mode caps the PROJECT at
+  # 15 client connections; measured 2026-09-26, a 32-connection pool failed 62 of
+  # its first 71 chunks on
   #   (EMAXCONNSESSION) max clients reached in session mode
-  # Pinned so the derived default cannot outgrow the server. Raise both on a
-  # self-hosted / docker Postgres, which has no such cap.
+  # so the pool is pinned there. On a plain Postgres (the compose one) these two
+  # are ignored: a run reads the server's max_connections instead. Only steps that
+  # hold a connection while waiting for a reply (eval-questions, data table
+  # queries) are bounded by connections; extract-entities and generate-artifacts
+  # hold none during an LLM call.
+  # pooled: true
   pool_size: 10
   max_overflow: 2
   pool_timeout: 60

@@ -5,8 +5,8 @@ as fast as those limits allow.
 
 One gate per provider and model in a program. In a run of `cli ingest` the plan
 gives each step a START and a CEILING per model (`requests-start.json` in the
-run's folder). The ceiling is what the machine, the database and the user's cap
-allow (the step's workers are sized to it). The start is what the rate limits
+run's folder). The ceiling is what the machine and the database allow (the
+step's workers are sized to it). The start is what the rate limits
 read at plan time allow at TARGET, from the seconds and tokens per request
 measured on earlier runs, or the probe's own round trip when nothing was
 measured yet (low: the gate raises it from the first replies).
@@ -19,9 +19,22 @@ request, and reads the rate-limit headers of every reply:
 * less than LOW left: a quarter fewer;
 * a 429 (or Anthropic's 529, overloaded): half as many, and no new request
   before the provider's Retry-After;
-* no limit headers at all (DeepInfra, a rented GPU, limits not read): one more
-  per round of replies, up to the ceiling, until a 429.
+* no limit headers at all (DeepInfra serverless, limits not read): one more per
+  round of replies, up to the ceiling, until a 429.
 Groq's request headers count a DAY, not a minute: only its token pair is read.
+
+A RENTED GPU (Modal, a DeepInfra deployment) never answers 429: it queues, and a
+request that waits too long times out. Its gate measures throughput instead,
+tokens per second across all replies, one round (as many replies as are allowed
+at once) at a time:
+* throughput rose by QUEUE_GAIN or more: half as many again at once;
+* it did not: back to the best level, and after QUEUE_RETRY rounds there one
+  more try higher;
+* replies took QUEUE_SLOWER times as long as at the best level, or a request
+  timed out: fewer (the best level, or a quarter fewer / half after a timeout).
+Its ceiling is the server's own most at once (vLLM max_num_seqs, a DeepInfra
+deployment's max_concurrent_requests), from YEGI_GPU_MAX_REQUESTS, when the run
+rented it.
 
 Outside a run (no start file) the gate never raises a stage's own number; it
 only lowers it, and recovers to it.
@@ -49,6 +62,11 @@ WRITE_EVERY = 2.0
 STATUS_FILE = "requests-now.json"
 START_FILE = "requests-start.json"
 SHAPES_FILE = "request-shapes.json"  # in cache_root(): measured per provider/model/task
+# A rented GPU (it queues instead of refusing):
+QUEUE_GAIN = 1.05  # throughput must rise 5% for a step up to count
+QUEUE_SLOWER = 2.0  # replies twice as slow as at the best level: too many waiting
+QUEUE_RETRY = 10  # rounds at the best level before one more try higher
+GPU_MAX_ENV = "YEGI_GPU_MAX_REQUESTS"
 
 # (remaining, limit, what one request uses of it) per header pair.
 _PAIRS = (
@@ -107,6 +125,12 @@ def is_rate_limited(exc: BaseException | None) -> bool:
     return status in (429, 529)
 
 
+def is_timeout(exc: BaseException | None) -> bool:
+    """The request waited too long for a reply (openai/anthropic APITimeoutError,
+    httpx's timeouts, asyncio's)."""
+    return exc is not None and (isinstance(exc, TimeoutError) or "Timeout" in type(exc).__name__)
+
+
 @dataclass
 class Shape:
     """Requests measured: how long each took and how many tokens it used."""
@@ -132,7 +156,7 @@ class Gate:
     key: str
     provider: str = ""
     start: int | None = None  # from the plan; None outside a run
-    ceiling: int | None = None  # the most at once, ever (machine, database, the user's cap)
+    ceiling: int | None = None  # the most at once, ever (machine, database, a rented server's own most)
     limit: float | None = None  # allowed at once now; None: as many as the stage sends
     in_flight: int = 0
     asked: int = 0  # the most in flight before the first cut: where recovery ends outside a run
@@ -144,7 +168,14 @@ class Gate:
     refusals: int = 0
     stated: dict[str, float] = field(default_factory=dict)  # per-minute limits from the headers
     shapes: dict[str, Shape] = field(default_factory=dict)  # per task
+    queues: bool = False  # a rented GPU: sized by throughput, not by limits
+    best: tuple[int, float, float] | None = None  # (at once, tokens/s, seconds a reply) of the best round
+    throughput: float | None = None  # tokens/s of the last round
     _all: Shape = field(default_factory=Shape)
+    _round: Shape = field(default_factory=Shape)
+    _round_started: float | None = None
+    _round_level: int = 1
+    _settled: int = 0  # rounds at the best level since the last step up
     _clock: Any = field(default=time.monotonic, repr=False)
 
     def __post_init__(self) -> None:
@@ -192,6 +223,62 @@ class Gate:
         """One reply: how long it took and the tokens it used."""
         self.shapes.setdefault(task, Shape()).add(seconds, tokens_in or 0, tokens_out or 0)
         self._all.add(seconds, tokens_in or 0, tokens_out or 0)
+        if self.queues and self.start is not None and self.limit is not None:
+            self._queue_round(seconds, tokens_in or 0, tokens_out or 0)
+
+    def timed_out(self) -> None:
+        """A request to a rented GPU waited too long: it is queueing. Half as many."""
+        if self.queues and self.start is not None:
+            self._cut(0.5, "a request timed out waiting for the GPU")
+            self._new_round(settle=True)
+
+    # --- a rented GPU: throughput, not limits ---
+
+    def _new_round(self, settle: bool = False) -> None:
+        self._round, self._round_started, self._round_level = Shape(), self._clock(), self.allowed() or 1
+        if settle:
+            self._settled = 1
+
+    def _queue_round(self, seconds: float, tokens_in: int, tokens_out: int) -> None:
+        now = self._clock()
+        if self._round_started is None:
+            self._round_started, self._round_level = now - seconds, self.allowed() or 1
+        self._round.add(seconds, tokens_in, tokens_out)
+        if self._round.n < max(2, self._round_level):
+            return
+        tput = (self._round.tokens_in + self._round.tokens_out) / max(1e-6, now - self._round_started)
+        took = self._round.seconds / self._round.n
+        level, b = self._round_level, self.best
+        self.throughput = round(tput, 1)
+        if b is None or tput >= b[1] * QUEUE_GAIN:
+            self.best, self._settled = (level, tput, took), 0
+            self._grow()
+        elif level == b[0]:  # at the best level: keep its figures fresh; now and then try higher
+            self.best = (level, tput, took)
+            self._settled += 1
+            if self._settled >= QUEUE_RETRY:
+                self._settled = 0
+                self._grow()
+        elif took > QUEUE_SLOWER * b[2]:
+            self.limit = float(max(1, min(b[0], int(level * 0.75))))
+            self.reason = (f"replies took {took:.0f} s, over {QUEUE_SLOWER:g} times the {b[2]:.0f} s at "
+                           f"{b[0]} at once: requests were waiting on the GPU")
+            self.cuts, self._settled = self.cuts + 1, 1
+        else:
+            self.limit = float(b[0])
+            self.reason = f"throughput stopped rising above {b[0]} at once ({b[1]:.0f} tokens/s)"
+            self._settled = 1
+        self._new_round()
+        report(force=True)
+
+    def _grow(self) -> None:
+        top = self.ceiling or max(1, int(self.limit or 1)) * 2
+        now = max(1, int(self.limit or 1))
+        if now >= top:
+            return
+        self.limit = float(min(top, max(now + 1, int(now * 1.5))))
+        self.raises += 1
+        self.reason = ""
 
     def target(self) -> int | None:
         """What the stated limits allow at TARGET with the requests measured so far
@@ -240,8 +327,8 @@ class Gate:
         GPU, limits that could not be read): one more at once per round of replies,
         up to the ceiling, until a 429 says otherwise. Otherwise: back towards the
         stage's own number."""
-        if self.limit is None or self._clock() - self.last_cut < CUT_EVERY:
-            return
+        if self.limit is None or self.queues or self._clock() - self.last_cut < CUT_EVERY:
+            return  # a rented GPU's number follows its throughput (_queue_round)
         if self.start is not None and not self.stated:
             top = self.ceiling or self.start
             if self.limit < top:
@@ -291,8 +378,20 @@ def gate(provider: str, model: str) -> Gate:
     if g is None:
         for old in [k for k in _GATES if k[0] != loop]:
             del _GATES[old]
-        g = _GATES[(loop, key)] = Gate(key, provider, **_planned(key))
+        g = _GATES[(loop, key)] = Gate(key, provider, **_planned(key), queues=queues(provider, model))
+        server = _number(os.environ.get(GPU_MAX_ENV))
+        if g.queues and server:  # the rented server's own most at once
+            g.ceiling = int(min(g.ceiling or server, server))
+            if g.limit is not None:
+                g.limit = min(g.limit, float(g.ceiling))
     return g
+
+
+def queues(provider: str, model: str) -> bool:
+    """A model on a GPU rented for the run: it queues instead of answering 429."""
+    from backend.app.services.concurrency_sizing import is_rented
+
+    return is_rented(provider, model)
 
 
 async def observe_response(response: Any) -> None:
@@ -313,7 +412,8 @@ _written = 0.0
 def snapshot() -> dict[str, Any]:
     return {g.key: {"in_flight": g.in_flight, "allowed": g.allowed(), "asked": g.asked, "start": g.start,
                     "ceiling": g.ceiling, "target": g.target(), "reason": g.reason, "refusals": g.refusals,
-                    "slowed": g.cuts, "raised": g.raises,
+                    "slowed": g.cuts, "raised": g.raises, "rented_gpu": g.queues,
+                    "throughput": g.throughput, "best": g.best[0] if g.best else None,
                     "waiting_seconds": round(max(0.0, g.wait_until - g._clock()), 1),
                     "measured": {t: s.mean() for t, s in g.shapes.items()}}
             for g in _GATES.values()}
