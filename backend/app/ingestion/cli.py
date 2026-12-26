@@ -16,6 +16,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+import yaml
+
 from backend.app.core.config import (
     REPO_ROOT,
     app_config_path,
@@ -24,7 +26,7 @@ from backend.app.core.config import (
     get_settings,
     models_config_path,
 )
-from backend.app.ingestion import concurrency, databases, estimates, inputs, readiness, rules
+from backend.app.ingestion import concurrency, databases, estimates, inputs, keys, readiness, rules
 from backend.app.ingestion.control import Control, IngestError, LeaseLost, cost_figures, cost_text, new_run_id
 from backend.app.ingestion.engine import Engine, cancel, roll_back, settings_for_runs
 from backend.app.ingestion.gpu_steps import gpu_plan
@@ -171,6 +173,7 @@ async def _start(args: argparse.Namespace) -> int:
     if mode == rules.CHOOSE_FOR_ME and not args.dry_run and not ask and cap is None:
         raise IngestError("--choose-for-me needs --max-cost-usd: it is what you authorize the run to spend.")
     _check_models(settings)
+    await keys.require(settings.models_config, settings)
     if cap is not None:
         _check_prices(settings)
     await _check_conversations(settings)
@@ -570,6 +573,10 @@ def _unfinished(run: dict[str, Any]) -> None:
 async def _resume(args: argparse.Namespace) -> int:
     async def use(control: Control, run: dict[str, Any]) -> int:
         _unfinished(run)
+        own = Path(run["folder"]) / "models.yaml"  # the models the run started with
+        models = (yaml.safe_load(own.read_text(encoding="utf-8")) or {}) if own.exists() else \
+            get_settings().models_config
+        await keys.require(models, get_settings(), resuming=True)
         plan = run["plan"]
         if args.max_cost_usd is not None:
             plan["max_cost_usd"] = args.max_cost_usd

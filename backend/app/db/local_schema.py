@@ -140,6 +140,15 @@ CONTROL: list[str] = [
     """
     ALTER TABLE charges ADD COLUMN cached_tokens bigint;
     """,
+    # The last check of each provider's key (services/key_check.py). `fingerprint`
+    # is the SHA-256 of the key, never the key: a Resume can tell the container
+    # still has a key that was refused.
+    """
+    CREATE TABLE key_checks (
+      provider text PRIMARY KEY, status text NOT NULL, message text NOT NULL, models jsonb NOT NULL DEFAULT '[]',
+      not_offered jsonb NOT NULL DEFAULT '[]', fingerprint text NOT NULL DEFAULT '',
+      checked_at timestamptz NOT NULL DEFAULT now());
+    """,
 ]
 
 

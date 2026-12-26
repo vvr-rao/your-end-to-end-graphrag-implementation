@@ -472,10 +472,87 @@ async def put_settings(body: SettingsChange) -> dict[str, Any]:
 
 # --- routes: plan and start --------------------------------------------------------
 
+# --- model preset and keys ---------------------------------------------------------
+#
+# The preset is chosen once, on the first visit, and nothing is planned, started or
+# resumed until every key it needs is OK. Keys stay in .env: only a status is sent.
+
+def _key_rows(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [{k: r[k] for k in ("provider", "status", "message", "models", "not_offered", "checked_at")}
+            for r in rows]
+
+
+@router.get("/presets")
+async def presets() -> dict[str, Any]:
+    from backend.app.services import presets as described
+
+    control = await Control.open()
+    try:
+        stored = await _stored(control)
+    finally:
+        await control.close()
+    return {"chosen": stored.get("models.preset"), "presets": described.describe()}
+
+
+@router.get("/keys")
+async def keys_status() -> dict[str, Any]:
+    """The last check (without the keys), for Settings."""
+    from backend.app.ingestion import keys
+
+    control = await Control.open()
+    try:
+        stored, rows = await _stored(control), await keys.stored(control)
+    finally:
+        await control.close()
+    return {"preset": stored.get("models.preset"), "checks": _key_rows(rows), "fix": _KEY_FIX}
+
+
+_KEY_FIX = ("Keys are set in .env, never here. After changing .env, run `docker compose up -d` (it recreates the "
+            "services whose settings changed), then press Check again.")
+
+
+@router.post("/keys/check")
+async def keys_check() -> dict[str, Any]:
+    """Check every key the chosen preset needs now, with each provider's free model list."""
+    from backend.app.ingestion import keys
+
+    control = await Control.open()
+    try:
+        stored = await _stored(control)
+        await keys.check_and_store(control, _base_models(stored), get_settings())
+        rows = await keys.stored(control)
+    finally:
+        await control.close()
+    return {"preset": stored.get("models.preset"), "checks": _key_rows(rows), "fix": _KEY_FIX}
+
+
+async def _keys_ready(models: dict[str, Any], *, resuming: bool = False) -> None:
+    """409 with every reason unless each key is OK; checked again at Start and Resume."""
+    from backend.app.ingestion import keys
+    from backend.app.ingestion.control import IngestError
+
+    try:
+        await keys.require(models, get_settings(), resuming=resuming)
+    except IngestError as exc:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from exc
+
+
+async def _preset_chosen() -> dict[str, Any]:
+    control = await Control.open()
+    try:
+        stored = await _stored(control)
+    finally:
+        await control.close()
+    if not stored.get("models.preset"):
+        raise HTTPException(status.HTTP_409_CONFLICT, "Choose a model preset first (it lists the keys it needs).")
+    return stored
+
+
 @router.post("/plan")
 async def plan(options: RunOptions) -> dict[str, Any]:
     """Nothing is stored or paid for. GUIDED without all its choices gets the
     questions still open, with their options."""
+    await _preset_chosen()
     tag = f"plan-{time.time_ns()}"
     env = await _launch_files(tag, options.mode, options.overrides)
     _, out, err = await _run(_cli(*_start_args(options), "--dry-run", "--json"), env)
@@ -499,10 +576,12 @@ async def start_run(body: StartRequest) -> dict[str, Any]:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Give the most this run may cost.")
     if body.no_cost_limit and body.mode == "choose-for-me":
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "CHOOSE FOR ME needs a spending limit.")
+    await _preset_chosen()
     run_id = new_run_id()
     args = [*_start_args(body), "--yes", "--run-id", run_id,
             *(["--no-cost-limit"] if body.no_cost_limit else ["--max-cost-usd", str(body.max_cost_usd)])]
     env = await _launch_files(run_id, body.mode, body.overrides)
+    await _keys_ready(yaml.safe_load(Path(env["MODELS_CONFIG_PATH"]).read_text(encoding="utf-8")) or {})
     log = _runs_dir() / "ui" / run_id / "launch.log"
     process = _spawn(_cli(*args), log, env)
     atomic_write_json(_runs_dir() / "ui" / run_id / "launch.json",
@@ -723,6 +802,19 @@ async def evaluation(run_id: str) -> dict[str, Any]:
     return {"testset": Path(row["plan"]["testset"]).name, "summary": data.get("summary") or {}, "questions": questions}
 
 
+async def _run_models(run_id: str) -> dict[str, Any]:
+    """The models file the run copied when it started."""
+    control = await Control.open()
+    try:
+        row = await control.one("SELECT folder FROM runs WHERE id = :r", r=run_id)
+    finally:
+        await control.close()
+    if row is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f"There is no run {run_id}.")
+    path = Path(row["folder"]) / "models.yaml"
+    return (yaml.safe_load(path.read_text(encoding="utf-8")) or {}) if path.exists() else get_settings().models_config
+
+
 @router.post("/runs/{run_id}/{action}")
 async def act(run_id: str, action: str, body: ActionRequest | None = None) -> dict[str, Any]:
     b = body or ActionRequest()
@@ -744,6 +836,7 @@ async def act(run_id: str, action: str, body: ActionRequest | None = None) -> di
     elif action == "resolve" and b.charged is not None:
         args.append("--charged" if b.charged else "--not-charged")
     if action in LONG:
+        await _keys_ready(await _run_models(run_id), resuming=action == "resume")
         log = _runs_dir() / "ui" / run_id / "actions.log"
         process = _spawn(_cli(*args), log)
         for _ in range(6):  # most refusals come at once: show them
