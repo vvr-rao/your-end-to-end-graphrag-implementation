@@ -25,6 +25,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from backend.app.services import rate_gate
 from backend.app.services.structured import cache as tcache
 from backend.app.services.structured import wide_profile as wide
 from backend.app.services.structured.continuation import continuation_settings
@@ -519,7 +520,7 @@ async def profile_folder(
         else:
             todo.append(src)
 
-    sem = asyncio.Semaphore(max(1, concurrency))
+    sem = asyncio.Semaphore(rate_gate.at_once(max(1, concurrency)))
 
     async def _one(src: TableSource) -> None:
         async with sem:

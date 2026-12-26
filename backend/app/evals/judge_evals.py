@@ -28,6 +28,7 @@ from typing import Any
 from sqlalchemy import text
 
 from backend.app.evals.common import REPORT_ROOT, database_name, entity_kinds
+from backend.app.services import rate_gate
 
 TYPING_TASK = "eval_typing_judge"
 ONTOLOGY_TASK = "eval_definition_judge"
@@ -65,7 +66,7 @@ async def judge_items(router: Any, task: str, items: list[dict[str, Any]],
 
     spec = router.task_spec(task)
     size = int(spec.get("items_per_call", 20))
-    sem = asyncio.Semaphore(int(spec.get("concurrency", 8)))
+    sem = asyncio.Semaphore(rate_gate.at_once(int(spec.get("concurrency", 8))))
     start = router.total_cost_usd
     failed = 0
 

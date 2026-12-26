@@ -64,6 +64,7 @@ USED_IN = {
     "entity_extraction": "extract-entities",
     "artifact_generation": "generate-artifacts",
     "evaluation": "eval-questions",
+    "embeddings": "search vectors, in every step that makes them",
     "table_extraction": "PDFs read for tables at once",
     "table_page_vision": "pages read by the vision model at once, per PDF",
 }
@@ -217,6 +218,7 @@ def size(limits: dict[tuple[str, str], dict], specs: dict[str, dict], config: di
     for knob in KNOBS:
         hard: list[tuple[int, str]] = []
         start: tuple[int, str] | None = None
+        by_model: dict[str, int] = {}  # each model's own start: one slow provider must not hold back another
         large = False
         if knob in RATE:
             stage = RATE[knob]
@@ -237,7 +239,11 @@ def size(limits: dict[tuple[str, str], dict], specs: dict[str, dict], config: di
                 else:
                     found = (found[0], f"{found[1]}; {timed}")
                     if lim.get("concurrent"):  # a hard limit of the provider, not a per-minute one
-                        hard.append((found[0], f"{model} {lim['concurrent']} requests at once at 70%"))
+                        from backend.app.services.rate_gate import TARGET
+                        hard.append((max(1, int(lim["concurrent"] * TARGET)),
+                                     f"{model} {lim['concurrent']} requests at once at {TARGET:.0%}"))
+                key = f"{provider}/{model}"
+                by_model[key] = min(by_model.get(key, found[0]), found[0])
                 if start is None or found[0] < start[0]:
                     start = found
         if knob in MEMORY_ONLY:
@@ -260,7 +266,8 @@ def size(limits: dict[tuple[str, str], dict], specs: dict[str, dict], config: di
         ceiling = max(1, ceiling)
         first, first_by = (ceiling, ceiling_by) if start is None or start[0] >= ceiling else start
         out[knob] = {"start": max(1, first), "limited_by": first_by, "value": ceiling, "ceiling_by": ceiling_by,
-                     "used_in": USED_IN.get(knob, knob)}
+                     "used_in": USED_IN.get(knob, knob),
+                     "model_starts": {k: max(1, min(v, ceiling)) for k, v in by_model.items()}}
     return out
 
 
@@ -291,8 +298,9 @@ def starts(sized: dict[str, dict[str, Any]], specs: dict[str, dict]) -> dict[str
                 if not spec.get("provider") or not spec.get("model"):
                     continue
                 key = f"{spec['provider']}/{spec['model']}"
-                row = found.setdefault(key, {"start": sized[knob]["start"], "ceiling": sized[knob]["value"]})
-                row["start"] = min(row["start"], sized[knob]["start"])
+                own = (sized[knob].get("model_starts") or {}).get(key, sized[knob]["start"])
+                row = found.setdefault(key, {"start": own, "ceiling": sized[knob]["value"]})
+                row["start"] = min(row["start"], own)
                 row["ceiling"] = max(row["ceiling"], sized[knob]["value"])
         return found
 

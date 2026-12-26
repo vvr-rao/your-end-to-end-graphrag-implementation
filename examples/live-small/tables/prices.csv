@@ -1,0 +1,481 @@
+month,metal,price_usd_per_tonne
+2016-01,lithium carbonate,9101.7
+2016-02,lithium carbonate,9092.64
+2016-03,lithium carbonate,9043.99
+2016-04,lithium carbonate,9125.09
+2016-05,lithium carbonate,9063.18
+2016-06,lithium carbonate,9206.23
+2016-07,lithium carbonate,9110.28
+2016-08,lithium carbonate,9118.36
+2016-09,lithium carbonate,9320.71
+2016-10,lithium carbonate,9235.88
+2016-11,lithium carbonate,9309.74
+2016-12,lithium carbonate,9231.89
+2017-01,lithium carbonate,9496.79
+2017-02,lithium carbonate,9534.97
+2017-03,lithium carbonate,9538.84
+2017-04,lithium carbonate,9538.98
+2017-05,lithium carbonate,9422.17
+2017-06,lithium carbonate,9478.39
+2017-07,lithium carbonate,9551.48
+2017-08,lithium carbonate,9539.51
+2017-09,lithium carbonate,9592.04
+2017-10,lithium carbonate,9702.61
+2017-11,lithium carbonate,9785.23
+2017-12,lithium carbonate,9842.01
+2018-01,lithium carbonate,9712.67
+2018-02,lithium carbonate,9921.47
+2018-03,lithium carbonate,9897.18
+2018-04,lithium carbonate,9755.69
+2018-05,lithium carbonate,9896.31
+2018-06,lithium carbonate,9923.0
+2018-07,lithium carbonate,10005.2
+2018-08,lithium carbonate,10129.29
+2018-09,lithium carbonate,10067.58
+2018-10,lithium carbonate,10109.31
+2018-11,lithium carbonate,10237.63
+2018-12,lithium carbonate,10170.29
+2019-01,lithium carbonate,10299.2
+2019-02,lithium carbonate,10272.23
+2019-03,lithium carbonate,10397.68
+2019-04,lithium carbonate,10453.39
+2019-05,lithium carbonate,10181.21
+2019-06,lithium carbonate,10469.39
+2019-07,lithium carbonate,10420.27
+2019-08,lithium carbonate,10466.98
+2019-09,lithium carbonate,10350.07
+2019-10,lithium carbonate,10506.77
+2019-11,lithium carbonate,10499.71
+2019-12,lithium carbonate,10510.34
+2020-01,lithium carbonate,10729.31
+2020-02,lithium carbonate,10788.54
+2020-03,lithium carbonate,10690.13
+2020-04,lithium carbonate,10720.99
+2020-05,lithium carbonate,10635.8
+2020-06,lithium carbonate,10642.24
+2020-07,lithium carbonate,10744.47
+2020-08,lithium carbonate,10738.52
+2020-09,lithium carbonate,10766.27
+2020-10,lithium carbonate,10754.86
+2020-11,lithium carbonate,10949.12
+2020-12,lithium carbonate,11119.1
+2021-01,lithium carbonate,10954.57
+2021-02,lithium carbonate,14817.63
+2021-03,lithium carbonate,18921.36
+2021-04,lithium carbonate,22632.06
+2021-05,lithium carbonate,26267.07
+2021-06,lithium carbonate,29103.65
+2021-07,lithium carbonate,32041.15
+2021-08,lithium carbonate,34362.3
+2021-09,lithium carbonate,36918.79
+2021-10,lithium carbonate,38678.45
+2021-11,lithium carbonate,40566.5
+2021-12,lithium carbonate,40458.46
+2022-01,lithium carbonate,40602.79
+2022-02,lithium carbonate,40789.31
+2022-03,lithium carbonate,40348.09
+2022-04,lithium carbonate,39277.7
+2022-05,lithium carbonate,36710.52
+2022-06,lithium carbonate,34736.32
+2022-07,lithium carbonate,32675.09
+2022-08,lithium carbonate,29147.99
+2022-09,lithium carbonate,25621.18
+2022-10,lithium carbonate,22566.05
+2022-11,lithium carbonate,18530.99
+2022-12,lithium carbonate,14771.73
+2023-01,lithium carbonate,41342.34
+2023-02,lithium carbonate,39239.71
+2023-03,lithium carbonate,38726.38
+2023-04,lithium carbonate,37174.27
+2023-05,lithium carbonate,36160.96
+2023-06,lithium carbonate,34273.06
+2023-07,lithium carbonate,33833.79
+2023-08,lithium carbonate,32685.92
+2023-09,lithium carbonate,31029.68
+2023-10,lithium carbonate,29811.22
+2023-11,lithium carbonate,28325.9
+2023-12,lithium carbonate,27609.42
+2024-01,lithium carbonate,25610.91
+2024-02,lithium carbonate,25060.18
+2024-03,lithium carbonate,23204.08
+2024-04,lithium carbonate,22119.2
+2024-05,lithium carbonate,20888.43
+2024-06,lithium carbonate,19996.93
+2024-07,lithium carbonate,18349.23
+2024-08,lithium carbonate,17168.67
+2024-09,lithium carbonate,15799.85
+2024-10,lithium carbonate,14752.26
+2024-11,lithium carbonate,13684.34
+2024-12,lithium carbonate,12327.91
+2025-01,lithium carbonate,10598.38
+2025-02,lithium carbonate,10918.87
+2025-03,lithium carbonate,11134.09
+2025-04,lithium carbonate,11421.32
+2025-05,lithium carbonate,11734.12
+2025-06,lithium carbonate,12094.14
+2025-07,lithium carbonate,12213.66
+2025-08,lithium carbonate,12586.72
+2025-09,lithium carbonate,12768.16
+2025-10,lithium carbonate,13355.2
+2025-11,lithium carbonate,13428.35
+2025-12,lithium carbonate,13812.69
+2016-01,cobalt,32245.01
+2016-02,cobalt,32264.37
+2016-03,cobalt,32224.5
+2016-04,cobalt,33216.59
+2016-05,cobalt,33330.85
+2016-06,cobalt,32844.8
+2016-07,cobalt,33571.18
+2016-08,cobalt,33274.92
+2016-09,cobalt,33865.65
+2016-10,cobalt,34315.84
+2016-11,cobalt,34023.47
+2016-12,cobalt,33864.01
+2017-01,cobalt,33271.47
+2017-02,cobalt,33366.81
+2017-03,cobalt,33285.36
+2017-04,cobalt,32757.11
+2017-05,cobalt,33052.02
+2017-06,cobalt,32962.15
+2017-07,cobalt,32334.64
+2017-08,cobalt,31600.43
+2017-09,cobalt,31077.66
+2017-10,cobalt,30697.38
+2017-11,cobalt,30858.27
+2017-12,cobalt,29793.89
+2018-01,cobalt,29576.84
+2018-02,cobalt,29258.42
+2018-03,cobalt,29357.91
+2018-04,cobalt,28295.41
+2018-05,cobalt,28045.29
+2018-06,cobalt,28121.38
+2018-07,cobalt,27740.09
+2018-08,cobalt,27355.47
+2018-09,cobalt,27066.17
+2018-10,cobalt,26938.5
+2018-11,cobalt,26789.38
+2018-12,cobalt,27033.01
+2019-01,cobalt,27637.63
+2019-02,cobalt,27433.64
+2019-03,cobalt,27493.1
+2019-04,cobalt,27622.4
+2019-05,cobalt,27651.27
+2019-06,cobalt,27736.31
+2019-07,cobalt,28246.47
+2019-08,cobalt,28738.66
+2019-09,cobalt,28645.31
+2019-10,cobalt,29014.04
+2019-11,cobalt,29328.51
+2019-12,cobalt,29455.88
+2020-01,cobalt,29642.1
+2020-02,cobalt,30315.28
+2020-03,cobalt,30742.27
+2020-04,cobalt,30260.22
+2020-05,cobalt,30997.81
+2020-06,cobalt,30553.16
+2020-07,cobalt,31335.0
+2020-08,cobalt,31004.28
+2020-09,cobalt,30898.99
+2020-10,cobalt,30416.7
+2020-11,cobalt,30908.99
+2020-12,cobalt,30315.38
+2021-01,cobalt,30008.65
+2021-02,cobalt,30003.52
+2021-03,cobalt,29458.76
+2021-04,cobalt,28672.26
+2021-05,cobalt,28298.61
+2021-06,cobalt,27932.76
+2021-07,cobalt,27844.6
+2021-08,cobalt,27456.13
+2021-09,cobalt,27246.23
+2021-10,cobalt,26142.88
+2021-11,cobalt,26224.72
+2021-12,cobalt,25502.02
+2022-01,cobalt,25139.39
+2022-02,cobalt,25106.31
+2022-03,cobalt,24502.72
+2022-04,cobalt,24680.57
+2022-05,cobalt,24657.17
+2022-06,cobalt,24352.95
+2022-07,cobalt,23917.62
+2022-08,cobalt,23907.79
+2022-09,cobalt,24244.16
+2022-10,cobalt,24685.09
+2022-11,cobalt,24448.32
+2022-12,cobalt,24853.68
+2023-01,cobalt,24770.51
+2023-02,cobalt,25069.17
+2023-03,cobalt,25362.6
+2023-04,cobalt,25475.75
+2023-05,cobalt,26159.98
+2023-06,cobalt,26205.42
+2023-07,cobalt,26447.67
+2023-08,cobalt,26883.67
+2023-09,cobalt,27183.6
+2023-10,cobalt,27627.76
+2023-11,cobalt,27745.61
+2023-12,cobalt,27833.44
+2024-01,cobalt,27950.13
+2024-02,cobalt,27649.18
+2024-03,cobalt,28014.01
+2024-04,cobalt,28020.88
+2024-05,cobalt,28187.74
+2024-06,cobalt,27619.83
+2024-07,cobalt,28025.62
+2024-08,cobalt,27068.42
+2024-09,cobalt,27468.36
+2024-10,cobalt,26879.52
+2024-11,cobalt,26853.89
+2024-12,cobalt,25850.74
+2025-01,cobalt,26178.1
+2025-02,cobalt,25658.46
+2025-03,cobalt,25030.29
+2025-04,cobalt,24868.66
+2025-05,cobalt,23812.08
+2025-06,cobalt,23867.95
+2025-07,cobalt,22995.57
+2025-08,cobalt,22728.09
+2025-09,cobalt,22360.19
+2025-10,cobalt,22383.49
+2025-11,cobalt,22157.56
+2025-12,cobalt,21437.53
+2016-01,nickel sulphate,3754.5
+2016-02,nickel sulphate,3809.7
+2016-03,nickel sulphate,3943.69
+2016-04,nickel sulphate,3893.48
+2016-05,nickel sulphate,3956.45
+2016-06,nickel sulphate,3972.42
+2016-07,nickel sulphate,4032.51
+2016-08,nickel sulphate,4019.94
+2016-09,nickel sulphate,4125.05
+2016-10,nickel sulphate,4098.42
+2016-11,nickel sulphate,4089.74
+2016-12,nickel sulphate,4109.32
+2017-01,nickel sulphate,4096.95
+2017-02,nickel sulphate,4157.32
+2017-03,nickel sulphate,4096.83
+2017-04,nickel sulphate,4078.65
+2017-05,nickel sulphate,4059.26
+2017-06,nickel sulphate,4111.24
+2017-07,nickel sulphate,4059.98
+2017-08,nickel sulphate,4013.24
+2017-09,nickel sulphate,3955.32
+2017-10,nickel sulphate,3940.94
+2017-11,nickel sulphate,3898.84
+2017-12,nickel sulphate,3844.82
+2018-01,nickel sulphate,3772.89
+2018-02,nickel sulphate,3713.54
+2018-03,nickel sulphate,3757.15
+2018-04,nickel sulphate,3731.28
+2018-05,nickel sulphate,3719.73
+2018-06,nickel sulphate,3612.31
+2018-07,nickel sulphate,3618.27
+2018-08,nickel sulphate,3666.48
+2018-09,nickel sulphate,3612.39
+2018-10,nickel sulphate,3627.43
+2018-11,nickel sulphate,3640.47
+2018-12,nickel sulphate,3620.36
+2019-01,nickel sulphate,3661.95
+2019-02,nickel sulphate,3638.88
+2019-03,nickel sulphate,3644.1
+2019-04,nickel sulphate,3771.1
+2019-05,nickel sulphate,3770.38
+2019-06,nickel sulphate,3741.72
+2019-07,nickel sulphate,3856.63
+2019-08,nickel sulphate,3844.69
+2019-09,nickel sulphate,3882.85
+2019-10,nickel sulphate,4006.61
+2019-11,nickel sulphate,4078.21
+2019-12,nickel sulphate,4113.87
+2020-01,nickel sulphate,4052.05
+2020-02,nickel sulphate,4153.36
+2020-03,nickel sulphate,4244.45
+2020-04,nickel sulphate,4200.55
+2020-05,nickel sulphate,4241.75
+2020-06,nickel sulphate,4224.42
+2020-07,nickel sulphate,4328.81
+2020-08,nickel sulphate,4273.69
+2020-09,nickel sulphate,4345.91
+2020-10,nickel sulphate,4340.01
+2020-11,nickel sulphate,4288.09
+2020-12,nickel sulphate,4281.26
+2021-01,nickel sulphate,4198.66
+2021-02,nickel sulphate,4184.16
+2021-03,nickel sulphate,4154.28
+2021-04,nickel sulphate,4116.05
+2021-05,nickel sulphate,4180.46
+2021-06,nickel sulphate,4119.89
+2021-07,nickel sulphate,4083.29
+2021-08,nickel sulphate,3954.54
+2021-09,nickel sulphate,4019.43
+2021-10,nickel sulphate,3960.84
+2021-11,nickel sulphate,3903.68
+2021-12,nickel sulphate,3899.52
+2022-01,nickel sulphate,3837.21
+2022-02,nickel sulphate,3818.04
+2022-03,nickel sulphate,3773.2
+2022-04,nickel sulphate,3739.67
+2022-05,nickel sulphate,3736.3
+2022-06,nickel sulphate,3805.39
+2022-07,nickel sulphate,3763.95
+2022-08,nickel sulphate,3801.38
+2022-09,nickel sulphate,3824.26
+2022-10,nickel sulphate,3786.27
+2022-11,nickel sulphate,3861.55
+2022-12,nickel sulphate,3817.02
+2023-01,nickel sulphate,3919.32
+2023-02,nickel sulphate,3937.35
+2023-03,nickel sulphate,4023.72
+2023-04,nickel sulphate,4033.62
+2023-05,nickel sulphate,4099.3
+2023-06,nickel sulphate,4165.27
+2023-07,nickel sulphate,4097.76
+2023-08,nickel sulphate,4204.4
+2023-09,nickel sulphate,4276.6
+2023-10,nickel sulphate,4347.87
+2023-11,nickel sulphate,4287.62
+2023-12,nickel sulphate,4314.52
+2024-01,nickel sulphate,4352.83
+2024-02,nickel sulphate,4426.32
+2024-03,nickel sulphate,4437.98
+2024-04,nickel sulphate,4402.0
+2024-05,nickel sulphate,4477.23
+2024-06,nickel sulphate,4373.22
+2024-07,nickel sulphate,4416.98
+2024-08,nickel sulphate,4381.56
+2024-09,nickel sulphate,4353.96
+2024-10,nickel sulphate,4376.61
+2024-11,nickel sulphate,4316.17
+2024-12,nickel sulphate,4314.98
+2025-01,nickel sulphate,4222.64
+2025-02,nickel sulphate,4188.76
+2025-03,nickel sulphate,4170.65
+2025-04,nickel sulphate,4121.81
+2025-05,nickel sulphate,4072.04
+2025-06,nickel sulphate,4085.79
+2025-07,nickel sulphate,4089.0
+2025-08,nickel sulphate,4027.44
+2025-09,nickel sulphate,3983.62
+2025-10,nickel sulphate,3977.28
+2025-11,nickel sulphate,3987.97
+2025-12,nickel sulphate,3900.58
+2016-01,manganese,1694.67
+2016-02,manganese,1709.56
+2016-03,manganese,1749.87
+2016-04,manganese,1755.56
+2016-05,manganese,1794.77
+2016-06,manganese,1796.12
+2016-07,manganese,1833.04
+2016-08,manganese,1819.55
+2016-09,manganese,1837.25
+2016-10,manganese,1868.63
+2016-11,manganese,1861.6
+2016-12,manganese,1843.86
+2017-01,manganese,1849.87
+2017-02,manganese,1870.08
+2017-03,manganese,1838.5
+2017-04,manganese,1856.74
+2017-05,manganese,1840.47
+2017-06,manganese,1804.42
+2017-07,manganese,1829.19
+2017-08,manganese,1806.26
+2017-09,manganese,1806.77
+2017-10,manganese,1786.28
+2017-11,manganese,1724.08
+2017-12,manganese,1709.62
+2018-01,manganese,1728.59
+2018-02,manganese,1684.27
+2018-03,manganese,1703.58
+2018-04,manganese,1660.64
+2018-05,manganese,1680.67
+2018-06,manganese,1668.06
+2018-07,manganese,1634.94
+2018-08,manganese,1636.36
+2018-09,manganese,1632.09
+2018-10,manganese,1655.93
+2018-11,manganese,1653.06
+2018-12,manganese,1639.44
+2019-01,manganese,1643.93
+2019-02,manganese,1641.4
+2019-03,manganese,1691.32
+2019-04,manganese,1712.86
+2019-05,manganese,1698.47
+2019-06,manganese,1697.52
+2019-07,manganese,1750.82
+2019-08,manganese,1738.62
+2019-09,manganese,1796.31
+2019-10,manganese,1798.5
+2019-11,manganese,1800.35
+2019-12,manganese,1825.61
+2020-01,manganese,1875.9
+2020-02,manganese,1909.84
+2020-03,manganese,1907.43
+2020-04,manganese,1896.66
+2020-05,manganese,1929.14
+2020-06,manganese,1960.25
+2020-07,manganese,1937.56
+2020-08,manganese,1971.0
+2020-09,manganese,1925.76
+2020-10,manganese,1924.18
+2020-11,manganese,1954.26
+2020-12,manganese,1918.02
+2021-01,manganese,1953.48
+2021-02,manganese,1930.46
+2021-03,manganese,1882.86
+2021-04,manganese,1898.95
+2021-05,manganese,1903.2
+2021-06,manganese,1869.99
+2021-07,manganese,1847.31
+2021-08,manganese,1847.19
+2021-09,manganese,1806.21
+2021-10,manganese,1798.88
+2021-11,manganese,1784.86
+2021-12,manganese,1781.22
+2022-01,manganese,1753.26
+2022-02,manganese,1721.24
+2022-03,manganese,1716.73
+2022-04,manganese,1738.21
+2022-05,manganese,1746.16
+2022-06,manganese,1725.41
+2022-07,manganese,1711.93
+2022-08,manganese,1718.19
+2022-09,manganese,1756.08
+2022-10,manganese,1727.53
+2022-11,manganese,1749.17
+2022-12,manganese,1767.41
+2023-01,manganese,1787.75
+2023-02,manganese,1801.44
+2023-03,manganese,1820.24
+2023-04,manganese,1854.46
+2023-05,manganese,1882.16
+2023-06,manganese,1879.77
+2023-07,manganese,1887.87
+2023-08,manganese,1941.37
+2023-09,manganese,1940.01
+2023-10,manganese,1989.06
+2023-11,manganese,1999.65
+2023-12,manganese,1999.12
+2024-01,manganese,2038.3
+2024-02,manganese,2015.12
+2024-03,manganese,2061.3
+2024-04,manganese,2056.94
+2024-05,manganese,2061.58
+2024-06,manganese,2045.3
+2024-07,manganese,2032.22
+2024-08,manganese,2037.83
+2024-09,manganese,2028.25
+2024-10,manganese,2041.05
+2024-11,manganese,2014.15
+2024-12,manganese,2016.97
+2025-01,manganese,1990.81
+2025-02,manganese,1970.78
+2025-03,manganese,1970.51
+2025-04,manganese,1928.45
+2025-05,manganese,1932.38
+2025-06,manganese,1890.34
+2025-07,manganese,1902.55
+2025-08,manganese,1881.76
+2025-09,manganese,1854.58
+2025-10,manganese,1848.4
+2025-11,manganese,1850.79
+2025-12,manganese,1829.2

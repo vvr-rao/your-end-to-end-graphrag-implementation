@@ -9,6 +9,7 @@ Reads only whether keys are present, never their values.
 """
 from __future__ import annotations
 
+import inspect
 import time
 
 from backend.app.core.config import get_settings
@@ -77,6 +78,9 @@ STAGE_TASKS: dict[str, tuple[str, ...]] = {
         "question_parse", "question_relations", "query_decompose", "entity_probes",
         "answer_simple_qa", "answer_deep_research", "table_query_select",
     ),
+    # Search vectors: every step that embeds (documents, relationships, class
+    # labels, questions). Its own model, so its own limits and gate.
+    "embeddings": ("embeddings",),
 }
 
 # Every `concurrency:` setting: the stages above, the judges of a rented GPU,
@@ -115,6 +119,8 @@ TYPICAL_CALL_TOKENS: dict[str, tuple[int, int]] = {
     "answer_deep_research": (40_000, 6_000),
     "evaluated_summary_chunk": (12_000, 8_000),
     "summary_revise": (12_000, 8_000),
+    # One batch of up to 100 passages or labels (embeddings.py); no output tokens.
+    "embeddings": (30_000, 0),
 }
 # One QUESTION (eval-questions, evaluate-queries, a live query) is a chain of
 # calls, not one call: measured 2026-12-05 on gpt-6 (OpenAI preset), simple_qa
@@ -163,6 +169,18 @@ def _models_in_use() -> list[tuple[str, str]]:
     return seen
 
 
+def is_embedding_model(model: str) -> bool:
+    """The models.yaml `embeddings:` model, or one named like an embeddings model."""
+    try:
+        from backend.app.services.embeddings import configured_embedding
+
+        if model == configured_embedding()["model"]:
+            return True
+    except Exception:
+        pass
+    return "embedding" in model.lower()
+
+
 async def _probe_openai_compatible(client, provider: str, model: str) -> dict:
     # gpt-5.x / o-series reject `max_tokens` and non-default temperature.
     #
@@ -174,6 +192,16 @@ async def _probe_openai_compatible(client, provider: str, model: str) -> dict:
     # generate-artifacts even without --rollup) is one of them. 16 is enough to
     # get a reply and still costs ~nothing. Measured 2026-09-27: gpt-5.4 then
     # reports 40M TPM / 15k RPM.
+    if is_embedding_model(model):  # an embeddings model has no chat endpoint
+        raw = await client.embeddings.with_raw_response.create(model=model, input="hi")
+        h = raw.headers
+        parsed = raw.parse()
+        if inspect.isawaitable(parsed):
+            parsed = await parsed
+        usage = getattr(parsed, "usage", None)
+        return {"tokens_in": int(getattr(usage, "prompt_tokens", 0) or 0), "tokens_out": 0,
+                "tpm": _num(h.get("x-ratelimit-limit-tokens")),
+                "rpm": _num(h.get("x-ratelimit-limit-requests"))}
     kw = ({"max_completion_tokens": 16}
           if provider == "openai" and _openai_uses_completion_tokens(model)
           else {"max_tokens": 1})
@@ -181,7 +209,10 @@ async def _probe_openai_compatible(client, provider: str, model: str) -> dict:
         model=model, messages=[{"role": "user", "content": "hi"}], **kw,
     )
     h = raw.headers
-    usage = getattr(raw.parse(), "usage", None)
+    parsed = raw.parse()
+    if inspect.isawaitable(parsed):  # the groq SDK's async raw response parses asynchronously
+        parsed = await parsed
+    usage = getattr(parsed, "usage", None)
     return {
         "tokens_in": int(getattr(usage, "prompt_tokens", 0) or 0),
         "tokens_out": int(getattr(usage, "completion_tokens", 0) or 0),
@@ -197,7 +228,10 @@ async def _probe_anthropic(client, model: str) -> dict:
         model=model, max_tokens=1, messages=[{"role": "user", "content": "hi"}],
     )
     h = raw.headers
-    usage = getattr(raw.parse(), "usage", None)
+    parsed = raw.parse()
+    if inspect.isawaitable(parsed):
+        parsed = await parsed
+    usage = getattr(parsed, "usage", None)
     # Anthropic meters input and output tokens separately (ITPM / OTPM).
     return {
         "tokens_in": int(getattr(usage, "input_tokens", 0) or 0),

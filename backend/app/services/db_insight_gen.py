@@ -43,6 +43,7 @@ from backend.app.services.predicates import (
     VIAO_INSIGHT_BASED_ON,
 )
 from backend.app.services.prompts import PROMPTS
+from backend.app.services import rate_gate
 
 _VIAO_NS = "https://veerla-ramrao.ai/ontology/intelligence-artifact"
 
@@ -148,7 +149,7 @@ async def generate_insights(
 
     router = LLMRouter()
     cost_before = router.total_cost_usd
-    sem = asyncio.Semaphore(concurrency)
+    sem = asyncio.Semaphore(rate_gate.at_once(concurrency))  # the plan; each model's gate decides
     cost_limit_hit = asyncio.Event()
 
     # 2. Per cluster: gather top-25 Claim+Finding artifacts + their

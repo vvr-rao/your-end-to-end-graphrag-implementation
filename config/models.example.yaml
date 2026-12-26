@@ -8,7 +8,27 @@
 # backend/app/services/llm_router.py. Provider-agnostic interface — swap models
 # here without touching service code.
 #
-# Providers in use: OpenAI (most tasks) + Groq (Stage-1 chunk_classification only).
+# Providers in use: Groq where one of its models does the job, OpenAI for the rest.
+#
+# Groq tasks (measured 2026-12-26 on examples/live-small: each Groq model replayed
+# the OpenAI preset's recorded requests and was scored against OpenAI's own repeat
+# of them; a task moved when its agreement was at least ~0.85 of OpenAI's and
+# every reply was usable):
+#   qwen/qwen3.8-27b (reasoning off, 16k output max): chunk_classification,
+#     compact_description, classification_audit, concept_extract,
+#     relationship_extract, table_verify, table_concept_map,
+#     geographic_containment, question_parse
+#   openai/gpt-oss-120b (reasoning low, 64k output max): match_dedup (needs the
+#     64k output), source_class_relation_judge, concept_head_judge,
+#     endpoint_class_review, table_lookups, entity_extract, concept_kind_judge
+# Kept on OpenAI because both Groq models agreed clearly less than OpenAI with
+# itself: class_proposal, table_profile, table_refine, relationship_verify,
+# relationship_orphan_check, artifact_chunk_extract_with_entities,
+# question_relations, query_decompose, answer_simple_qa. table_query_select agreed
+# but reads up to ~110k tokens on large table catalogs: close to Groq's 131k
+# context and half its 250k tokens a minute, so it stays on OpenAI. Tasks the
+# small corpus never called were not measured and stay on OpenAI.
+# Groq streams cannot report usage, so no Groq task sets `stream: true`.
 #
 # Model tiers (GPT-6 defaults, 2026-11-25; measured on a 17-doc + 3-table run):
 #   gpt-6.1-terra  reasoning_effort: none  -- synthesis / judgement tasks (was gpt-4.1)
@@ -29,32 +49,31 @@
 # list or whose price has changed (cached_input is optional):
 #   prices:
 #     some-model: {input: 1.0, output: 5.0, cached_input: 0.05}
+# The two Groq models below are also in prices.py; listed here so the numbers
+# the spending limit uses are visible (console.groq.com/pricing, 2026-12-26).
+prices:
+  openai/gpt-oss-120b: {input: 0.33, output: 0.71, cached_input: 0.17}
+  qwen/qwen3.8-27b: {input: 0.80, output: 4.00}
 
 tasks:
   # ---------------------------------------------------------------------------
   # Cheap, high-volume classification: tag each doc chunk against the existing
-  # ontology's class list. Groq's 70B Llama runs at <1s/call and is ~10× cheaper
-  # than GPT-4-class for this volume of work.
-  #
-  # SWITCHING THIS TASK TO OPENAI (gpt-4o-mini)? It's slower than Groq, so also:
-  #   - raise `timeout` here to ~180 (60 is fine for Groq, too tight for mini),
-  #   - lower expansion.max_concurrent_llm_calls in config.yaml to 3-4 (8
-  #     concurrent large requests on mini throttle and time out),
-  #   - drop max_tokens to ~4096 (output is <=50 IRIs) and add
-  #     `response_format: json_object`.
-  # See config/models.openai.example.yaml for a ready-made OpenAI-only preset,
-  # and config/config.example.yaml for the per-provider concurrency guidance.
-  # Trade-off: Groq = faster + cheaper for this step; OpenAI = single-vendor.
+  # ontology's class list. Groq's qwen3.8-27b (llama-3.3-70b-versatile, used here
+  # before, is gone from Groq) gave the class sets closest to OpenAI's (overlap
+  # 0.73 vs OpenAI's own 0.90; gpt-oss-120b 0.55) at ~2.5 s a call (gpt-6-luna
+  # ~6 s), but costs ~10x gpt-6-luna for this task.
+  # See config/models.openai.example.yaml for a ready-made OpenAI-only preset.
   # ---------------------------------------------------------------------------
   chunk_classification:
     provider: groq
-    model: llama-3.3-70b-versatile
+    model: qwen/qwen3.8-27b
+    reasoning_effort: none
     timeout: 2400
     temperature: 0.0
-    # Groq llama-3.3-70b supports up to 32k output tokens. 32k is the
-    # model's hard ceiling and accommodates broad-coverage chunks
-    # without truncating the relevant_iris list mid-string.
-    max_tokens: 32768
+    # qwen3.8-27b allows at most 16k output tokens; the replies measured were
+    # under 1k (<=50 IRIs).
+    max_tokens: 16384
+    response_format: json_object
 
   # ---------------------------------------------------------------------------
   # The hard step: looking at a slice of ontology classes + a doc chunk and
@@ -79,9 +98,9 @@ tasks:
   # slightly different labels. Structured-output reliability matters here.
   # ---------------------------------------------------------------------------
   match_dedup:
-    provider: openai
-    model: gpt-6.1-terra
-    reasoning_effort: none
+    provider: groq
+    model: openai/gpt-oss-120b
+    reasoning_effort: low
     timeout: 3200
     temperature: 0.0
     # Dedup echoes the whole deduplicated batch back, so output size tracks
@@ -114,8 +133,9 @@ tasks:
   # plenty strong for "rewrite this in <=15 words". JSON-mode for reliability.
   # ---------------------------------------------------------------------------
   compact_description:
-    provider: openai
-    model: gpt-6-luna
+    provider: groq
+    model: qwen/qwen3.8-27b
+    reasoning_effort: none
     timeout: 820
     temperature: 0.0
     max_tokens: 16384
@@ -146,9 +166,8 @@ tasks:
   # then a deterministic section-coverage check. Much higher fidelity, ~6-9 calls
   # per chunk -- smoke-test with --limit before a full corpus run.
   #
-  # gpt-4.1 for strict instruction-following. Groq equivalent for ALL FOUR tasks
-  # is llama-3.3-70b-versatile (cheaper; already integrated). A mixed/groq preset
-  # would set `provider: groq` / `model: llama-3.3-70b-versatile` on each.
+  # gpt-4.1 for strict instruction-following. Not measured on Groq (the small
+  # test corpus needs no summarization), so these stay on OpenAI.
   # Embeddings stay on OpenAI in every mode.
   # ---------------------------------------------------------------------------
   evaluated_summary_chunk:
@@ -196,8 +215,9 @@ tasks:
   # returns KEEP / RE_HOME / CONVERT_TO_INSTANCE decisions.
   # ---------------------------------------------------------------------------
   classification_audit:
-    provider: openai
-    model: gpt-6-luna
+    provider: groq
+    model: qwen/qwen3.8-27b
+    reasoning_effort: none
     timeout: 820
     temperature: 0.0
     max_tokens: 16384
@@ -301,8 +321,9 @@ tasks:
   # task is a straight 2.7x (~$0.17 -> $0.47 over a 245-chunk summary run;
   # scale accordingly for --from-fulltext).
   entity_extract:
-    provider: openai
-    model: gpt-6-luna
+    provider: groq
+    model: openai/gpt-oss-120b
+    reasoning_effort: low
     timeout: 820
     temperature: 0.0
     max_tokens: 16384
@@ -317,8 +338,9 @@ tasks:
   # prompt, and the concept pass reads the same chunk against the same
   # kind of menu. Kept aligned rather than split across tiers.
   concept_extract:
-    provider: openai
-    model: gpt-6-luna
+    provider: groq
+    model: qwen/qwen3.8-27b
+    reasoning_effort: none
     timeout: 820
     temperature: 0.0
     max_tokens: 16384
@@ -349,8 +371,9 @@ tasks:
   # NAME BOTH ends" rule on 182 of 515 claims, ~63% of them outright false
   # ("iPad Pro --awarded--> Brenda Stolyar"). Same model as entity_extract.
   relationship_extract:
-    provider: openai
-    model: gpt-6-luna
+    provider: groq
+    model: qwen/qwen3.8-27b
+    reasoning_effort: none
     timeout: 900
     temperature: 0.0
     max_tokens: 16384
@@ -396,8 +419,9 @@ tasks:
 
   # =================== Milestone F: retrieval pipeline ===================
   question_parse:
-    provider: openai
-    model: gpt-6-luna
+    provider: groq
+    model: qwen/qwen3.8-27b
+    reasoning_effort: none
     timeout: 820
     temperature: 0.0
     max_tokens: 16384
@@ -424,8 +448,9 @@ tasks:
   # a wrong one is unfalsifiable from the corpus. A level guard rejects the
   # impossible ones; gpt-4.1-mini is what makes the rest trustworthy.
   geographic_containment:
-    provider: openai
-    model: gpt-6-luna
+    provider: groq
+    model: qwen/qwen3.8-27b
+    reasoning_effort: none
     timeout: 820
     temperature: 0.0
     max_tokens: 16384
@@ -464,7 +489,7 @@ tasks:
     response_format: json_object
 
   # Per-entity probe fan-out for comparison/enumeration queries (one focused
-  # probe per entity). Cheap templating -> gpt-4o-mini (groq: llama-3.3-70b).
+  # probe per entity). Cheap templating -> gpt-4o-mini.
   entity_probes:
     provider: openai
     model: gpt-6-luna
@@ -592,7 +617,7 @@ tasks:
   # json_object output: {"text": ..., "confidence": ...}.
   # ---------------------------------------------------------------------------
   # Hierarchical clustered-rollup consolidation + lossless evaluate->revise loop.
-  # Groq equivalent for all three: llama-3.3-70b-versatile. max_tokens 8192 on
+  # max_tokens 8192 on
   # merge/revise gives room to avoid over-compression.
   artifact_merge:
     provider: openai
@@ -724,8 +749,8 @@ tasks:
   # the measured data, then every stored query's SQL vs its label/description.
   # One call for the columns + one per 8 stored queries. enabled: false skips it.
   table_verify:
-    provider: openai
-    model: gpt-6.1-terra
+    provider: groq
+    model: qwen/qwen3.8-27b
     reasoning_effort: none
     timeout: 600
     temperature: 0.0
@@ -735,13 +760,12 @@ tasks:
     # gpt-6.2-sol never arrived (connection open, no bytes, 25+ min) while the
     # same request streamed finished in 6 min. Streamed, `timeout` is the
     # gap BETWEEN chunks (600 s covers a long reasoning pause).
-    stream: true
 
   # One call over all tables: shared keys -> LOOKUP join queries.
   table_lookups:
-    provider: openai
-    model: gpt-6.1-terra
-    reasoning_effort: none
+    provider: groq
+    model: openai/gpt-oss-120b
+    reasoning_effort: low
     timeout: 820
     temperature: 0.0
     max_tokens: 16384
@@ -749,8 +773,8 @@ tasks:
 
   # Final catalog -> ontology concepts (after verification): reuse a class or propose one.
   table_concept_map:
-    provider: openai
-    model: gpt-6.1-terra
+    provider: groq
+    model: qwen/qwen3.8-27b
     reasoning_effort: none
     timeout: 820
     temperature: 0.0
@@ -811,8 +835,9 @@ tasks:
   # Same model as class_synonym_judge; on by default (--no-source-class-relations
   # skips the pass). ~10-300 pairs per merge -> cents.
   source_class_relation_judge:
-    provider: openai
-    model: gpt-6-luna
+    provider: groq
+    model: openai/gpt-oss-120b
+    reasoning_effort: low
     timeout: 820
     temperature: 0.0
     response_format: json_object
@@ -839,8 +864,9 @@ tasks:
   # (`BMW iX3` vs `operating margin`). Runs after extract-entities; ~1 call per
   # 25 entities with no verdict. enabled: false skips it.
   concept_kind_judge:
-    provider: openai
-    model: gpt-6-luna
+    provider: groq
+    model: openai/gpt-oss-120b
+    reasoning_effort: low
     enabled: true
     entities_per_call: 25
     concurrency: 8
@@ -877,8 +903,9 @@ tasks:
   # root parent, write a definition (endpoint_class_review.py). Remove this
   # task or set enabled: false to skip. ~100-150 classes per build.
   endpoint_class_review:
-    provider: openai
-    model: gpt-6-luna
+    provider: groq
+    model: openai/gpt-oss-120b
+    reasoning_effort: low
     items_per_call: 20
     concurrency: 8
     timeout: 820
@@ -892,8 +919,9 @@ tasks:
   # proposals by head noun; the judge confirms each group and picks the root.
   # ~1 call per 25 groups. enabled: false skips the pass.
   concept_head_judge:
-    provider: openai
-    model: gpt-6-luna
+    provider: groq
+    model: openai/gpt-oss-120b
+    reasoning_effort: low
     enabled: true
     min_members: 3          # 2 let in chance groups: replay 2026-11-03, 3 cut bad heads 23 -> 7 (finance) and 32 -> 17 (pharma)
     groups_per_call: 25

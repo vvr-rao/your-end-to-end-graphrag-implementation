@@ -15,13 +15,15 @@ from __future__ import annotations
 
 import asyncio
 import math
+import time
 from dataclasses import dataclass, field
 from typing import Any
 
+import openai
 from openai import AsyncOpenAI
 
 from backend.app.core.config import Settings, get_settings
-from backend.app.services import budget, retry_policy, supervised
+from backend.app.services import budget, rate_gate, retry_policy, supervised
 from backend.app.services.prices import price_of
 from backend.app.services.token_budget import count_tokens, plan_batches
 
@@ -72,6 +74,15 @@ def configured_embedding() -> dict:
     if "query_prefix" in spec:
         out["query_prefix"] = str(spec["query_prefix"] or "")
     return out
+
+
+def _rate_limit_patience() -> float:
+    """How long 429s may go on before a batch fails (the chat router's setting)."""
+    try:
+        retries = (get_settings().models_config.get("defaults") or {}).get("retries") or {}
+        return float(retries.get("rate_limit_patience_seconds", 3600))
+    except Exception:  # no .env / config (bare unit tests)
+        return 3600.0
 
 
 def default_query_prefix(model: str) -> str:
@@ -167,7 +178,9 @@ class Embedder:
     model: str = field(default_factory=lambda: configured_embedding()["model"])
     dim: int = field(default_factory=lambda: configured_embedding()["dim"])
     batch_size: int = field(default_factory=lambda: configured_embedding()["batch_size"])
-    concurrency: int = 4
+    # Requests at once are not a number here: the rate gate of this provider and
+    # model sends as many as the run's plan (the account's limits and the machine)
+    # allows and moves with the replies' headers, as for chat (rate_gate.py).
     provider: str = field(default_factory=lambda: configured_embedding()["provider"])
     settings: Settings | None = field(default=None, repr=False)
     # Query-side instruction. None -> models.yaml `embeddings.query_prefix`
@@ -188,9 +201,12 @@ class Embedder:
                     "embeddings are routed to provider 'deepinfra' but "
                     "DEEPINFRA_API_KEY is not set"
                 )
-            self._client = AsyncOpenAI(api_key=key, base_url=DEEPINFRA_BASE_URL, max_retries=0)
+            self._client = AsyncOpenAI(api_key=key, base_url=DEEPINFRA_BASE_URL, max_retries=0,
+                                       http_client=openai.DefaultAsyncHttpxClient(event_hooks=rate_gate.hooks()))
         elif self.provider == "openai":
-            self._client = AsyncOpenAI(api_key=s.openai_api_key, max_retries=0)
+            # Every reply's rate-limit headers reach the gate (rate_gate.py).
+            self._client = AsyncOpenAI(api_key=s.openai_api_key, max_retries=0,
+                                       http_client=openai.DefaultAsyncHttpxClient(event_hooks=rate_gate.hooks()))
         else:
             raise ValueError(f"unsupported embeddings provider: {self.provider!r}")
 
@@ -245,14 +261,12 @@ class Embedder:
             ]
 
         results: list[list[float]] = [None] * len(cleaned)  # type: ignore[list-item]
-        sem = asyncio.Semaphore(self.concurrency)
         failures: list[tuple[int, int, Exception]] = []
 
         async def _one(start: int, end: int) -> None:
-            async with sem:
-                vectors, _ = await supervised.embed_texts(
-                    {"provider": self.provider, "model": self.model, "dim": self.dim},
-                    cleaned[start:end], self._call_with_retry)
+            vectors, _ = await supervised.embed_texts(
+                {"provider": self.provider, "model": self.model, "dim": self.dim},
+                cleaned[start:end], self._call_with_retry)
             for i, item in enumerate(vectors):
                 results[start + i] = item
 
@@ -283,7 +297,12 @@ class Embedder:
     async def _call_with_retry(
         self, batch: list[str], max_attempts: int = 4
     ) -> EmbedResult:
-        """One embeddings call with exponential-backoff retry on 429/5xx."""
+        """One embeddings call with exponential-backoff retry on 5xx.
+
+        Each attempt waits for a place at this model's rate gate. A 429 makes the
+        gate send fewer and wait for `Retry-After`; it does not use up an attempt,
+        until `defaults.retries.rate_limit_patience_seconds` (as for chat), so a run
+        never fails on rate limits alone."""
         price = price_of(self.model)
         quote = budget.Quote(self.provider, self.model, "embeddings", tokens_in=sum(map(count_tokens, batch)))
 
@@ -292,12 +311,25 @@ class Embedder:
                 return budget.Used(None)
             return budget.Used(price.usd(resp.usage.prompt_tokens, 0) if price else None, resp.usage.prompt_tokens)
 
+        gate = rate_gate.gate(self.provider, self.model)
+        patience = _rate_limit_patience()
+        refused_since: float | None = None
         delay = 1.0
         last_exc: Exception | None = None
-        for attempt in range(max_attempts):
+        attempt = 0
+        while attempt < max_attempts:
             try:
-                resp = await budget.charged(quote, lambda: self._client.embeddings.create(
-                    model=self.model, input=batch, dimensions=self.dim), used)
+                async with gate:
+                    mark = rate_gate.CURRENT.set(gate)
+                    sent = time.monotonic()
+                    try:
+                        resp = await budget.charged(quote, lambda: self._client.embeddings.create(
+                            model=self.model, input=batch, dimensions=self.dim), used)
+                    finally:
+                        rate_gate.CURRENT.reset(mark)
+                gate.measured("embeddings", time.monotonic() - sent,
+                              getattr(getattr(resp, "usage", None), "prompt_tokens", None), 0)
+                gate.recover()
                 vectors = [d.embedding for d in resp.data]
                 if self.provider != "openai":
                     # The L2<->cosine identities in retrieval_sql assume unit
@@ -315,12 +347,19 @@ class Embedder:
                 )
             except Exception as exc:  # OpenAI SDK raises specific subclasses
                 last_exc = exc
+                if rate_gate.is_rate_limited(exc):
+                    gate.rate_limited(retry_policy.retry_after(exc))
+                    refused_since = refused_since if refused_since is not None else time.monotonic()
+                    if time.monotonic() - refused_since < patience:
+                        continue  # the gate waits; not a failed attempt
+                    break
                 # A deterministic 400 (oversized request, malformed input) or a
                 # 401 cannot succeed on retry -- retrying only multiplies the
                 # time spent discovering that, three more times per batch.
                 if not retry_policy.is_retryable(exc):
                     raise
-                if attempt == max_attempts - 1:
+                attempt += 1
+                if attempt == max_attempts:
                     break
                 await asyncio.sleep(delay)
                 delay *= 2

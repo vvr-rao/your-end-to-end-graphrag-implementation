@@ -47,7 +47,7 @@ from typing import Any
 
 from backend.app.core.config import cache_root
 from backend.app.core.files import atomic_write_json
-from backend.app.services import document_io
+from backend.app.services import document_io, rate_gate
 from backend.app.services.document_io import LoadedDocument
 from backend.app.services.embed_compress import compress_for_embed, count_embed_tokens
 from backend.app.services.embeddings import Embedder
@@ -472,7 +472,7 @@ async def profile_corpus(
         f"({router.task_spec(compress_task).get('model')}, "
         f"max_tokens={router.task_spec(compress_task).get('max_tokens')})"
     )
-    sem = asyncio.Semaphore(max(1, cfg.label_concurrency))
+    sem = asyncio.Semaphore(rate_gate.at_once(max(1, cfg.label_concurrency)))  # the plan; each model's gate decides
     n_cached = 0
 
     step = batch_size if batch_size > 0 else len(paths)

@@ -362,8 +362,30 @@ def _planned(key: str) -> dict[str, int]:
     except (OSError, ValueError):
         return {}
     step = stage.removeprefix("test: ")
-    found = ((plan.get(step) if step in plan else plan.get("*")) or {}).get(key) or {}
+    # A model the step's own settings do not name (the embedding model, used in
+    # every step) takes the run-wide entry.
+    found = (plan.get(step) or {}).get(key) or (plan.get("*") or {}).get(key) or {}
     return {k: int(found[k]) for k in ("start", "ceiling") if isinstance(found.get(k), int | float)}
+
+
+def at_once(default: int) -> int:
+    """How many calls a fan-out inside a step may have open.
+
+    In a run: the most this step's plan lets any of its models have at once (the
+    machine's bound); each model's gate then decides how many are really sent, from
+    the account's limits and the replies. Outside a run (a command typed by hand):
+    `default`."""
+    folder, stage = os.environ.get("YEGI_RUN_DIR"), os.environ.get("YEGI_STAGE", "")
+    if not folder:
+        return max(1, int(default))
+    try:
+        plan = json.loads((Path(folder) / START_FILE).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return max(1, int(default))
+    step = stage.removeprefix("test: ")
+    rows = (plan.get(step) or plan.get("*") or {}).values()
+    ceilings = [int(r["ceiling"]) for r in rows if isinstance(r.get("ceiling"), int | float)]
+    return max(ceilings) if ceilings else max(1, int(default))
 
 
 def gate(provider: str, model: str) -> Gate:

@@ -48,7 +48,7 @@ from backend.app.db.models.graph import GraphRelationship, insert_relationships
 from backend.app.db.models.ontology import OntologyClass, OntologyObjectProperty
 from backend.app.db.session import session_scope
 from backend.app.helpers.ontology_pruning import split_disjunction_label
-from backend.app.services import bracket_links, concept_review
+from backend.app.services import bracket_links, concept_review, rate_gate
 from backend.app.services.db_artifact_gen import _extract_json
 from backend.app.services.embeddings import Embedder
 from backend.app.services.llm_router import LLMRouter
@@ -2869,7 +2869,7 @@ async def extract_entities(
             f"(pinned {_pinned_before} -> {len(pinned_iris)})"
         )
 
-    sem = asyncio.Semaphore(concurrency)
+    sem = asyncio.Semaphore(rate_gate.at_once(concurrency))  # the plan; each model's gate decides
     # (chunk_id, chunk_iri, doc_id, list[entity_dict], list[relationship_dict])
     results: list[
         tuple[Any, str, Any, list[dict[str, Any]] | None, list[dict[str, Any]]]
@@ -4621,7 +4621,7 @@ async def _fuzzy_existing_batch(
 
 
 async def _unprocessed_chunk_count(
-    *, chunk_kind: str, scope_document_iri: str | None = None
+    *, chunk_kind: str, scope_document_iri: str | None = None, only_unprocessed: bool = True
 ) -> int:
     """How many chunks `extract_entities` would still pick up.
 
@@ -4639,8 +4639,9 @@ async def _unprocessed_chunk_count(
         stmt = select(func.count()).select_from(Chunk).where(
             Chunk.status == "ACTIVE",
             Chunk.kind == chunk_kind,
-            Chunk.id.notin_(already_subq),
         )
+        if only_unprocessed:  # False: every chunk in scope, done or not
+            stmt = stmt.where(Chunk.id.notin_(already_subq))
         if scope_document_iri is not None:
             doc_id = (await session.execute(
                 select(Document.id).where(
@@ -4728,10 +4729,19 @@ async def extract_entities_streamed(
     # front-loaded cluster of them starve everything newer.
     offset = 0
     stalled = 0
+    done_before: int | None = None
     while True:
         before = await _unprocessed_chunk_count(
             chunk_kind=chunk_kind, scope_document_iri=scope_document_iri
         )
+        if done_before is None:
+            # Chunks finished by an earlier run (a test run, or a run that was
+            # stopped): the batches never see them, so they are counted here, or
+            # a run with nothing left to do reports nothing read at all.
+            done_before = await _unprocessed_chunk_count(
+                chunk_kind=chunk_kind, scope_document_iri=scope_document_iri, only_unprocessed=False
+            ) - before
+            total.chunks_skipped_already += max(0, done_before)
         if before <= offset:
             if stalled:
                 print(f"[extract-entities] {stalled} chunk(s) yielded no "

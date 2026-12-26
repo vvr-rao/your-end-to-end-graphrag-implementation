@@ -26,6 +26,7 @@ from typing import Any
 from sqlalchemy import text
 
 from backend.app.db.session import session_scope
+from backend.app.services import rate_gate
 from backend.app.services.retrieval_sql import _CONCEPT_CLASS_IDS_SQL
 
 TASK = "concept_kind_judge"
@@ -126,7 +127,7 @@ async def classify_concept_kinds(
     from backend.app.services.text_utils import _extract_json
 
     size = int(spec.get("entities_per_call", 25))
-    sem = asyncio.Semaphore(int(spec.get("concurrency", 8)))
+    sem = asyncio.Semaphore(rate_gate.at_once(int(spec.get("concurrency", 8))))  # the plan; each model's gate decides
     start_cost = router.total_cost_usd
 
     async def _one(batch: list[dict[str, Any]]) -> None:

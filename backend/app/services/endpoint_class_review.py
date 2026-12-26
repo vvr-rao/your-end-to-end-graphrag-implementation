@@ -29,6 +29,7 @@ from backend.app.helpers.ontology_pruning import (
     concept_root_menu,
     safe_name_from_iri,
 )
+from backend.app.services import rate_gate
 
 TASK = "endpoint_class_review"
 AUTO_KEY = "auto_created_from_relation"
@@ -234,7 +235,7 @@ async def review_endpoint_classes(ontology: dict[str, Any], router: Any, *,
     from backend.app.helpers.ontology_pruning import extract_json_from_output
 
     size = int(spec.get("items_per_call", 20))
-    sem = asyncio.Semaphore(int(spec.get("concurrency", 8)))
+    sem = asyncio.Semaphore(rate_gate.at_once(int(spec.get("concurrency", 8))))  # the plan; each model's gate decides
     start = router.total_cost_usd
     failed = 0
 

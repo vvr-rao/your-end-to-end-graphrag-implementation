@@ -53,6 +53,7 @@ from typing import Any
 
 from sqlalchemy import text as sql_text
 
+from backend.app.services import rate_gate
 from backend.app.services.structured.analysis import analyze_table, summary_for_prompt, version_columns
 from backend.app.services.structured.metadata import (
     CATALOG_VERSION,
@@ -2626,7 +2627,7 @@ async def refine_registered(router, *, tables: list[str] | None = None, refresh:
 
         concurrency = int(((get_settings().app_config or {}).get("concurrency") or {})
                           .get("table_refine") or 3)
-    sem = asyncio.Semaphore(max(1, concurrency))
+    sem = asyncio.Semaphore(rate_gate.at_once(max(1, concurrency)))  # the plan; each model's gate decides
 
     async def _unit(group: list[str]) -> None:
         async with sem:

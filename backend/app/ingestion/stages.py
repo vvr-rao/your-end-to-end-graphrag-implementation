@@ -206,7 +206,9 @@ def _judge(said: str, done: int, before: int, failed: int, made: int) -> Check:
 async def _dates_linked(c: Context, report: dict[str, Any]) -> Check:
     r = report.get("dates") or {}
     read = r.get("chunks_processed", 0) + r.get("chunks_skipped", 0)
-    return Check(read > 0, f"{read:,} passages read, {r.get('chunk_time_edges', 0):,} new links to dates")
+    before = r.get("chunks_done_before", 0)  # linked by the test run, or a run that was stopped
+    return Check(read + before > 0, f"{read:,} passages read, {before:,} done before, "
+                                    f"{r.get('chunk_time_edges', 0):,} new links to dates")
 
 
 async def _places_linked(c: Context, report: dict[str, Any]) -> Check:

@@ -85,6 +85,11 @@ class FakeOpenAI:
         if _is_probe(body):  # the plan's rate-limit probe: not a request of the pipeline
             with self._lock:
                 self.probes.append(body["model"])
+            if body.get("input") is not None:  # the embedding model's probe
+                return [], 200, {"object": "list", "model": body["model"],
+                                 "usage": {"prompt_tokens": 1, "total_tokens": 1},
+                                 "data": [{"object": "embedding", "index": 0, "embedding": base64.b64encode(
+                                     array("f", [0.0, 1.0]).tobytes()).decode()}]}
             return [], 200, _completion(body["model"], "hi")
         texts = body.get("input")
         task = EMBEDDING if texts is not None else body["model"]
@@ -135,7 +140,10 @@ RATE_LIMIT_HEADERS = {"x-ratelimit-limit-tokens": "10000000", "x-ratelimit-remai
 
 
 def _is_probe(body: dict[str, Any]) -> bool:
-    """backend/app/services/concurrency_sizing.py's probe: "hi", at most 16 tokens back."""
+    """backend/app/services/concurrency_sizing.py's probe: "hi", at most 16 tokens back;
+    for the embedding model, the single input "hi" (no dimensions asked)."""
+    if body.get("input") == "hi" and "dimensions" not in body:
+        return True
     messages = body.get("messages") or []
     return (len(messages) == 1 and messages[0].get("content") == "hi"
             and (body.get("max_tokens") == 1 or body.get("max_completion_tokens") == 16))

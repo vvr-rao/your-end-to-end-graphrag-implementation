@@ -21,8 +21,8 @@ import time
 from pathlib import Path
 from typing import Any
 
+from backend.app.core.config import cache_root, get_settings
 from backend.app.core.files import atomic_write_text
-from backend.app.core.config import get_settings, cache_root
 from backend.app.helpers.ontology_pruning import (
     _collect_orphan_classes,
     add_new_classes_from_match_not_found,
@@ -48,20 +48,21 @@ from backend.app.services import (
     document_io,
     folder_io,
     ontology_io,
+    rate_gate,
     versioning,
 )
 from backend.app.services.chunking import TextChunk, chunk_documents
 from backend.app.services.document_io import LoadedDocument
 from backend.app.services.llm_router import LLMRouter
-from backend.app.services.rented_models import cache_identity
 from backend.app.services.prompts import PROMPTS
+from backend.app.services.rented_models import cache_identity
 from backend.app.services.semantic_grouping import order_by_semantic_cluster
 from backend.app.services.stage_timing import StageTimer, format_duration
-from backend.app.services.token_budget import batch_by_token_budget, count_tokens
 from backend.app.services.suggestions import (
     load_suggested_classes,
     merge_suggestions_into_results,
 )
+from backend.app.services.token_budget import batch_by_token_budget, count_tokens
 
 # ---------- Stage 1: chunk classification ----------
 
@@ -1722,7 +1723,7 @@ async def _dedup(
     _dc = int(concurrency) if concurrency is not None else _dedup_concurrency()
     if n > 1:
         print(f"[stage3] dedup concurrency = {_dc}")
-    sem = asyncio.Semaphore(_dc)
+    sem = asyncio.Semaphore(rate_gate.at_once(_dc))
 
     async def _attempt(batch: dict[str, Any]) -> tuple[dict[str, Any] | None, str]:
         """One dedup request. Returns (parsed, reason) -- reason names WHY it
@@ -1972,7 +1973,7 @@ async def _propose_concept_grouping(
     merged_concepts: dict[str, dict[str, Any]] = {}  # lower-case LABEL -> entry
     merged_assignments: list[dict[str, Any]] = []
 
-    sem = asyncio.Semaphore(max(1, concurrency))
+    sem = asyncio.Semaphore(rate_gate.at_once(max(1, concurrency)))
 
     async def _one(i: int, batch: list[dict[str, Any]]) -> list[dict[str, Any]]:
         """Replies for one batch. A failed or unparseable reply, usually cut off
@@ -2460,7 +2461,7 @@ async def run_classification_audit_async(
     print(f"[stage4-H] processing {len(batches)} batch(es) of <= {_CLASSIFICATION_AUDIT_BATCH_SIZE}")
 
     cache_dir = _doc_summary_cache_dir() if use_cache else None
-    sem = asyncio.Semaphore(concurrency)
+    sem = asyncio.Semaphore(rate_gate.at_once(concurrency))
     cost_before = router.total_cost_usd
 
     # Each batch is processed independently; results are merged afterwards.
@@ -2656,7 +2657,7 @@ async def summarize_class_descriptions_async(
     batches = [to_ask[i : i + batch_size] for i in range(0, len(to_ask), batch_size)]
     print(f"[compact-desc] processing {len(batches)} batch(es) of <= {batch_size}")
 
-    sem = asyncio.Semaphore(concurrency)
+    sem = asyncio.Semaphore(rate_gate.at_once(concurrency))
     cost_before = router.total_cost_usd
 
     async def _one_batch(batch_idx: int, batch: list[dict[str, Any]]) -> None:
@@ -2955,7 +2956,7 @@ async def summarize_long_documents_async(
         print("[summarize-docs] DONE: all over-threshold docs served from cache, $0.0000")
         return out
 
-    sem = asyncio.Semaphore(concurrency)
+    sem = asyncio.Semaphore(rate_gate.at_once(concurrency))
     cost_before = router.total_cost_usd
 
     async def _one(idx: int, original_tokens: int, needs_hier: bool) -> None:
@@ -3554,8 +3555,8 @@ async def _run_llm_stages(
         expansion=expansion_concurrency,
     )
     concurrency = stage2_conc  # other stage-4 passes inherit the careful value
-    sem = asyncio.Semaphore(stage1_conc)          # Stage 1
-    sem2 = asyncio.Semaphore(stage2_conc)         # Stage 2
+    sem = asyncio.Semaphore(rate_gate.at_once(stage1_conc))          # Stage 1
+    sem2 = asyncio.Semaphore(rate_gate.at_once(stage2_conc))         # Stage 2
     print(f"[llm] concurrency: stage1(classify)={stage1_conc} "
           f"stage2(propose)={stage2_conc}")
 
@@ -3947,7 +3948,7 @@ async def _pairwise_stage3(router: Any, merged: dict[str, Any] | None, loaded_on
     for i in range(0, len(ex_rows), 1000):
         await store.upsert("existing_class", ex_rows[i:i + 1000])
     mark("upsert")
-    embedder = Embedder(concurrency=int(spec.get("embed_concurrency", 8)))
+    embedder = Embedder()  # requests at once: the embedding model's rate gate (the run's plan)
     store.index_build_mem_mb = int(spec.get("index_build_mem_mb", 256))
     store.index_build_workers = int(spec.get("index_build_workers", 0))
     await store.embed_missing(embedder)

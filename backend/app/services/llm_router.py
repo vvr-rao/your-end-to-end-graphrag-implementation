@@ -159,6 +159,8 @@ _MODEL_CONTEXT_WINDOW = {
     "gpt-4o-mini": 128_000,
     "llama-3.3-70b-versatile": 131_072,
     "llama-3.1-8b-instant": 131_072,
+    "openai/gpt-oss-120b": 131_072,   # Groq (console.groq.com/docs/models, 2026-12-26)
+    "qwen/qwen3.8-27b": 131_072,
     "claude-opus-5-5": 1_000_000,
     "claude-sonnet-5-5": 1_000_000,
     "claude-haiku-5-5": 1_000_000,
@@ -202,6 +204,8 @@ _MODEL_MAX_OUTPUT = {
     "claude-haiku-4-5": 64_000,
     "llama-3.3-70b-versatile": 32_768,
     "llama-3.1-8b-instant": 32_768,
+    "openai/gpt-oss-120b": 65_536,    # Groq model pages, 2026-12-26
+    "qwen/qwen3.8-27b": 16_384,
 }
 # Input + output window where it differs from the input limit above.
 _MODEL_TOTAL_WINDOW = {"gpt-6.2-sol": 1_050_000, "gpt-6-luna": 1_050_000, "gpt-6.1-terra": 1_050_000}
@@ -427,6 +431,7 @@ class GroqProvider:
         response_format: str | None,
         cache_prefix: str | None = None,
         stream: bool = False,
+        reasoning_effort: str | None = None,
     ) -> ChatResult:
         if stream:
             # The groq SDK (1.2.0) exposes `stream` but has no `stream_options`,
@@ -456,6 +461,9 @@ class GroqProvider:
         }
         if response_format == "json_object":
             kwargs["response_format"] = {"type": "json_object"}
+        extra = groq_reasoning_kwargs(model, reasoning_effort)
+        if extra:  # not in the groq SDK's signature: sent in the body as is
+            kwargs["extra_body"] = extra
         resp = await self._client.chat.completions.create(**kwargs)
         choice = resp.choices[0]
         text = choice.message.content or ""
@@ -471,6 +479,40 @@ class GroqProvider:
             completion_tokens=completion_tokens,
             cost_usd=_estimate_cost(model, prompt_tokens, completion_tokens),
         )
+
+
+# Groq reasoning models (console.groq.com/docs/reasoning, 2026-12-26). gpt-oss takes
+# low/medium/high and cannot turn reasoning off: `none`/`minimal` are sent as low.
+# Its reasoning comes in a separate field; include_reasoning=false leaves it out.
+# Qwen 3.x takes none..high; reasoning_format "hidden" keeps any reasoning out of
+# the reply (its default "raw" puts <think> in the content, and JSON mode refuses raw).
+GROQ_EFFORTS = {
+    "openai/gpt-oss-": {"low", "medium", "high"},
+    "qwen/qwen3": {"none", "default", "low", "medium", "high"},
+}
+_GROQ_EFFORT_AS = {"openai/gpt-oss-": {"none": "low", "minimal": "low", "xhigh": "high"}}
+
+
+def _groq_effort_family(model: str) -> str | None:
+    return next((p for p in GROQ_EFFORTS if model.startswith(p)), None)
+
+
+def groq_reasoning_kwargs(model: str, effort: str | None) -> dict[str, Any]:
+    """The reasoning parameters a Groq model takes, from a task's reasoning_effort."""
+    family = _groq_effort_family(model)
+    if family is None:
+        return {}
+    out: dict[str, Any] = {}
+    if effort is not None:
+        effort = _GROQ_EFFORT_AS.get(family, {}).get(effort, effort)
+        if effort not in GROQ_EFFORTS[family]:
+            raise ValueError(f"{model} takes reasoning_effort {sorted(GROQ_EFFORTS[family])}, not {effort!r}")
+        out["reasoning_effort"] = effort
+    if family == "openai/gpt-oss-":
+        out["include_reasoning"] = False
+    else:
+        out["reasoning_format"] = "hidden"
+    return out
 
 
 # Anthropic models that REJECT sampling params (temperature/top_p/top_k) with a
@@ -875,9 +917,12 @@ class LLMRouter:
                 allowed = REASONING_EFFORTS
             elif spec.get("provider") == "anthropic" and _anthropic_takes_effort(model):
                 allowed = ANTHROPIC_EFFORTS
+            elif spec.get("provider") == "groq" and _groq_effort_family(model):
+                family = _groq_effort_family(model)
+                allowed = GROQ_EFFORTS[family] | set(_GROQ_EFFORT_AS.get(family, {}))
             else:
-                bad.append(f"{name} (only OpenAI reasoning models and Anthropic adaptive-"
-                           "thinking models take reasoning_effort)")
+                bad.append(f"{name} (only OpenAI reasoning models, Anthropic adaptive-thinking "
+                           "models and Groq's gpt-oss / Qwen 3 take reasoning_effort)")
                 continue
             if effort not in allowed:
                 bad.append(f"{name} ({effort!r} is not one of {sorted(allowed)})")

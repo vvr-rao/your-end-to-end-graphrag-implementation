@@ -1,0 +1,52 @@
+Battery Metals Market Note, January 2026
+
+Everything in this document is invented for YEGI's tests. The companies and
+figures do not exist; the prices match the invented table prices.csv.
+
+Summary
+
+Prices of the main battery metals moved in different directions over 2025. Lithium
+carbonate recovered slowly after two years of decline. Cobalt stayed weak because
+supply from new mines kept growing. Nickel was steady, and manganese rose slightly
+on demand from manganese-rich cathodes.
+
+Lithium
+
+Lithium carbonate fell through 2023 and most of 2024 as new capacity in Chile,
+Argentina and Australia came online faster than demand. Prices found a floor in the
+fourth quarter of 2024 and rose in the second half of 2025. Altiplano Lithium, the
+largest producer in Antofagasta, Chile, delayed an expansion of its evaporation
+ponds to 2027 and cut output by 10 percent in the first quarter of 2025.
+
+Cobalt
+
+Most cobalt is mined as a by-product of copper and nickel. Two new copper-cobalt
+mines in Zambia started production in 2025, adding supply at a time when cathode
+makers were reducing cobalt content. Buyers, including several European cell
+makers, are asking for audited supply chains, which has widened the gap between
+audited and unaudited material.
+
+Nickel
+
+Nickel sulphate demand grew with high-nickel cathodes for trucks and long-range
+cars. Boreal Metals in Sudbury, Canada, opened a sulphate line in 2025 aimed at
+European customers. Prices stayed within a narrow range for most of the year.
+
+Manganese
+
+Manganese rose slightly in 2025. Interest in lithium manganese iron phosphate and
+manganese-rich NMC cathodes added demand, though volumes are still small next to
+steel, which takes most of the world's manganese.
+
+Recycling
+
+Recycled material is becoming a measurable source. Circula Recycling in Gothenburg,
+Sweden, processed 18,000 tonnes of spent cells and production scrap in 2025 and
+signed supply agreements with two Nordic cell makers, one of them Northfield Cells.
+
+What to watch in 2026
+
+The note lists three things to watch: whether lithium carbonate holds its recovery
+as delayed projects restart; how fast cathode makers lower cobalt content further;
+and whether public loans for European cell plants, such as the second phase of
+Northfield Cells' Kokkola plant, are approved on time.

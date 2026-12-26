@@ -37,7 +37,7 @@ def test_selection_has_a_total_order():
 # Loop behaviour
 # --------------------------------------------------------------------------
 
-def _install(monkeypatch, *, counts, batch_results=None, record=None):
+def _install(monkeypatch, *, counts, batch_results=None, record=None, in_scope=None):
     """Stub the DB touchpoints.
 
     `counts` is the sequence `_unprocessed_artifact_chunk_count` returns (one
@@ -71,6 +71,12 @@ def _install(monkeypatch, *, counts, batch_results=None, record=None):
         yield object()
 
     monkeypatch.setattr(dag, "_unprocessed_artifact_chunk_count", _count)
+    scope = counts[0] if in_scope is None and counts else (in_scope or 0)
+
+    async def _in_scope(**_kw):  # every chunk, done or not (default: none done before)
+        return scope
+
+    monkeypatch.setattr(dag, "_artifact_chunk_count", _in_scope)
     monkeypatch.setattr(dag, "generate_per_chunk_artifacts", _gen)
     monkeypatch.setattr(dag, "bump_version", _bump)
     monkeypatch.setattr(dag, "session_scope", _scope)
@@ -207,3 +213,10 @@ def test_merge_accumulates_counters_and_types():
     assert total.by_type == {"Claim": 5, "Event": 1}
     assert total.llm_cost_usd == 1.75
     assert total.artifacts_inserted == 4
+
+
+def test_chunks_done_by_an_earlier_run_are_reported_as_done_before(monkeypatch):
+    calls = _install(monkeypatch, counts=[0], in_scope=3)
+    summary = asyncio.run(dag.generate_per_chunk_artifacts_streamed(batch_size=8))
+    assert summary.chunks_skipped_already_processed == 3 and summary.chunks_scanned == 0
+    assert calls["gen"] == []

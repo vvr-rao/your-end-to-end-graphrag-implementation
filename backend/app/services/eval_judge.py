@@ -29,6 +29,7 @@ from backend.app.services.retrieval import (
     _citation_key,
     retrieve_and_answer,
 )
+from backend.app.services import rate_gate
 
 
 def _citation_validity(res: RetrievalResult) -> float | None:
@@ -240,7 +241,7 @@ async def evaluate_questions(
 
     cost_before = router.total_cost_usd
     cost_limit_hit = asyncio.Event()
-    sem = asyncio.Semaphore(concurrency)
+    sem = asyncio.Semaphore(rate_gate.at_once(concurrency))  # the plan; each model's gate decides
 
     all_results: list[QuestionResult] = []
     t0 = time.time()

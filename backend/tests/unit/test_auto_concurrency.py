@@ -46,7 +46,7 @@ def _measured(seconds: float, model: str = "gpt-x", provider: str = "openai") ->
 # --- sized from the rate limits --------------------------------------------------
 #
 # `start`: what the rate limits allow at 70% (rate_gate.TARGET); `value`: the
-# ceiling (machine, database, the user's cap) the step's workers are sized to and
+# ceiling (machine, database, a provider's requests at once) the step's workers are sized to and
 # the gate may rise to while the provider's headers show room.
 
 def test_a_high_tier_key_starts_with_many_requests_at_once_and_a_low_tier_with_few():
@@ -62,6 +62,19 @@ def test_a_high_tier_key_starts_with_many_requests_at_once_and_a_low_tier_with_f
     assert low["entity_extraction"]["limited_by"].startswith("gpt-x TPM 200k at 70%")
     # the ceiling is the machine only, never a rate limit or a fixed number
     assert low["entity_extraction"]["value"] == high["entity_extraction"]["value"] == ROOM
+
+def test_deepinfras_requests_at_once_cap_the_ceiling_not_the_start():
+    """DeepInfra states 200 requests at once and 1.1M tokens a minute for the account.
+    Large requests read with the probe's quick round trip start low, but the ceiling
+    is 70% of the 200, so the gate can climb to it (found in a live run 2026-12-26:
+    the start was used as the ceiling and every step stayed at 1-2)."""
+    lim = {("deepinfra", "Qwen/X"): {"tpm": 1_100_000, "concurrent": 200, "seconds": 0.8}}
+    sized = concurrency.size(lim, _specs("Qwen/X", "deepinfra"), {}, FREE)
+    for knob in ("class_proposal", "entity_extraction", "summarization"):
+        assert sized[knob]["start"] < 140, knob
+        assert sized[knob]["value"] == 140, knob
+        assert sized[knob]["ceiling_by"] == "Qwen/X 200 requests at once at 70%", knob
+
 
 def test_anthropic_input_and_output_limits_are_named():
     specs = _specs("claude-x", "anthropic")
@@ -101,7 +114,8 @@ def test_low_memory_wins_over_a_high_tier():
     assert sized["entity_extraction"] == {"start": 40 // concurrency.CALL_MB, "value": 40 // concurrency.CALL_MB,
                                           "limited_by": "memory: 40 MB free for the run",
                                           "ceiling_by": "memory: 40 MB free for the run",
-                                          "used_in": "extract-entities"}
+                                          "used_in": "extract-entities",
+                                          "model_starts": {"openai/gpt-x": 40 // concurrency.CALL_MB}}
     assert sized["class_proposal"]["value"] == 40 // concurrency.LARGE_CALL_MB
     assert sized["table_extraction"]["value"] == 1  # less than one PDF worker's 200 MB
 
@@ -157,6 +171,21 @@ def test_each_step_gets_its_models_start_and_ceiling():
                                                                "class_proposal", "dedup", "class_judges",
                                                                "table_mining"))
     assert "openai/gpt-x" in steps["*"]
+
+
+def test_each_model_in_a_step_starts_from_its_own_limits():
+    """One setting can cover tasks on two providers (table_profile: table_lookups on
+    Groq, table_profile on OpenAI). The slow one must not set the other's start (found
+    live 2026-12-26: gpt-6.2-sol at 40M TPM started at 1 beside Groq's 250k)."""
+    specs = _specs()
+    for t in sizing.STAGE_TASKS["table_profile"][1:]:
+        specs[t] = {"provider": "groq", "model": "g-small", "max_tokens": 32768}
+    limits = {**HIGH, ("groq", "g-small"): {"tpm": 250_000, "seconds": 0.8}}
+    shapes = {**_measured(60.0), **_measured(60.0, "g-small", "groq")}
+    sized = concurrency.size(limits, specs, {}, FREE, shapes=shapes)
+    step = concurrency.starts(sized, specs)["load-tables"]
+    assert step["openai/gpt-x"]["start"] > 8 * step["groq/g-small"]["start"]
+    assert sized["table_profile"]["start"] == step["groq/g-small"]["start"]  # the plan names the lowest
 
 
 # --- no stage reads a fixed default -------------------------------------------------
@@ -282,6 +311,27 @@ def test_a_probe_reads_the_limit_headers_and_its_tokens():
     assert row == {"tokens_in": 8, "tokens_out": 1, "tpm": 2_000_000, "rpm": 5000}
 
 
+def test_a_groq_probe_reads_its_tokens_from_the_async_response_and_no_daily_rpm():
+    """The groq SDK's async raw response parses with `await` (found live 2026-12-26:
+    the probe read the headers but 0 tokens, so the ledger had no row for it)."""
+    class Raw:
+        headers: ClassVar[dict] = {"x-ratelimit-limit-tokens": "250000", "x-ratelimit-limit-requests": "500000"}
+
+        async def parse(self):
+            return type("R", (), {"usage": type("U", (), {"prompt_tokens": 36, "completion_tokens": 1})()})()
+
+    class Client:
+        class chat:  # noqa: N801
+            class completions:  # noqa: N801
+                class with_raw_response:  # noqa: N801
+                    @staticmethod
+                    async def create(**kw):
+                        return Raw()
+
+    row = asyncio.run(sizing._probe_openai_compatible(Client(), "groq", "qwen/qwen3.8-27b"))
+    assert row == {"tokens_in": 36, "tokens_out": 1, "tpm": 250_000, "rpm": None}
+
+
 # --- during the run: slower on 429s, back up when they stop ---------------------------
 
 class Clock:
@@ -364,9 +414,9 @@ def test_a_slow_tasks_number_rises_while_the_headers_show_room():
     assert seen == sorted(seen) and seen[-1] == 64 and g.raises > 0
 
 
-def test_it_never_passes_the_users_cap():
+def test_it_never_passes_its_ceiling():
     clock = Clock()
-    g = _slow_gate(clock, ceiling=6)  # a cap of 6 in Settings is the ceiling
+    g = _slow_gate(clock, ceiling=6)  # the machine's ceiling
     assert max(_replies(g, clock, HEALTHY_HEADERS, 30)) == 6
 
 

@@ -44,7 +44,7 @@ from backend.app.db.graph_version import bump_version, current_version
 from backend.app.db.models.artifacts import IntelligenceArtifact
 from backend.app.db.models.graph import insert_relationships
 from backend.app.db.session import session_scope
-from backend.app.services import retrieval_sql
+from backend.app.services import rate_gate, retrieval_sql
 from backend.app.services.db_artifact_gen import _artifact_iri, _extract_json
 from backend.app.services.embeddings import Embedder
 from backend.app.services.evaluated_summarizer import check_section_coverage
@@ -302,7 +302,7 @@ async def generate_rollups(
             f"across {len(types)} type(s) (concurrency={concurrency})"
         )
 
-        sem = asyncio.Semaphore(concurrency)
+        sem = asyncio.Semaphore(rate_gate.at_once(concurrency))  # the plan; each model's gate decides
 
         # `_sem` is bound as a default so the closure captures THIS step's
         # semaphore (not a later loop reassignment); gather runs before the next

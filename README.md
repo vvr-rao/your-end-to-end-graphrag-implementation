@@ -1301,7 +1301,7 @@ uv run python -m backend.app.cli evaluate-queries \
   --max-cost-usd 10.0
 ```
 
-The judges run on the `judge_*` models in `config/models.yaml` (`gpt-6.1-terra` in the OpenAI presets, `claude-sonnet-5-5` in Anthropic mode). `--judge-model` swaps in any model for one run: the provider is inferred from the name (`claude-*`, `gpt-*` / `o*`, `org/model` for DeepInfra) or given as `provider:model` (e.g. `--judge-model groq:llama-3.3-70b-versatile`); its API key must be set.
+The judges run on the `judge_*` models in `config/models.yaml` (`gpt-6.1-terra` in the OpenAI presets, `claude-sonnet-5-5` in Anthropic mode). `--judge-model` swaps in any model for one run: the provider is inferred from the name (`claude-*`, `gpt-*` / `o*`, `org/model` for DeepInfra) or given as `provider:model` (e.g. `--judge-model groq:openai/gpt-oss-120b`); its API key must be set.
 
 ### 11. Deploy to Render
 
@@ -1381,11 +1381,11 @@ The UI's `LoadingSpinner` switches copy to warn about cold start after 5s.
 
 ## LLM provider routing
 
-Task → provider/model map lives in `config/models.yaml`. Defaults (Groq + OpenAI and OpenAI-only presets, GPT-6 since 2026-11-25):
+Task → provider/model map lives in `config/models.yaml`. Defaults (OpenAI-only preset, GPT-6 since 2026-11-25; the Groq + OpenAI preset differs as described below the table):
 
 | Task | Provider | Model |
 |---|---|---|
-| `chunk_classification` (ontology expansion Stage 1) | Groq (OpenAI-only: `gpt-6-luna`) | `llama-3.3-70b-versatile` |
+| `chunk_classification` (ontology expansion Stage 1) | OpenAI | `gpt-6-luna` |
 | `class_proposal`, `match_dedup`, `concept_grouping`, `document_summarize`, `alias_judge`, `relationship_orphan_check`, `artifact_merge*`, `insight_gen`, `recommendation_gen`, `answer_simple_qa`, `answer_deep_research`, `qa_synthesis`, `table_lookups`, `table_verify`, `table_concept_map`, `table_query_select`, `judge_*` | OpenAI | `gpt-6.1-terra`, `reasoning_effort: none` |
 | `table_profile`, `table_refine` | OpenAI | `gpt-6.2-sol` (model default effort) |
 | every other chat task (summaries, extraction, entity/relationship checks, question parsing, conversation turns, small judges, table vision) | OpenAI | `gpt-6-luna` |
@@ -1394,7 +1394,15 @@ Task → provider/model map lives in `config/models.yaml`. Defaults (Groq + Open
 
 Why this split: on a 17-document + 3-table end-to-end run, Terra (no reasoning) built the graph in 32 min / $6.40 against 82 min / $14.59 with Sol on the same tasks, with the same answer accuracy (23/24); only for table profiling/refining did Sol write clearly fuller stored-query catalogs (about 40% more queries). Any OpenAI reasoning-model task accepts an optional `reasoning_effort: none|minimal|low|medium|high|xhigh`; leave it out for the model's default. The earlier gpt-4.1 / gpt-4.1-mini / gpt-4o-mini settings are in the git history of the preset files; model choices quoted elsewhere in this README describe the benchmarks they were measured in.
 
-`OPENAI_API_KEY` is required in every mode except DeepInfra (which needs only `DEEPINFRA_API_KEY` and uses DeepInfra models for every task); `GROQ_API_KEY` is only needed if you use the Groq-backed Stage 1 in ontology expansion.
+**Groq + OpenAI preset** (`config/models.example.yaml`, 2026-12-26). `llama-3.3-70b-versatile` is no longer served by Groq. The preset now runs 16 tasks on Groq. Each Groq model replayed the OpenAI preset's recorded requests on `examples/live-small`, and a task moved when its agreement with OpenAI reached about 0.85 of OpenAI's agreement with itself and every reply was usable:
+
+- `qwen/qwen3.8-27b` (reasoning off, 16k output maximum): `chunk_classification`, `compact_description`, `classification_audit`, `concept_extract`, `relationship_extract`, `table_verify`, `table_concept_map`, `geographic_containment`, `question_parse`.
+- `openai/gpt-oss-120b` (reasoning low): `match_dedup`, which needs its 64k output, `source_class_relation_judge`, `concept_head_judge`, `endpoint_class_review`, `table_lookups`, `entity_extract`, `concept_kind_judge`.
+- Everything else stays on OpenAI. `class_proposal`, `table_profile`, `table_refine` and the relationship checks agreed clearly less. `table_query_select` agreed, but large table catalogs come close to Groq's 131k context. Tasks the small corpus never called were not measured.
+
+Groq replies were 2–15× faster per call. They are not always cheaper: qwen3.8-27b costs $0.80 / $4.00 per million tokens, about 8× `gpt-6-luna`.
+
+`OPENAI_API_KEY` is required in every mode except DeepInfra (which needs only `DEEPINFRA_API_KEY` and uses DeepInfra models for every task); `GROQ_API_KEY` is needed only for the Groq + OpenAI preset.
 
 ### Provider presets (modes)
 
@@ -1840,7 +1848,7 @@ The LLM-driven subcommands (`prune`, `expand`, `prune-expand`, `build`) share a 
 
 | Stage | Task | Model | What it does |
 |---|---|---|---|
-| 1 | `chunk_classification` | Groq · `llama-3.3-70b-versatile` (OpenAI-only: `gpt-6-luna`; Anthropic: `claude-haiku-5-5`) | Per chunk, asks the model which **top-level ontology branches** the chunk is plausibly relevant to. Returns a short IRI list. Narrowing step — the full classes_dict for a mid-size ontology is well over 1M tokens, so Stage 2 can't see it whole on every chunk. |
+| 1 | `chunk_classification` | Groq · `qwen/qwen3.8-27b` (OpenAI-only: `gpt-6-luna`; Anthropic: `claude-haiku-5-5`) | Per chunk, asks the model which **top-level ontology branches** the chunk is plausibly relevant to. Returns a short IRI list. Narrowing step — the full classes_dict for a mid-size ontology is well over 1M tokens, so Stage 2 can't see it whole on every chunk. |
 | 2 | `class_proposal` | OpenAI · `gpt-6.1-terra` (Anthropic: `claude-opus-5-5`, high effort) | Per chunk, with the chunk text + a **sliced sub-ontology** (every class within `max_hops` of any Stage-1 IRI), asks: which IRIs does this chunk talk about? what new classes does it need? what relationships does it assert? Outputs `MATCHES FOUND` / `MATCH NOT FOUND` / `MATCH NOT FOUND RELATIONS`. |
 | 3 | `match_dedup` | OpenAI · `gpt-6.1-terra` (Anthropic: `claude-sonnet-5-5`; one call total) | Consolidates Stage 2 outputs: collapses proposed new classes that are the same concept under different labels; drops proposed classes that duplicate existing matches; dedups relation labels. |
 | 4 | (none — pure Python) | — | Builds the keep-set: seeds from `MATCHES FOUND` + ancestor + descendant closure via `subClassOf` + relationship partners + `protected_iri_prefixes`. Mints new classes + relations from the deduped proposals. Writes `merged.json` + `merged.owl` + manifest + stats + audit log. |

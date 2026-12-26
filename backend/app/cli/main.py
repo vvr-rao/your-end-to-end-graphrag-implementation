@@ -2056,8 +2056,8 @@ def build_parser() -> argparse.ArgumentParser:
         help="Run the four judge_* tasks on this model instead of the ones in "
              "config/models.yaml (default). Any model: the provider is inferred "
              "from the name (claude-* -> anthropic, gpt-*/o* -> openai, org/model "
-             "-> deepinfra) or given as provider:model (e.g. groq:llama-3.3-70b-"
-             "versatile). Its API key must be set.",
+             "-> deepinfra) or given as provider:model (e.g. groq:openai/gpt-oss-"
+             "120b). Its API key must be set.",
     )
     p_ev.add_argument("--output", type=Path, default=None,
                       help="Detailed JSON log.")

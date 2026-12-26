@@ -31,7 +31,7 @@ from dataclasses import dataclass, field
 from datetime import date
 from typing import Any
 
-from sqlalchemy import and_, select, text
+from sqlalchemy import and_, func, select, text
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from backend.app.db.graph_version import bump_version, current_version
@@ -59,6 +59,7 @@ _LOWEST: dict[str, int] = {"day": 1, "month": 2, "quarter": 3, "year": 4}
 class EnrichSummary:
     chunks_processed: int = 0
     chunks_skipped: int = 0
+    chunks_done_before: int = 0  # already linked to dates by an earlier run (a test run, a stopped run)
     instances_minted: int = 0
     parents_filled: int = 0
     gaps_filled: int = 0
@@ -207,6 +208,10 @@ async def enrich_temporal(
             stmt = stmt.limit(limit)
         result = await session.execute(stmt)
         chunks = result.all()
+        summary.chunks_done_before = int((await session.execute(
+            select(func.count()).select_from(Chunk).where(
+                Chunk.status == "ACTIVE", Chunk.kind.in_(kinds), Chunk.id.in_(_already_enriched_chunk_ids()))
+        )).scalar() or 0)
 
     if not chunks:
         print("[enrich-time] no chunks left to enrich")
