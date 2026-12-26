@@ -1,22 +1,40 @@
-"""Fewer requests at once while a provider is near its rate limit, and back up after.
+"""How many requests a stage sends at once to one model, adjusted while it runs.
 
-One gate per provider and model in a program. A stage's own number (its
-`concurrency:` setting, sized at plan time) is the most it ever sends; the gate
-only lowers that:
-* a 429 reply (or Anthropic's 529, overloaded) halves the requests allowed at
-  once, and no new request starts before the provider's Retry-After;
-* a reply whose rate-limit headers say less than LOW of the requests or tokens
-  of the minute are left lowers it by a quarter;
-* replies with HEALTHY or more left raise it again, one request per round, until
-  it is back to what the stage asked for.
+The aim: use about TARGET (70%) of the user's per-minute limits, so a run finishes
+as fast as those limits allow.
 
-What the gates do now is written to `requests-now.json` in the run's folder
-(YEGI_RUN_DIR), which the run page shows.
+One gate per provider and model in a program. In a run of `cli ingest` the plan
+gives each step a START and a CEILING per model (`requests-start.json` in the
+run's folder). The ceiling is what the machine, the database and the user's cap
+allow (the step's workers are sized to it). The start is what the rate limits
+read at plan time allow at TARGET, from the seconds and tokens per request
+measured on earlier runs, or the probe's own round trip when nothing was
+measured yet (low: the gate raises it from the first replies).
+
+While the step runs the gate measures each task's seconds and tokens per
+request, and reads the rate-limit headers of every reply:
+* HEALTHY or more of the minute's requests and tokens left: more at once, half
+  the remaining way per round of replies, towards what the stated limits allow
+  at TARGET with the requests measured so far; never past the ceiling;
+* less than LOW left: a quarter fewer;
+* a 429 (or Anthropic's 529, overloaded): half as many, and no new request
+  before the provider's Retry-After;
+* no limit headers at all (DeepInfra, a rented GPU, limits not read): one more
+  per round of replies, up to the ceiling, until a 429.
+Groq's request headers count a DAY, not a minute: only its token pair is read.
+
+Outside a run (no start file) the gate never raises a stage's own number; it
+only lowers it, and recovers to it.
+
+The gates' state, with the measured shapes, is written to `requests-now.json`
+in the run's folder (YEGI_RUN_DIR) for the run page, and folded into
+`request-shapes.json` after each step (`save_shapes`) for the next plan.
 """
 from __future__ import annotations
 
 import asyncio
 import contextvars
+import json
 import os
 import time
 from dataclasses import dataclass, field
@@ -25,19 +43,24 @@ from typing import Any
 
 LOW = 0.10
 HEALTHY = 0.30
+TARGET = 0.70  # the share of a per-minute limit aimed at
 CUT_EVERY = 2.0  # seconds: replies already on their way when a limit is cut do not cut it again
 WRITE_EVERY = 2.0
 STATUS_FILE = "requests-now.json"
+START_FILE = "requests-start.json"
+SHAPES_FILE = "request-shapes.json"  # in cache_root(): measured per provider/model/task
 
-# (remaining, limit) header pairs per provider. Groq's request pair is per day.
+# (remaining, limit, what one request uses of it) per header pair.
 _PAIRS = (
-    ("x-ratelimit-remaining-requests", "x-ratelimit-limit-requests"),
-    ("x-ratelimit-remaining-tokens", "x-ratelimit-limit-tokens"),
-    ("anthropic-ratelimit-requests-remaining", "anthropic-ratelimit-requests-limit"),
-    ("anthropic-ratelimit-tokens-remaining", "anthropic-ratelimit-tokens-limit"),
-    ("anthropic-ratelimit-input-tokens-remaining", "anthropic-ratelimit-input-tokens-limit"),
-    ("anthropic-ratelimit-output-tokens-remaining", "anthropic-ratelimit-output-tokens-limit"),
+    ("x-ratelimit-remaining-requests", "x-ratelimit-limit-requests", "requests"),
+    ("x-ratelimit-remaining-tokens", "x-ratelimit-limit-tokens", "tokens"),
+    ("anthropic-ratelimit-requests-remaining", "anthropic-ratelimit-requests-limit", "requests"),
+    ("anthropic-ratelimit-tokens-remaining", "anthropic-ratelimit-tokens-limit", "tokens"),
+    ("anthropic-ratelimit-input-tokens-remaining", "anthropic-ratelimit-input-tokens-limit", "input"),
+    ("anthropic-ratelimit-output-tokens-remaining", "anthropic-ratelimit-output-tokens-limit", "output"),
 )
+# Per day, not per minute: never read (it would cut late in the day and never recover).
+DAILY = {"groq": {"x-ratelimit-remaining-requests"}}
 
 
 def _number(value: Any) -> float | None:
@@ -47,14 +70,30 @@ def _number(value: Any) -> float | None:
     return float(n) if n is not None else None
 
 
-def share_left(headers: Any) -> float | None:
-    """The smallest share of a rate limit left, from a reply's headers; None if they say nothing."""
+def _pairs(provider: str) -> list[tuple[str, str, str]]:
+    skip = DAILY.get(provider, set())
+    return [p for p in _PAIRS if p[0] not in skip]
+
+
+def share_left(headers: Any, provider: str = "") -> float | None:
+    """The smallest share of a per-minute rate limit left, from a reply's headers;
+    None if they say nothing."""
     shares = []
-    for remaining, limit in _PAIRS:
+    for remaining, limit, _ in _pairs(provider):
         r, li = _number(headers.get(remaining)), _number(headers.get(limit))
         if r is not None and li:
             shares.append(max(0.0, r / li))
     return min(shares) if shares else None
+
+
+def limits_of(headers: Any, provider: str = "") -> dict[str, float]:
+    """The per-minute limits a reply's headers state: requests / tokens / input / output."""
+    out: dict[str, float] = {}
+    for _, limit, kind in _pairs(provider):
+        li = _number(headers.get(limit))
+        if li:
+            out[kind] = min(li, out.get(kind, li))
+    return out
 
 
 def is_rate_limited(exc: BaseException | None) -> bool:
@@ -69,17 +108,48 @@ def is_rate_limited(exc: BaseException | None) -> bool:
 
 
 @dataclass
+class Shape:
+    """Requests measured: how long each took and how many tokens it used."""
+    n: int = 0
+    seconds: float = 0.0
+    tokens_in: float = 0.0
+    tokens_out: float = 0.0
+
+    def add(self, seconds: float, tokens_in: int, tokens_out: int) -> None:
+        self.n += 1
+        self.seconds += seconds
+        self.tokens_in += tokens_in
+        self.tokens_out += tokens_out
+
+    def mean(self) -> dict[str, float]:
+        n = max(1, self.n)
+        return {"n": self.n, "seconds": round(self.seconds / n, 2), "tokens_in": round(self.tokens_in / n),
+                "tokens_out": round(self.tokens_out / n)}
+
+
+@dataclass
 class Gate:
     key: str
-    limit: float | None = None  # None: as many as the stage sends
+    provider: str = ""
+    start: int | None = None  # from the plan; None outside a run
+    ceiling: int | None = None  # the most at once, ever (machine, database, the user's cap)
+    limit: float | None = None  # allowed at once now; None: as many as the stage sends
     in_flight: int = 0
-    asked: int = 0  # the most in flight before the first cut: where recovery ends
+    asked: int = 0  # the most in flight before the first cut: where recovery ends outside a run
     wait_until: float = 0.0
     last_cut: float = 0.0
     reason: str = ""
     cuts: int = 0
+    raises: int = 0
     refusals: int = 0
+    stated: dict[str, float] = field(default_factory=dict)  # per-minute limits from the headers
+    shapes: dict[str, Shape] = field(default_factory=dict)  # per task
+    _all: Shape = field(default_factory=Shape)
     _clock: Any = field(default=time.monotonic, repr=False)
+
+    def __post_init__(self) -> None:
+        if self.start is not None:
+            self.limit = float(min(self.start, self.ceiling or self.start))
 
     async def __aenter__(self) -> Gate:
         while True:
@@ -98,7 +168,7 @@ class Gate:
 
     async def __aexit__(self, *exc: Any) -> None:
         self.in_flight -= 1
-        report()
+        report(force=self.in_flight == 0)  # the last reply of a batch is always written
 
     def allowed(self) -> int | None:
         return None if self.limit is None else max(1, int(self.limit))
@@ -118,26 +188,95 @@ class Gate:
         self.wait_until = max(self.wait_until, self._clock() + max(0.0, wait))
         self._cut(0.5, "the provider refused requests over its rate limit (429)")
 
+    def measured(self, task: str, seconds: float, tokens_in: int | None, tokens_out: int | None) -> None:
+        """One reply: how long it took and the tokens it used."""
+        self.shapes.setdefault(task, Shape()).add(seconds, tokens_in or 0, tokens_out or 0)
+        self._all.add(seconds, tokens_in or 0, tokens_out or 0)
+
+    def target(self) -> int | None:
+        """What the stated limits allow at TARGET with the requests measured so far
+        (a slot sends 60 / seconds requests a minute). None before both are known."""
+        if not self._all.n or not self.stated:
+            return None
+        m = self._all.mean()
+        per_minute = 60.0 / max(0.5, m["seconds"])
+        uses = {"requests": 1.0, "tokens": m["tokens_in"] + m["tokens_out"], "input": m["tokens_in"],
+                "output": m["tokens_out"]}
+        bounds = [TARGET * limit / (per_minute * uses[kind]) for kind, limit in self.stated.items() if uses[kind] > 0]
+        return max(1, int(min(bounds))) if bounds else None
+
     def observe(self, headers: Any) -> None:
-        share = share_left(headers)
+        self.stated.update(limits_of(headers, self.provider))
+        share = share_left(headers, self.provider)
         if share is None:
             return
         if share < LOW:
             self._cut(0.75, f"only {share:.0%} of the provider's limit for this minute was left")
         elif share >= HEALTHY:
-            self.recover()
+            self._raise()
+
+    def _raise(self) -> None:
+        """Towards the target, never past the ceiling; only in a run (a start was given)."""
+        if self.start is None or self.limit is None or self._clock() - self.last_cut < CUT_EVERY:
+            return
+        top = self.target()
+        if top is None:  # nothing measured yet: back to the start at most
+            top = self.start
+        if self.ceiling:
+            top = min(top, self.ceiling)
+        if self.limit >= top:
+            return
+        before = int(self.limit)
+        # Half the remaining way per round of replies (one reply is 1/limit of a round).
+        self.limit = min(float(top), self.limit + max(1.0, (top - self.limit) / 2) / max(1.0, self.limit))
+        if int(self.limit) > before:
+            self.raises += 1
+            if int(self.limit) >= self.start:
+                self.reason = ""
+            report()
 
     def recover(self) -> None:
+        """After a reply. In a run whose provider states no limits (DeepInfra, a rented
+        GPU, limits that could not be read): one more at once per round of replies,
+        up to the ceiling, until a 429 says otherwise. Otherwise: back towards the
+        stage's own number."""
         if self.limit is None or self._clock() - self.last_cut < CUT_EVERY:
             return
+        if self.start is not None and not self.stated:
+            top = self.ceiling or self.start
+            if self.limit < top:
+                before = int(self.limit)
+                self.limit = min(float(top), self.limit + 1.0 / max(1.0, self.limit))
+                if int(self.limit) > before:
+                    self.raises += 1
+                    report()
+            return
+        base = self.start if self.start is not None else self.asked
+        if self.limit >= max(1, base):
+            return
         self.limit += 1.0 / max(1.0, self.limit)  # about one more per round of replies
-        if self.limit >= max(1, self.asked):
-            self.limit, self.reason = None, ""
+        if self.limit >= max(1, base):
+            self.limit = float(base) if self.start is not None else None
+            self.reason = ""
         report()
 
 
 _GATES: dict[tuple[int, str], Gate] = {}
 CURRENT: contextvars.ContextVar[Gate | None] = contextvars.ContextVar("yegi_rate_gate", default=None)
+
+
+def _planned(key: str) -> dict[str, int]:
+    """This step's start and ceiling for a model, from the run's plan."""
+    folder, stage = os.environ.get("YEGI_RUN_DIR"), os.environ.get("YEGI_STAGE", "")
+    if not folder:
+        return {}
+    try:
+        plan = json.loads((Path(folder) / START_FILE).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    step = stage.removeprefix("test: ")
+    found = ((plan.get(step) if step in plan else plan.get("*")) or {}).get(key) or {}
+    return {k: int(found[k]) for k in ("start", "ceiling") if isinstance(found.get(k), int | float)}
 
 
 def gate(provider: str, model: str) -> Gate:
@@ -152,7 +291,7 @@ def gate(provider: str, model: str) -> Gate:
     if g is None:
         for old in [k for k in _GATES if k[0] != loop]:
             del _GATES[old]
-        g = _GATES[(loop, key)] = Gate(key)
+        g = _GATES[(loop, key)] = Gate(key, provider, **_planned(key))
     return g
 
 
@@ -171,6 +310,15 @@ def hooks() -> dict[str, list[Any]]:
 _written = 0.0
 
 
+def snapshot() -> dict[str, Any]:
+    return {g.key: {"in_flight": g.in_flight, "allowed": g.allowed(), "asked": g.asked, "start": g.start,
+                    "ceiling": g.ceiling, "target": g.target(), "reason": g.reason, "refusals": g.refusals,
+                    "slowed": g.cuts, "raised": g.raises,
+                    "waiting_seconds": round(max(0.0, g.wait_until - g._clock()), 1),
+                    "measured": {t: s.mean() for t, s in g.shapes.items()}}
+            for g in _GATES.values()}
+
+
 def report(force: bool = False) -> None:
     """What the gates allow now, into the run's folder (only inside a run)."""
     global _written
@@ -181,14 +329,48 @@ def report(force: bool = False) -> None:
     if not force and now - _written < WRITE_EVERY:
         return
     _written = now
-    models = {g.key: {"in_flight": g.in_flight, "allowed": g.allowed(), "asked": g.asked, "reason": g.reason,
-                      "refusals": g.refusals, "slowed": g.cuts,
-                      "waiting_seconds": round(max(0.0, g.wait_until - g._clock()), 1)}
-              for g in _GATES.values()}
     try:
         from backend.app.core.files import atomic_write_json
 
         atomic_write_json(Path(folder) / STATUS_FILE, {"stage": os.environ.get("YEGI_STAGE", ""),
-                                                       "at": time.time(), "models": models})
+                                                       "at": time.time(), "models": snapshot()})
     except OSError:
         pass
+
+
+def save_shapes(status_file: Path, cache: Path) -> int:
+    """Fold a step's measured requests into `cache` ({"provider/model/task": mean
+    seconds and tokens}), so the next plan starts from them. Returns tasks saved."""
+    try:
+        now = json.loads(status_file.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return 0
+    try:
+        saved = json.loads(cache.read_text(encoding="utf-8")) if cache.exists() else {}
+    except (OSError, ValueError):
+        saved = {}
+    n = 0
+    for model, state in (now.get("models") or {}).items():
+        for task, m in (state.get("measured") or {}).items():
+            if not m.get("n"):
+                continue
+            old = saved.get(f"{model}/{task}") or {}
+            k, j = int(old.get("n", 0)), int(m["n"])
+            saved[f"{model}/{task}"] = {
+                "n": k + j, "at": time.time(),
+                **{f: round((float(old.get(f, 0)) * k + float(m[f]) * j) / (k + j), 2)
+                   for f in ("seconds", "tokens_in", "tokens_out")}}
+            n += 1
+    if n:
+        from backend.app.core.files import atomic_write_json
+
+        cache.parent.mkdir(parents=True, exist_ok=True)
+        atomic_write_json(cache, saved)
+    return n
+
+
+def load_shapes(cache: Path) -> dict[str, dict[str, float]]:
+    try:
+        return json.loads(cache.read_text(encoding="utf-8")) if cache.exists() else {}
+    except (OSError, ValueError):
+        return {}

@@ -100,7 +100,7 @@ An ontology review lists the new classes first. Reject, rename and move-under-an
 
 - **Connection:** the shared token and the addresses of CHAT and INGESTION. Kept in this browser only. "Save and check" says whether each service accepted the token; a wrong token is reported as refused, not as a network error.
 - **Profile and CHAT:** your name and email (shown in the app only) and the defaults of a question (mode, passages, graph steps, data tables, most an answer may cost, keyword search, the full text behind summaries, and how many data tables and rows an answer may read). The last four are sent with each question as the request fields `keyword_search`, `keyword_bridge`, `structured_max_tables` and `structured_max_rows` of `POST /qa` and conversation turns (also MCP parameters); empty uses the server's `qa` values. Stored next to the saved conversations, so they work on Render too; anyone with the shared token can change them.
-- **Ingestion** (local only): model preset, a model per task (another priced model of the same provider; not embeddings, whose model the database is stamped with, nor a rented GPU's; the task's other parameters stay, a `reasoning_effort` the new model refuses is dropped, and a choice for a task the preset runs on another provider is not used and the plan says so), a kept ontology (if its `merged.json` changes after you keep it, a new run asks before using it), the suggested spending limit, the spending warning levels (`ingestion.warn_at`), limits of single steps (`ingestion.stage_limits_usd`, as `step=USD` pairs), the GPU wait during a review, the steps' log level, the test size, CHOOSE FOR ME limits and caps on requests at a time (blank: automatic, see *Tuning throughput*). Stored in the control database as differences from `config.yaml`, so "Restore the default" simply removes them. A run copies the settings it starts with into its own folder; a later change applies to the next run only.
+- **Ingestion** (local only): model preset, a model per task (another priced model of the same provider; not embeddings, whose model the database is stamped with, nor a rented GPU's; the task's other parameters stay, a `reasoning_effort` the new model refuses is dropped, and a choice for a task the preset runs on another provider is not used and the plan says so), a kept ontology (if its `merged.json` changes after you keep it, a new run asks before using it), the suggested spending limit, the spending warning levels (`ingestion.warn_at`), limits of single steps (`ingestion.stage_limits_usd`, as `step=USD` pairs), the GPU wait during a review, the steps' log level, the test size and CHOOSE FOR ME limits. Requests at a time are not a setting: each run sizes them from your account's limits and this machine (see *Tuning throughput*). Stored in the control database as differences from `config.yaml`, so "Restore the default" simply removes them. A run copies the settings it starts with into its own folder; a later change applies to the next run only.
 
 A GUIDED run can change any ingestion setting for itself ("Settings for this run only" in New run; the API's `overrides`); Settings keep their values, and the plan lists what the run uses. CHOOSE FOR ME runs with the saved settings.
 
@@ -795,42 +795,47 @@ Fill `.env` with:
 
 #### Tuning throughput (`concurrency`) — the single biggest lever on wall time
 
-**In a run of `cli ingest` (and the web app) this is automatic.** At plan time
-YEGI sends one tiny request per model the run uses (a few tokens, recorded in
-the run's spending ledger as step `plan`) and reads the provider's rate-limit
-headers: TPM and RPM for OpenAI and Groq, input and output tokens per minute
-for Anthropic. DeepInfra sends no limit headers, so its serverless models get
-a stated safe value (50, a quarter of the 200 requests at once it allows per
-model), and a rented GPU 16. Each `concurrency:` setting is then the lowest of
+**In a run of `cli ingest` (and the web app) this is automatic, and only your
+LLM account's limits and this machine decide it.** There is no concurrency
+setting: not in Settings, not in `config.yaml`, not per run.
 
-- what those limits allow for the stage's own requests (their typical input
-  and reply size, at a quarter of the limit, and at most 16 for stages with
-  very large replies: class proposals, dedup, table profiles);
-- what this machine's memory (the container's limit when it has one) and CPUs
-  allow;
-- the database connections, for the stages that use the database (the
-  server's free connections less 10, `database.pool_size + max_overflow` when
-  set, at most 64);
-- your own cap, if you set one.
+- **At plan time** YEGI sends one tiny request per model the run uses (a few
+  tokens, recorded in the run's spending ledger as step `plan`) and reads the
+  limits from the reply: TPM and RPM for OpenAI; input and output tokens per
+  minute and RPM for Anthropic; TPM for Groq (Groq's request headers count a
+  day, not a minute, so they are never used); requests at once and TPM for
+  DeepInfra's serverless models (from its account endpoint).
+- **Each step starts** at about **70%** of those limits: with the seconds and
+  tokens per request measured on earlier runs (saved after every step in
+  `request-shapes.json` in the cache folder), or, before anything was measured,
+  with the probe's own round trip, which is short, so the start is low.
+- **While the step works**, every reply is timed and its tokens counted, and its
+  rate-limit headers are read. While at least 30% of the minute's limit is left
+  the number rises, half the remaining way per round of replies, towards what
+  70% of the limit allows with the requests measured so far. It falls only when
+  the provider says less than 10% is left (a quarter fewer) or refuses with 429
+  (half as many, and none before its `Retry-After`). A model whose limits could
+  not be read, DeepInfra and a rented GPU (which state none) start at 1 and add
+  one per round of replies until a 429. A rate-limit refusal is retried without
+  counting as a failed attempt; only after an hour
+  (`defaults.retries.rate_limit_patience_seconds` in models.yaml) does the step
+  stop, and the run is then **paused**, not failed.
+- **This machine** bounds it only where it must: memory (the container's limit
+  when it has one; 4 MB per request, 16 MB for very large replies), CPUs (48
+  requests per CPU), the database's free connections (less 10, and
+  `database.pool_size + max_overflow` when set), and DeepInfra's own requests
+  at once. That is the most a step's workers can send.
 
-The plan lists each value and what limited it, for example
-`class_proposal: 14, limited by gpt-x TPM 2M`; the run page shows the value of
-the step that is working. Limits read in the last 15 minutes are used again
-(Plan, then Start, probes once).
+The plan lists, per step, where it starts and how far it may rise, for example
+`class_proposal: 14 at first, limited by gpt-x TPM 2M at 70%; up to 96 while the
+provider says there is room (CPUs: 2)`. The run page shows each step's wall
+time and, for the working step, how many are in flight, the number allowed now,
+the measured seconds and tokens per request, 429s and any lowering; each step's
+record is kept in the run folder as `requests-<step>.json`.
 
-**While a step works** the router sends fewer requests to a model that
-answers 429 (half as many, and none before its `Retry-After`) or whose reply
-headers say less than 10% of the minute's limit is left (a quarter fewer), and
-more again, one at a time, once at least 30% is left. A rate-limit refusal is
-retried without counting as a failed attempt; only after an hour
-(`defaults.retries.rate_limit_patience_seconds` in models.yaml) does the step
-stop, and the run is then **paused**, not failed.
-
-**Caps.** The values in `config.example.yaml` are blank. A number (in
-Settings > Concurrency, in `config.yaml`, or for one GUIDED run) is a cap:
-use one for a key that other programs use too. Commands you run by hand,
-outside `cli ingest`, use the numbers in `config.yaml`, or their old default
-for a blank value; size those with `scripts/tpm_check.py`, as below.
+Commands you run by hand, outside `cli ingest`, keep their own `--concurrency`
+flags and built-in defaults; `scripts/tpm_check.py` suggests values for them.
+The rest of this section is about those hand-run commands.
 
 Every LLM-bound stage has its own concurrency, because the stages run on
 different models with very different rate limits. In `config/config.yaml`:

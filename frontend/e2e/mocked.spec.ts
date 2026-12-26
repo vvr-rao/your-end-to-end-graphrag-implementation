@@ -89,7 +89,7 @@ async function mock(page: Page, over: Partial<Mock> = {}): Promise<Mock> {
       note: "A run keeps the settings it started with.",
       settings: [
         setting("ingestion.keep_ontology", "Ontology", { group: "ingestion", kind: "ontology", default: null }),
-        setting("concurrency.summarization", "Concurrency", { group: "ingestion", default: 64, max: 512 }),
+        setting("ingestion.test_documents", "Test", { group: "ingestion", default: 5, max: 50 }),
       ],
     }),
     "GET /ontologies": () => [{ name: "v20261201T000000Z-expand-only", sha256: "abc" }],
@@ -683,7 +683,7 @@ test("ingestion settings: warnings, step limits and a task's model are entered a
 test("GUIDED: settings changed for one run are sent with the plan and listed in it", async ({ page }) => {
   const m = await mock(page);
   m.ingest["GET /settings"] = () => ({ note: "n", settings: [
-    setting("concurrency.summarization", "Concurrency", { group: "ingestion", default: 64, max: 512, value: 16, changed: true }),
+    setting("ingestion.test_documents", "Test", { group: "ingestion", default: 5, max: 50, value: 16, changed: true }),
   ] });
   m.ingest["POST /plan"] = (_r, _u, body) => ({ plan: { files_count: 3 }, stages: [], decisions: [], estimate_lines: [],
     this_run: (body as { overrides?: Record<string, unknown> }).overrides ?? {}, model_notes: [] });
@@ -693,11 +693,11 @@ test("GUIDED: settings changed for one run are sent with the plan and listed in 
   await page.getByRole("radio", { name: "GUIDED" }).click();
   const own = page.getByRole("region", { name: "Settings for this run" });
   await own.getByText("Settings for this run only").click();
-  await own.locator("#setting-concurrency\\.summarization").fill("4");
+  await own.locator("#setting-ingestion\\.test_documents").fill("4");
   await expect(own.getByText("(1 changed)")).toBeVisible();
   await page.getByRole("button", { name: "Make the plan" }).click();
-  await expect(page.getByRole("region", { name: "Values for this run" }).getByText("concurrency.summarization: 4")).toBeVisible();
-  expect(m.calls.find((c) => c.path === "/plan")!.body).toMatchObject({ mode: "guided", overrides: { "concurrency.summarization": 4 } });
+  await expect(page.getByRole("region", { name: "Values for this run" }).getByText("ingestion.test_documents: 4")).toBeVisible();
+  expect(m.calls.find((c) => c.path === "/plan")!.body).toMatchObject({ mode: "guided", overrides: { "ingestion.test_documents": 4 } });
   await own.getByRole("button", { name: "Use the saved settings" }).click();
   await expect(own.getByText("(1 changed)")).toHaveCount(0);
 });
@@ -707,16 +707,17 @@ test("GUIDED: settings changed for one run are sent with the plan and listed in 
 test("the plan lists the requests at a time of each setting and what limited it", async ({ page }) => {
   const m = await mock(page);
   m.ingest["POST /plan"] = () => ({ plan: { files_count: 3 }, stages: [], decisions: [], estimate_lines: [],
-    concurrency_lines: ["class_proposal: 14, limited by gpt-x TPM 2M", "entity_extraction: 12, limited by CPUs: 0.25"],
+    concurrency_lines: ["class_proposal: 14 at first, limited by gpt-x TPM 2M at 70%; up to 96 while the provider says there is room (CPUs: 2)",
+                        "entity_extraction: 12, limited by CPUs: 0.25"],
     not_measured: { "groq/llama": "AuthenticationError: invalid key" } });
   await withToken(page);
   await page.goto("/ingest/new");
   await page.getByRole("button", { name: "reports" }).first().click();
   await page.getByRole("button", { name: "Make the plan" }).click();
   const box = page.getByRole("region", { name: "Requests at a time" });
-  await box.getByText(/Requests at a time: measured for this run/).click();
-  await expect(box.getByText("class_proposal: 14, limited by gpt-x TPM 2M")).toBeVisible();
-  await expect(box.getByText("groq/llama: limits not read (AuthenticationError: invalid key)")).toBeVisible();
+  await box.getByText(/Requests at a time: from your account's rate limits and this computer/).click();
+  await expect(box.getByText(/class_proposal: 14 at first, limited by gpt-x TPM 2M at 70%; up to 96/)).toBeVisible();
+  await expect(box.getByText("groq/llama: limits not read (AuthenticationError: invalid key); starts at 1 and rises from the provider's replies")).toBeVisible();
 });
 
 test("the run page shows the requests at a time now, and why they were lowered", async ({ page }) => {
@@ -727,13 +728,15 @@ test("the run page shows the requests at a time now, and why they were lowered",
              { name: "extract-entities", status: "running", attempts: 1, result: null, problem: null,
                started_at: null, finished_at: null }],
     requests: { values: { entity_extraction: 24, dedup: 4 }, now: { stage: "extract-entities", at: 0, models: {
-      "openai/gpt-x": { in_flight: 6, allowed: 6, asked: 24, refusals: 3, slowed: 1, waiting_seconds: 0,
-                        reason: "the provider refused requests over its rate limit (429)" } } } } });
+      "openai/gpt-x": { in_flight: 6, allowed: 9, asked: 0, start: 4, ceiling: 24, target: 30, refusals: 3, slowed: 1,
+                        raised: 5, waiting_seconds: 0, reason: "the provider refused requests over its rate limit (429)",
+                        measured: { entity_extract: { n: 12, seconds: 41.5, tokens_in: 9000, tokens_out: 1000 } } } } } } });
   await withToken(page);
   await page.goto(`/ingest/runs/${RUN.id}`);
   await expect(page.getByRole("region", { name: "Steps" }).getByText("12 m 05 s")).toBeVisible(); // wall time
   const box = page.getByRole("region", { name: "Requests at a time" });
-  await expect(box.getByText("Requests at a time in extract-entities: entity extraction 24")).toBeVisible();
-  await expect(box.getByText(/slowed to 6 at a time because the provider refused requests over its rate limit/))
-    .toBeVisible();
+  await expect(box.getByText("Most at once this computer allows in extract-entities: entity extraction 24")).toBeVisible();
+  const line = box.getByText(/openai\/gpt-x: 6 waiting for a reply, up to 9 at once now \(started at 4; 70% of its limits allows 30\)/);
+  await expect(line).toContainText("measured: entity_extract 41.5 s and 10,000 tokens a request");
+  await expect(line).toContainText("3 refused with 429");
 });

@@ -1081,8 +1081,12 @@ class LLMRouter:
             # Fewer at once while the provider is near its rate limit (rate_gate.py).
             async with gate:
                 mark = rate_gate.CURRENT.set(gate)
+                sent = time.monotonic()
                 try:
                     reply = await budget.charged(quote, lambda: provider.chat(**kwargs), _used)
+                    # How long a request takes and what it uses: the gate sends more at once
+                    # while the limits have room, and the next plan starts from it.
+                    gate.measured(task, time.monotonic() - sent, reply.prompt_tokens, reply.completion_tokens)
                 except Exception as exc:
                     if rate_gate.is_rate_limited(exc):
                         gate.rate_limited(retry_policy.retry_after(exc))

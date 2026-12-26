@@ -184,18 +184,20 @@ def test_settings_are_checked(key: str, value: object) -> None:
 def test_ingestion_settings_are_differences_from_config_and_restore_to_it() -> None:
     from backend.app.services import ui_settings as u
 
-    stored = u.validate((u.INGESTION,), CONFIG, {"concurrency.summarization": 16, "ingestion.test_documents": 3,
-                                                 "models.preset": "openai"})
+    stored = u.validate((u.INGESTION,), CONFIG, {"ingestion.test_documents": 3, "models.preset": "openai"})
     config = u.effective_config(CONFIG, stored)
-    assert config["concurrency"] == {"summarization": 16, "evaluation": 4}
     assert config["ingestion"]["test_documents"] == 3 and "models" not in config
-    assert CONFIG["concurrency"]["summarization"] == 64  # the defaults are not changed
+    assert CONFIG["ingestion"]["test_documents"] == 5  # the defaults are not changed
     shown = {s["key"]: s for s in u.describe((u.INGESTION,), CONFIG, stored)}
-    assert {k: shown["concurrency.summarization"][k] for k in ("default", "value", "changed")} == {
-        "default": 64, "value": 16, "changed": True}
-    assert shown["concurrency.evaluation"]["changed"] is False
-    assert u.validate((u.INGESTION,), CONFIG, {"concurrency.summarization": None}) == {
-        "concurrency.summarization": None}  # back to the default
+    assert {k: shown["ingestion.test_documents"][k] for k in ("default", "value", "changed")} == {
+        "default": 5, "value": 3, "changed": True}
+    assert u.validate((u.INGESTION,), CONFIG, {"ingestion.test_documents": None}) == {
+        "ingestion.test_documents": None}  # back to the default
+    # M7e: no concurrency setting exists; one saved before is never used.
+    assert not any(k.startswith("concurrency.") for k in shown)
+    with pytest.raises(ValueError, match="not a setting"):
+        u.validate((u.INGESTION,), CONFIG, {"concurrency.summarization": 16})
+    assert u.effective_config(CONFIG, {"concurrency.summarization": 16})["concurrency"] == CONFIG["concurrency"]
     assert u.preset_file("openai").name == "models.openai.example.yaml"
     assert u.preset_file("configured") is None
     with pytest.raises(ValueError):

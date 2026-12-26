@@ -27,9 +27,6 @@ PROFILE, CHAT, INGESTION = "profile", "chat", "ingestion"
 _EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 # The answer modes /qa accepts (backend/app/api/qa.py, _VALID_MODES).
 QA_MODES = ("simple_qa", "deep_research")
-CONCURRENCY_HELP = ("Most requests sent at the same time. Blank: automatic, from your provider's rate limits, "
-                    "this machine and the database, measured for each run. Set a number only as a cap, for a key "
-                    "that other programs use too.")
 
 
 @dataclass(frozen=True)
@@ -292,11 +289,9 @@ def _ingestion_settings(config: dict[str, Any], models: dict[str, Any] | None = 
                            "Its other parameters stay; the output cap is limited to the new model's.",
                            options=_task_models(str(task.get("provider")), name), section="Models per task",
                            extra={"default_model": task.get("model")}))
-    from backend.app.services.concurrency_sizing import CONCURRENCY_KNOBS
-
-    for key in sorted(CONCURRENCY_KNOBS):
-        out.append(Setting(f"concurrency.{key}", INGESTION, "integer", key.replace("_", " "), CONCURRENCY_HELP,
-                           low=1, high=512, section="Concurrency"))
+    # No concurrency settings: every run sizes its requests at once from the account's
+    # rate limits and this machine (ingestion/concurrency.py), and adjusts them while
+    # it runs (services/rate_gate.py).
     return out
 
 
@@ -351,7 +346,8 @@ def effective_config(config: dict[str, Any], stored: dict[str, Any]) -> dict[str
     the kept ontology, which are not config.yaml entries)."""
     out = copy.deepcopy(config)
     for key, value in stored.items():
-        if key in ("models.preset", "ingestion.keep_ontology") or key.startswith(("profile.", "chat.", "models.")):
+        if key in ("models.preset", "ingestion.keep_ontology") or key.startswith(
+                ("profile.", "chat.", "models.", "concurrency.")):  # concurrency.*: saved before M7e; never used
             continue
         node = out
         *path, last = key.split(".")

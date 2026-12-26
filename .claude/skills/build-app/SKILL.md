@@ -141,8 +141,8 @@ another model.
 ### 2b. Size the run ONCE, up front — rate limits + database → `concurrency:`
 > **A run of `cli ingest` (or the web app) sizes itself.** Its plan probes each
 > model's rate limits, reads this machine and the database, and writes the values
-> into the run's own config; blank `concurrency:` values mean automatic, a number
-> is a cap. Skip this step for such runs. What follows is for the commands this
+> into the run's own config, then raises them while the provider shows room
+> (there is no concurrency setting for a run). Skip this step for such runs. What follows is for the commands this
 > skill runs by hand, which read `config/config.yaml` as it is.
 > **DeepInfra mode — size GPUs, not rate limits.** A dedicated deployment has no
 > TPM/RPM, so `tpm_check.py` does not size it. Follow the **choose-llm-mode**

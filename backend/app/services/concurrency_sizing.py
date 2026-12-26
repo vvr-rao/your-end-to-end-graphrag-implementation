@@ -9,6 +9,8 @@ Reads only whether keys are present, never their values.
 """
 from __future__ import annotations
 
+import time
+
 from backend.app.core.config import get_settings
 from backend.app.services.llm_router import _openai_uses_completion_tokens
 
@@ -211,6 +213,7 @@ async def probe(provider: str, model: str) -> dict:
     """One tiny call; returns the model's limits, or an `error`."""
     s = get_settings()
     row: dict = {"provider": provider, "model": model}
+    started = time.monotonic()
     try:
         if provider == "openai":
             if not s.openai_api_key:
@@ -234,30 +237,22 @@ async def probe(provider: str, model: str) -> dict:
             # A rented GPU has no rate limit (its size is the limit). DeepInfra's
             # serverless models send no limit headers, but the account endpoint
             # says them (free, no tokens); otherwise a stated safe value.
-            if is_rented(provider, model) or not s.deepinfra_api_key:
-                return {**row, **safe_limits(provider, model)}
-            try:
-                row.update(await _deepinfra_account_limits(s.deepinfra_api_key))
-            except Exception as exc:
-                return {**row, **safe_limits(provider, model),
-                        "note": f"{model}: DeepInfra's limits could not be read ({type(exc).__name__}); safe value "
-                                "(a quarter of its usual 200 at once)"}
+            if is_rented(provider, model):  # no rate limit: the GPU's size is; it grows from the replies
+                return {**row, "rented": True}
+            if not s.deepinfra_api_key:
+                return {**row, "error": "DEEPINFRA_API_KEY not set"}
+            row.update(await _deepinfra_account_limits(s.deepinfra_api_key))
         else:
             return {**row, "error": f"unknown provider {provider!r}"}
     except Exception as exc:
         return {**row, "error": f"{type(exc).__name__}: {str(exc)[:70]}"}
+    # How long the probe's round trip took: a measured lower bound of a request's
+    # time, used until requests of the task itself are measured.
+    row["seconds"] = round(time.monotonic() - started, 3)
     return row
 
 
 # Where a provider reports no limit, a stated safe value is used instead.
-# DeepInfra documents 200 requests at once per model and account for its
-# serverless models; a quarter of that leaves room for other traffic on the key.
-SAFE_DEEPINFRA_SERVERLESS = 50
-# A rented GPU: what scripts/deepinfra_sizing.py found reasonable before a
-# probe for a 27B model on 2 GPUs (its a-priori cap). Its own sizing may say more.
-SAFE_RENTED_GPU = 16
-
-
 DEEPINFRA_RATE_LIMIT_URL = "https://api.deepinfra.com/v1/me/rate_limit"
 
 
@@ -277,14 +272,12 @@ async def _deepinfra_account_limits(key: str, get=None) -> dict:
 
 
 def is_rented(provider: str, model: str) -> bool:
-    return provider == "modal" or "__DEEPINFRA_FLASH_MODEL__" in model or model.startswith("modal/")
+    """A model on a GPU rented for the run (a dedicated DeepInfra deployment, Modal):
+    no rate limit; its requests at once grow from its replies."""
+    from backend.app.services.prices import is_rented as rented_model
 
-
-def safe_limits(provider: str, model: str) -> dict:
-    if is_rented(provider, model) or provider == "modal":
-        return {"safe": SAFE_RENTED_GPU, "note": f"{model}: a rented GPU sends no limits; safe value"}
-    return {"safe": SAFE_DEEPINFRA_SERVERLESS,
-            "note": f"{model}: DeepInfra sends no limits; safe value (a quarter of its 200 at once)"}
+    return (provider == "modal" or "__DEEPINFRA_FLASH_MODEL__" in model or model.startswith("modal/")
+            or rented_model(model))
 
 
 def _short(n: float) -> str:
@@ -292,28 +285,32 @@ def _short(n: float) -> str:
 
 
 def suggest_why(limits: dict, output_tokens: int, input_tokens: int = INPUT_TOKENS_PER_CALL,
-                large: bool = False, model: str = "") -> tuple[int | None, str]:
-    """suggest(), and what limited it, in words: "gpt-x TPM 2M"."""
+                large: bool = False, model: str = "", *, seconds: float = 60.0,
+                util: float = TARGET_UTILISATION, large_cap: bool = True) -> tuple[int | None, str]:
+    """suggest(), and what limited it, in words: "gpt-x TPM 2M".
+
+    A slot sends 60 / `seconds` requests a minute (one a minute when nothing was
+    measured), so n slots use n * 60 / seconds * tokens of a per-minute limit;
+    n is the most that keeps that under `util` of each limit."""
     per_call = input_tokens + output_tokens
+    turn = max(0.5, seconds) / 60.0  # minutes per request
     bounds: list[tuple[int, str]] = []
     if limits.get("itpm"):
-        bounds.append((int(limits["itpm"] * TARGET_UTILISATION / max(1, input_tokens)),
+        bounds.append((int(limits["itpm"] * util * turn / max(1, input_tokens)),
                        f"{model} input tokens per minute {_short(limits['itpm'])}"))
     if limits.get("otpm"):
-        bounds.append((int(limits["otpm"] * TARGET_UTILISATION / max(1, output_tokens)),
+        bounds.append((int(limits["otpm"] * util * turn / max(1, output_tokens)),
                        f"{model} output tokens per minute {_short(limits['otpm'])}"))
     if limits.get("tpm") and not (limits.get("itpm") or limits.get("otpm")):
-        bounds.append((int(limits["tpm"] * TARGET_UTILISATION / per_call), f"{model} TPM {_short(limits['tpm'])}"))
+        bounds.append((int(limits["tpm"] * util * turn / max(1, per_call)), f"{model} TPM {_short(limits['tpm'])}"))
     if limits.get("concurrent"):  # DeepInfra: requests in flight, not per minute
-        bounds.append((int(limits["concurrent"] * TARGET_UTILISATION),
-                       f"{model} {limits['concurrent']} requests at once (a quarter of it)"))
-    if not bounds and limits.get("safe"):
-        bounds.append((int(limits["safe"]), str(limits.get("note") or "a safe value")))
+        bounds.append((int(limits["concurrent"] * util),
+                       f"{model} {limits['concurrent']} requests at once ({util:.0%} of it)"))
     if not bounds:
         return None, "no rate limit known"
     if limits.get("rpm"):
-        bounds.append((int(limits["rpm"] * TARGET_UTILISATION), f"{model} RPM {_short(limits['rpm'])}"))
-    if large:
+        bounds.append((int(limits["rpm"] * util * turn), f"{model} RPM {_short(limits['rpm'])}"))
+    if large and large_cap:
         bounds.append((LARGE_CALL_CAP, f"large replies (at most {LARGE_CALL_CAP} at once)"))
     bounds.append((MAX_SUGGESTION, f"the most YEGI sends ({MAX_SUGGESTION})"))
     n, why = min(bounds, key=lambda b: b[0])
@@ -340,9 +337,13 @@ STRUCTURED_ONLY_TASKS = frozenset({"table_query_select"})
 
 def stage_suggestions(limits_by_model: dict[tuple[str, str], dict],
                       structured: bool = True, *, specs: dict[str, dict] | None = None,
-                      stages: dict[str, tuple[str, ...]] | None = None) -> dict[str, dict]:
+                      stages: dict[str, tuple[str, ...]] | None = None,
+                      shapes: dict[str, dict] | None = None, util: float = TARGET_UTILISATION,
+                      large_cap: bool = True) -> dict[str, dict]:
     """Per stage: the suggestion, the task/model that binds it and why (`why`).
-    `structured=False` leaves out STRUCTURED_ONLY_TASKS."""
+    `structured=False` leaves out STRUCTURED_ONLY_TASKS. `shapes`: seconds and
+    tokens per request measured on earlier runs ("provider/model/task"), used
+    instead of the typical tokens and one request a minute."""
     specs = _task_specs() if specs is None else specs
     out: dict[str, dict] = {}
     for stage, tasks in (STAGE_TASKS if stages is None else stages).items():
@@ -355,14 +356,23 @@ def stage_suggestions(limits_by_model: dict[tuple[str, str], dict],
             key = (spec.get("provider"), spec.get("model"))
             lim = limits_by_model.get(key) or {}
             tin, tout, large = call_shape(t, spec)
-            n, why = (None, "") if lim.get("error") else suggest_why(lim, tout, tin, large, str(key[1]))
+            seen = (shapes or {}).get(f"{key[0]}/{key[1]}/{t}") or {}
+            seconds = 60.0
+            if seen.get("n") and seen.get("seconds"):
+                tin, tout = int(seen.get("tokens_in") or tin), int(seen.get("tokens_out") or tout)
+                seconds = float(seen["seconds"])
+            n, why = (None, "") if lim.get("error") else suggest_why(
+                lim, tout, tin, large, str(key[1]), seconds=seconds, util=util, large_cap=large_cap)
+            if n is not None and any(w in why for w in (" TPM ", " RPM ", "tokens per minute")):  # per-minute limits
+                why += (f" at {util:.0%}; {t} measured {seconds:g} s and {tin + tout:,} tokens a request"
+                        if seen.get("n") else f" at {util:.0%}; {t}: one request a minute assumed until measured")
             if n is None:
                 unknown.append(f"{t} ({key[0]}/{key[1]})")
                 continue
             if best is None or n < best["value"]:
                 best = {"value": n, "task": t, "provider": key[0], "model": key[1], "why": why}
         if stage == "evaluation":
-            q = question_bound(limits_by_model, specs, structured)
+            q = question_bound(limits_by_model, specs, structured, util)
             if q and (best is None or q["value"] < best["value"]):
                 best = q
         out[stage] = {**(best or {"value": None}), "unknown": unknown}
@@ -370,7 +380,7 @@ def stage_suggestions(limits_by_model: dict[tuple[str, str], dict],
 
 
 def question_bound(limits_by_model: dict[tuple[str, str], dict], specs: dict,
-                   structured: bool = True) -> dict | None:
+                   structured: bool = True, util: float = TARGET_UTILISATION) -> dict | None:
     """Questions at once that each model's limits carry, when one worker runs
     QUESTIONS_PER_WORKER_MINUTE whole questions a minute (every call of the
     chain, per model). None when no model of the chain has a known limit."""
@@ -395,15 +405,15 @@ def question_bound(limits_by_model: dict[tuple[str, str], dict], specs: dict,
         rate = QUESTIONS_PER_WORKER_MINUTE
         bounds = []
         if lim.get("itpm"):
-            bounds.append(lim["itpm"] * TARGET_UTILISATION / max(1, tin * rate))
+            bounds.append(lim["itpm"] * util / max(1, tin * rate))
         if lim.get("otpm"):
-            bounds.append(lim["otpm"] * TARGET_UTILISATION / max(1, tout * rate))
+            bounds.append(lim["otpm"] * util / max(1, tout * rate))
         if lim.get("tpm") and not (lim.get("itpm") or lim.get("otpm")):
-            bounds.append(lim["tpm"] * TARGET_UTILISATION / max(1, (tin + tout) * rate))
+            bounds.append(lim["tpm"] * util / max(1, (tin + tout) * rate))
         if not bounds:
             continue
         if lim.get("rpm"):
-            bounds.append(lim["rpm"] * TARGET_UTILISATION / max(1, reqs * rate))
+            bounds.append(lim["rpm"] * util / max(1, reqs * rate))
         n = max(1, min(int(min(bounds)), MAX_SUGGESTION))
         if best is None or n < best["value"]:
             best = {"value": n, "task": "one whole question (parse ... answer)",

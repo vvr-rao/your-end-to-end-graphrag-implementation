@@ -103,7 +103,13 @@ class World:
         config = yaml.safe_load((ROOT / "config" / "config.example.yaml").read_text(encoding="utf-8"))
         config["ingestion"] |= {"runs_dir": str(self.tmp / "runs"), "lease_seconds": LEASE, "test_documents": 2,
                                 "source_wait_seconds": 0.1, "min_free_disk_mb": 1} | ingestion
-        config["concurrency"] = {k: 1 for k in config["concurrency"]}  # one request at a time: nothing else is lost in a kill
+        # One request at a time, so nothing else is lost in a kill. A run takes no
+        # concurrency number from config.yaml (M7e): the machine it measures allows one.
+        from backend.app.ingestion import concurrency
+
+        self.patch.setattr(concurrency, "machine_now", lambda *a, **k: concurrency.Machine(
+            memory_mb=concurrency.CALL_MB, cpus=1 / concurrency.CALLS_PER_CPU, connections=1,
+            connections_why="this test: one at a time"))
         (self.tmp / "config.yaml").write_text(yaml.safe_dump(config), encoding="utf-8")
 
     def fresh(self) -> None:
@@ -211,7 +217,7 @@ def undisturbed(tmp_path_factory: pytest.TempPathFactory) -> Iterator[SimpleName
             assert w.alone() == 0, w.run()["problem"]
             assert not w.fake.unexpected, w.fake.unexpected[0]
             yield SimpleNamespace(graph=w.graph(), requests=Counter(w.fake.requests), databases=w.databases(),
-                                  run=w.run(), uploads=w.uploads(), probes=list(w.fake.probes),
+                                  run=w.run(), uploads=w.uploads(), probes=list(w.fake.probes), tmp=w.tmp,
                                   probe_charges=w.control("SELECT * FROM charges WHERE stage = 'plan'"),
                                   events=w.control("SELECT * FROM events ORDER BY id"), stages=w.control("SELECT * FROM stages ORDER BY position"))
         finally:
@@ -249,6 +255,15 @@ def test_the_run_is_sized_from_the_providers_limits(undisturbed: SimpleNamespace
     used = yaml.safe_load((Path(undisturbed.run["folder"]) / "config.yaml").read_text(encoding="utf-8"))
     assert {k: v["value"] for k, v in planned.items()} == {k: used["concurrency"][k] for k in planned}
     assert not any(v["limited_by"].startswith("the rate limits are unknown") for v in planned.values())
+    # Each step's gate starts where the plan said and may rise to the ceiling written above.
+    folder = Path(undisturbed.run["folder"])
+    starts = json.loads((folder / "requests-start.json").read_text(encoding="utf-8"))
+    assert starts["extract-entities"] and all(r["start"] <= r["ceiling"] for r in starts["extract-entities"].values())
+    # What the steps measured is kept per step, and saved for the next plan.
+    kept = json.loads((folder / "requests-extract-entities.json").read_text(encoding="utf-8"))
+    assert any(m["measured"] for m in kept["models"].values())
+    shapes = json.loads((undisturbed.tmp / "cache" / "request-shapes.json").read_text(encoding="utf-8"))
+    assert any(k.endswith("/entity_extract") and v["n"] > 0 and v["seconds"] > 0 for k, v in shapes.items())
 
 
 def test_a_test_covering_most_documents_is_not_paid_for_again(undisturbed: SimpleNamespace, world: World) -> None:
@@ -539,13 +554,20 @@ def test_pausing_lets_the_open_reply_arrive(short: Short) -> None:
     assert max(Counter(short.fake.requests).values()) == 1
 
 
+def _machine_allows(world: World, n: int) -> None:
+    """The measured machine allows `n` requests at once (the run takes no number
+    from config.yaml), so a halving shows."""
+    from backend.app.ingestion import concurrency
+
+    world.patch.setattr(concurrency, "machine_now", lambda *a, **k: concurrency.Machine(
+        memory_mb=None, cpus=n / concurrency.CALLS_PER_CPU, connections=n, connections_why="this test"))
+
+
 def test_a_killed_step_halves_the_requests_once(short: Short) -> None:
     """Killed with no sign from the system why: retried once with half the
     requests, then reported as killed for an unknown cause, not as memory."""
     short.configure()
-    config = yaml.safe_load((short.tmp / "config.yaml").read_text(encoding="utf-8"))
-    config["concurrency"]["class_proposal"] = 8
-    (short.tmp / "config.yaml").write_text(yaml.safe_dump(config), encoding="utf-8")
+    _machine_allows(short, 8)
     short.on_start = lambda stage, process: process.kill()
     assert short.begin(EXPAND) == 3
     run = short.run()
@@ -987,9 +1009,7 @@ def test_memory_nearly_full_stops_the_step_before_it_is_killed(short: Short) -> 
     from backend.app.ingestion import machine
 
     short.configure()
-    config = yaml.safe_load((short.tmp / "config.yaml").read_text(encoding="utf-8"))
-    config["concurrency"]["class_proposal"] = 8
-    (short.tmp / "config.yaml").write_text(yaml.safe_dump(config), encoding="utf-8")
+    _machine_allows(short, 8)
     full = {"share": 0.95}
     short.patch.setattr(machine, "memory_in_use", lambda g: (full["share"], 1 << 30))
     assert short.begin(EXPAND) == 3
@@ -1008,9 +1028,7 @@ def test_work_waiting_for_memory_halves_the_requests(short: Short) -> None:
     from backend.app.ingestion import machine
 
     short.configure(memory_pressure={"slow_at": 0.8, "pause_at": 0.9, "stall_avg10": 10})
-    config = yaml.safe_load((short.tmp / "config.yaml").read_text(encoding="utf-8"))
-    config["concurrency"]["class_proposal"] = 8
-    (short.tmp / "config.yaml").write_text(yaml.safe_dump(config), encoding="utf-8")
+    _machine_allows(short, 8)
     short.patch.setattr(machine, "memory_in_use", lambda g: (0.3, 1 << 30))
     short.patch.setattr(machine, "stall", lambda g: 25.0)
     assert short.begin(EXPAND) == 0, short.run()["problem"]

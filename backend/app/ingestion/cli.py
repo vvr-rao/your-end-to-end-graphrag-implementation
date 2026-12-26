@@ -271,7 +271,8 @@ async def _start(args: argparse.Namespace) -> int:
     # Settings changed while the run is going do not affect it.
     shutil.copyfile(config_file(app_config_path()), folder / "config.yaml")
     shutil.copyfile(config_file(models_config_path()), folder / "models.yaml")
-    concurrency.write_into(folder / "config.yaml", plan["concurrency"]["values"])
+    concurrency.write_into(folder / "config.yaml", plan["concurrency"]["values"])  # the ceilings: workers
+    concurrency.write_starts(folder, plan["concurrency"]["values"], settings.models_config.get("tasks") or {})
     control = await Control.open()
     try:
         await control.create(run_id, graph=databases.name_of(live), folder=folder, plan=plan,
@@ -301,7 +302,12 @@ async def _size_concurrency(settings: Any, config: dict[str, Any], dsn: str, *, 
         price = price_of(p["model"])
         probes.append({**p, "usd": price.usd(p["tokens_in"], p["tokens_out"]) if price else None})
     failed = {f"{p}/{m}": r["error"] for (p, m), r in limits.items() if r.get("error")}
-    return {"values": concurrency.size(limits, specs, config, box, structured=structured), "probes": probes,
+    from backend.app.services import rate_gate
+
+    # Seconds and tokens per request measured on earlier runs: the start uses them.
+    shapes = rate_gate.load_shapes(cache_root() / rate_gate.SHAPES_FILE)
+    return {"values": concurrency.size(limits, specs, config, box, structured=structured, shapes=shapes),
+            "probes": probes,
             "not_measured": failed, "measured_at": datetime.now(UTC).isoformat(timespec="seconds")}
 
 
@@ -496,11 +502,12 @@ def _show_plan(plan: dict[str, Any], decisions: rules.Decisions, names: list[str
     for line in estimates.lines(plan["estimate"], plan["max_cost_usd"]):
         print(line)
     if plan.get("concurrency"):
-        print("Requests at a time (automatic; a number in Settings > Concurrency is a cap):")
+        print("Requests at a time (from your account's rate limits at 70% and this machine; raised while the "
+              "provider's replies show room, lowered only near the limit or on a 429):")
         for line in concurrency.lines(plan["concurrency"]["values"], get_settings().models_config.get("tasks") or {}):
             print(line)
         for model, why in (plan["concurrency"].get("not_measured") or {}).items():
-            print(f"  not measured: {model} ({why})")
+            print(f"  limits not read: {model} ({why}); starts at 1 and rises from the provider's replies")
 
 
 # --- the other actions ------------------------------------------------------

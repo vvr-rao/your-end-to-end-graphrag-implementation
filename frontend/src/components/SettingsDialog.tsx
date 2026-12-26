@@ -346,7 +346,7 @@ export function SettingRow({
         step={s.kind === "integer" ? 1 : "any"}
         min={s.min ?? undefined}
         max={s.max ?? undefined}
-        placeholder={s.default === null || s.default === undefined ? (s.key.startsWith("concurrency.") ? "automatic" : "") : `default ${shown(s.default)}`}
+        placeholder={s.default === null || s.default === undefined ? "" : `default ${shown(s.default)}`}
         value={value === null || value === undefined ? "" : String(value)}
         onChange={(e) => {
           const raw = e.target.value;

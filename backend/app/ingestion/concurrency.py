@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
@@ -69,8 +70,6 @@ LARGE_CALL_MB = 16
 CALLS_PER_CPU = 48
 # Connections the database must keep for CHAT and the supervising program.
 DATABASE_RESERVE = 10
-# A model whose limits could not be read: few, until the provider says more.
-UNKNOWN = 4
 # Limits read from a provider are used again for this long (Plan, then Start).
 PROBE_TTL_SECONDS = 15 * 60
 
@@ -95,19 +94,6 @@ def machine_now(group: machine.Container | None | bool = True,
             reserve = CONTAINER_RESERVE_MB if group and group.memory_limit else RESERVE_MB
             memory = max(0, available - reserve - STEP_BASE_MB)
     return Machine(memory, machine.cpus(group or None), None)
-
-
-def _caps(config: dict[str, Any]) -> dict[str, int]:
-    """The user's caps: numbers under `concurrency:`. Blank means automatic."""
-    out = {}
-    for key, value in (config.get("concurrency") or {}).items():
-        if isinstance(value, bool) or value in (None, ""):
-            continue
-        try:
-            out[key] = max(1, int(value))
-        except (TypeError, ValueError):
-            continue
-    return out
 
 
 def _models(specs: dict[str, dict], stages: dict[str, tuple[str, ...]]) -> list[tuple[str, str]]:
@@ -164,45 +150,154 @@ async def measure(specs: dict[str, dict], *, cache: Path | None, probe: Probe = 
     return limits, sent
 
 
+# Providers whose replies state the per-minute limits left: the gate raises their
+# number while there is room. DeepInfra's serverless models say only requests at
+# once (read at plan time); a rented GPU says nothing: their gates grow from the
+# replies, one more per round, until a 429 or the machine's ceiling.
+HEADER_PROVIDERS = frozenset({"openai", "anthropic", "groq"})
+
+
+def _shape(task: str, spec: dict, lim: dict, shapes: dict[str, dict] | None) -> tuple[int, int, float, str]:
+    """(tokens in, tokens out, seconds, where the seconds come from) of one request."""
+    tin, tout, _ = sizing.call_shape(task, spec)
+    seen = (shapes or {}).get(f"{spec.get('provider')}/{spec.get('model')}/{task}") or {}
+    if seen.get("n") and seen.get("seconds"):
+        return (int(seen.get("tokens_in") or tin), int(seen.get("tokens_out") or tout), float(seen["seconds"]),
+                f"{task} measured {float(seen['seconds']):g} s a request")
+    # Nothing measured yet: the probe's own round trip, a real but short time, so the
+    # start is low; the gate raises it as soon as the task's first replies are timed.
+    seconds = float(lim.get("seconds") or 0) or 0.5
+    return tin, tout, seconds, f"{task} not measured yet, so it starts low and rises from the replies"
+
+
+def _rate_start(lim: dict, provider: str, model: str, tin: int, tout: int, seconds: float) -> tuple[int, str] | None:
+    """What the stated limits allow at TARGET: a slot sends 60 / seconds requests a minute."""
+    from backend.app.services.rate_gate import TARGET
+
+    turn = max(0.1, seconds) / 60.0
+    bounds: list[tuple[float, str]] = []
+    if lim.get("itpm"):
+        bounds.append((lim["itpm"] * turn / max(1, tin), f"input tokens per minute {sizing._short(lim['itpm'])}"))
+    if lim.get("otpm"):
+        bounds.append((lim["otpm"] * turn / max(1, tout), f"output tokens per minute {sizing._short(lim['otpm'])}"))
+    if lim.get("tpm") and not (lim.get("itpm") or lim.get("otpm")):
+        bounds.append((lim["tpm"] * turn / max(1, tin + tout), f"TPM {sizing._short(lim['tpm'])}"))
+    if lim.get("rpm"):
+        bounds.append((lim["rpm"] * turn, f"RPM {sizing._short(lim['rpm'])}"))
+    if lim.get("concurrent"):  # DeepInfra: requests in flight, not per minute
+        bounds.append((float(lim["concurrent"]), f"{lim['concurrent']} requests at once"))
+    if not bounds:
+        return None
+    n, why = min(bounds, key=lambda b: b[0])
+    return max(1, int(n * TARGET)), f"{model} {why} at {TARGET:.0%}"
+
+
 def size(limits: dict[tuple[str, str], dict], specs: dict[str, dict], config: dict[str, Any], box: Machine, *,
-         structured: bool = True) -> dict[str, dict[str, Any]]:
-    """Per setting: {"value", "limited_by", "used_in"}."""
-    caps = _caps(config)
-    by_rate = sizing.stage_suggestions(limits, structured, specs=specs)
+         structured: bool = True, shapes: dict[str, dict] | None = None) -> dict[str, dict[str, Any]]:
+    """Per setting: {"start", "limited_by", "value", "ceiling_by", "used_in"}.
+
+    Only the account's limits and this machine decide; there is no user number and
+    no default. `start`: what the limits read at plan time allow at rate_gate.TARGET
+    (70%), with the seconds and tokens per request measured on earlier runs
+    (`shapes`), else the probe's own round trip (low; the gate raises it from the
+    first replies). A model whose limits could not be read starts at one and rises
+    from its replies. `value`: the most at once this machine allows (memory, CPUs,
+    database connections; DeepInfra's own requests at once). It is written into the
+    run's config.yaml and sizes the step's workers; the gate moves between them."""
+    del config  # no concurrency number from config.yaml or Settings decides a run
     out: dict[str, dict[str, Any]] = {}
     for knob in KNOBS:
-        bounds: list[tuple[int, str]] = []
+        hard: list[tuple[int, str]] = []
+        start: tuple[int, str] | None = None
         large = False
         if knob in RATE:
             stage = RATE[knob]
-            sg = by_rate.get(stage) or {}
-            tasks = [t for t in sizing.STAGE_TASKS[stage] if t in specs]
+            tasks = [t for t in sizing.STAGE_TASKS[stage] if t in specs
+                     and (structured or t not in sizing.STRUCTURED_ONLY_TASKS)]
             large = any(t in sizing.LARGE_CALL_TASKS for t in tasks)
-            if sg.get("value"):
-                bounds.append((int(sg["value"]), str(sg.get("why") or "the rate limits")))
-            elif tasks:
-                failed = "; ".join(sg.get("unknown") or [])
-                bounds.append((UNKNOWN, f"the rate limits are unknown ({failed or 'no reply'})"))
+            for t in tasks:
+                spec = specs[t]
+                provider, model = str(spec.get("provider") or ""), str(spec.get("model") or "")
+                lim = limits.get((provider, model)) or {}
+                tin, tout, seconds, timed = _shape(t, spec, lim, shapes)
+                found = None if lim.get("error") or lim.get("rented") else _rate_start(
+                    lim, provider, model, tin, tout, seconds)
+                if found is None:
+                    why = ("a rented GPU has no rate limit" if lim.get("rented") else
+                           f"{provider}/{model} limits not read ({lim.get('error') or 'no reply'})")
+                    found = (1, f"{why}: starts at 1 and rises from the provider's replies")
+                else:
+                    found = (found[0], f"{found[1]}; {timed}")
+                    if lim.get("concurrent"):  # a hard limit of the provider, not a per-minute one
+                        hard.append((found[0], f"{model} {lim['concurrent']} requests at once at 70%"))
+                if start is None or found[0] < start[0]:
+                    start = found
         if knob in MEMORY_ONLY:
             if box.memory_mb is not None:
                 workers, pages = sizing.table_concurrency_for_budget(box.memory_mb)
-                bounds.append((workers if knob == "table_extraction" else pages,
-                               f"memory: {box.memory_mb:,} MB free for the run"))
+                hard.append((workers if knob == "table_extraction" else pages,
+                             f"memory: {box.memory_mb:,} MB free for the run"))
         elif box.memory_mb is not None:
             per = LARGE_CALL_MB if large else CALL_MB
-            bounds.append((max(1, box.memory_mb // per), f"memory: {box.memory_mb:,} MB free for the run"))
-        if box.cpus and knob not in MEMORY_ONLY:
-            bounds.append((max(1, int(box.cpus * CALLS_PER_CPU)), f"CPUs: {box.cpus:g}"))
+            hard.append((max(1, box.memory_mb // per), f"memory: {box.memory_mb:,} MB free for the run"))
+        cpus = box.cpus or float(os.cpu_count() or 1)
+        if knob not in MEMORY_ONLY:
+            hard.append((max(1, int(cpus * CALLS_PER_CPU)), f"CPUs: {cpus:g}"))
         if knob in DATABASE and box.connections is not None:
             n = box.connections - (2 if knob == "table_sql" else 0)
-            bounds.append((max(1, n), box.connections_why or f"database connections: {box.connections}"))
-        if knob in caps:
-            bounds.append((caps[knob], "your cap in Settings"))
-        if not bounds:
-            bounds.append((UNKNOWN, "nothing could be measured"))
-        value, why = min(bounds, key=lambda b: b[0])
-        out[knob] = {"value": max(1, value), "limited_by": why, "used_in": USED_IN.get(knob, knob)}
+            hard.append((max(1, n), box.connections_why or f"database connections: {box.connections}"))
+        if not hard:  # the PDF-table workers with memory unknown: as many as there are CPUs
+            hard.append((max(1, int(cpus)), f"CPUs: {cpus:g}"))
+        ceiling, ceiling_by = min(hard, key=lambda b: b[0])
+        ceiling = max(1, ceiling)
+        first, first_by = (ceiling, ceiling_by) if start is None or start[0] >= ceiling else start
+        out[knob] = {"start": max(1, first), "limited_by": first_by, "value": ceiling, "ceiling_by": ceiling_by,
+                     "used_in": USED_IN.get(knob, knob)}
     return out
+
+
+# The `concurrency:` settings each step reads (the gate's start and ceiling per model).
+STEP_KNOBS: dict[str, tuple[str, ...]] = {
+    "expand-ontology": ("summarization", "chunk_classification", "class_proposal", "dedup", "class_judges",
+                        "table_mining"),
+    "preview-subset": ("summarization",),
+    "register-documents": ("summarization",),
+    "extract-entities": ("entity_extraction",),
+    "generate-artifacts": ("artifact_generation",),
+    "load-tables": ("table_profile", "table_refine"),
+    "eval-questions": ("evaluation",),
+    "eval-corpus": ("evaluation",),
+}
+
+
+def starts(sized: dict[str, dict[str, Any]], specs: dict[str, dict]) -> dict[str, dict[str, dict[str, int]]]:
+    """{step: {"provider/model": {"start", "ceiling"}}} for rate_gate; "*" for a step
+    not listed (every setting whose tasks use the model)."""
+    def for_knobs(knobs: tuple[str, ...]) -> dict[str, dict[str, int]]:
+        found: dict[str, dict[str, int]] = {}
+        for knob in knobs:
+            if knob not in RATE or knob not in sized:
+                continue
+            for task in sizing.STAGE_TASKS[RATE[knob]]:
+                spec = specs.get(task) or {}
+                if not spec.get("provider") or not spec.get("model"):
+                    continue
+                key = f"{spec['provider']}/{spec['model']}"
+                row = found.setdefault(key, {"start": sized[knob]["start"], "ceiling": sized[knob]["value"]})
+                row["start"] = min(row["start"], sized[knob]["start"])
+                row["ceiling"] = max(row["ceiling"], sized[knob]["value"])
+        return found
+
+    out = {step: for_knobs(knobs) for step, knobs in STEP_KNOBS.items()}
+    out["*"] = for_knobs(tuple(RATE))
+    return out
+
+
+def write_starts(folder: Path, sized: dict[str, dict[str, Any]], specs: dict[str, dict]) -> None:
+    from backend.app.core.files import atomic_write_json
+    from backend.app.services.rate_gate import START_FILE
+
+    atomic_write_json(folder / START_FILE, starts(sized, specs))
 
 
 def database_connections(found: tuple[int, int] | None, configured: int | None) -> tuple[int | None, str]:
@@ -252,8 +347,13 @@ def write_into(path: Path, sized: dict[str, dict[str, Any]]) -> None:
     from backend.app.core.files import atomic_write_text
 
     config = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
-    config["concurrency"] = {**(config.get("concurrency") or {}),
-                             **{k: v["value"] for k, v in sized.items()}}
+    # Every setting a step reads is written, whatever config.yaml says: no number
+    # from a file or a code default decides a run.
+    config["concurrency"] = {k: v["value"] for k, v in sized.items()}
+    # The older key some expansion steps still read (concept grouping, the
+    # classification audit, Stage 1/2 when called without the setting above).
+    config.setdefault("expansion", {})["max_concurrent_llm_calls"] = sized["class_proposal"]["value"]
+    (config.get("summarization") or {}).pop("concurrency", None)
     atomic_write_text(path, yaml.safe_dump(config, sort_keys=False, allow_unicode=True))
 
 
@@ -263,5 +363,9 @@ def lines(sized: dict[str, dict[str, Any]], specs: dict[str, dict]) -> list[str]
     for knob, s in sized.items():
         if knob in RATE and not any(t in specs for t in sizing.STAGE_TASKS[RATE[knob]]):
             continue
-        out.append(f"  {knob}: {s['value']}, limited by {s['limited_by']}")
+        if s.get("start", s["value"]) < s["value"]:
+            out.append(f"  {knob}: {s['start']} at first, limited by {s['limited_by']}; up to {s['value']} while "
+                       f"the provider says there is room ({s['ceiling_by']})")
+        else:
+            out.append(f"  {knob}: {s['value']}, limited by {s['ceiling_by']}")
     return out

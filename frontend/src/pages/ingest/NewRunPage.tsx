@@ -356,7 +356,7 @@ export function NewRunPage() {
           {!!plan.concurrency_lines?.length && (
             <details className="text-sm" role="region" aria-label="Requests at a time">
               <summary className="cursor-pointer">
-                Requests at a time: measured for this run (a number in Settings &gt; Concurrency is a cap)
+                Requests at a time: from your account's rate limits and this computer, adjusted while the run works
               </summary>
               <ul className="list-disc pl-5 text-xs mt-1">
                 {plan.concurrency_lines.map((line) => (
@@ -364,7 +364,7 @@ export function NewRunPage() {
                 ))}
                 {Object.entries(plan.not_measured ?? {}).map(([model, why]) => (
                   <li key={model} className="text-amber-800">
-                    {model}: limits not read ({why})
+                    {model}: limits not read ({why}); starts at 1 and rises from the provider&apos;s replies
                   </li>
                 ))}
               </ul>

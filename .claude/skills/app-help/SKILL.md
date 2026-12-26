@@ -580,8 +580,9 @@ Once a folder is used, the later steps take matching flags (all listed below):
 - **If the user asks why a run is slow:** for a run of `cli ingest` or the web
   app, concurrency is automatic: the plan (and `ingest status`, which shows each
   step's wall time) lists every value and what limited it, and the run page
-  shows when the router sent fewer because of rate limits. A number in Settings >
-  Concurrency is a cap that may be holding it back. For commands run by hand,
+  shows the number allowed now, measured request times and any 429s. Only the
+  account's limits (aimed at 70%) and this machine decide it; there is no
+  setting to raise. For commands run by hand,
   run `uv run python scripts/tpm_check.py`
   first, then recommend raising concurrency. It reads each provider's rate-limit
   headers (OpenAI, Anthropic, Groq) and suggests a value per stage, bound by the

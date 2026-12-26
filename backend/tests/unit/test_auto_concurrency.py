@@ -18,7 +18,9 @@ from backend.app.services import rate_gate
 from backend.app.services.llm_router import ChatResult, LLMRouter
 
 ROOT = Path(__file__).resolve().parents[3]
-FREE = concurrency.Machine(memory_mb=None, cpus=None, connections=None)  # nothing but the rate limits
+# A machine that bounds nothing in these tests: 1,000 CPUs, memory unknown.
+FREE = concurrency.Machine(memory_mb=None, cpus=1000, connections=None)
+ROOM = 1000 * concurrency.CALLS_PER_CPU
 
 
 def _specs(model: str = "gpt-x", provider: str = "openai") -> dict[str, dict]:
@@ -26,58 +28,78 @@ def _specs(model: str = "gpt-x", provider: str = "openai") -> dict[str, dict]:
     return {t: {"provider": provider, "model": model, "max_tokens": 32768} for t in tasks}
 
 
-HIGH = {("openai", "gpt-x"): {"tpm": 30_000_000, "rpm": 10_000}}
-LOW = {("openai", "gpt-x"): {"tpm": 200_000, "rpm": 500}}
+# "seconds": the probe's measured round trip.
+HIGH = {("openai", "gpt-x"): {"tpm": 30_000_000, "rpm": 10_000, "seconds": 0.8}}
+LOW = {("openai", "gpt-x"): {"tpm": 200_000, "rpm": 500, "seconds": 0.8}}
+
+
+def _measured(seconds: float, model: str = "gpt-x", provider: str = "openai") -> dict[str, dict]:
+    """Earlier runs' measurements for every task: `seconds` and the typical tokens."""
+    out = {}
+    for t, spec in _specs(model, provider).items():
+        tin, tout, _ = sizing.call_shape(t, spec)
+        out[f"{provider}/{model}/{t}"] = {"n": 50, "seconds": seconds, "tokens_in": tin, "tokens_out": tout}
+    return out
 
 
 # --- sized from the rate limits --------------------------------------------------
+#
+# `start`: what the rate limits allow at 70% (rate_gate.TARGET); `value`: the
+# ceiling (machine, database, the user's cap) the step's workers are sized to and
+# the gate may rise to while the provider's headers show room.
 
-def test_a_high_tier_key_gets_many_requests_at_once_and_a_low_tier_few():
-    high = concurrency.size(HIGH, _specs(), {}, FREE)
-    low = concurrency.size(LOW, _specs(), {}, FREE)
-    for knob in ("summarization", "entity_extraction", "artifact_generation", "chunk_classification"):
-        assert high[knob]["value"] >= 8 * low[knob]["value"], knob
-    assert high["entity_extraction"]["value"] == sizing.MAX_SUGGESTION
-    assert low["entity_extraction"]["value"] == 3  # 200k * 25% / 15k tokens a request
-    assert low["entity_extraction"]["limited_by"] == "gpt-x TPM 200k"
-    # large replies: never more than LARGE_CALL_CAP, and fewer on a low tier
-    assert high["class_proposal"] == {"value": 16, "limited_by": "large replies (at most 16 at once)",
-                                      "used_in": "expand-ontology, class proposals"}
-    assert low["class_proposal"]["value"] == 1
-
+def test_a_high_tier_key_starts_with_many_requests_at_once_and_a_low_tier_with_few():
+    shapes = _measured(60.0)
+    high = concurrency.size(HIGH, _specs(), {}, FREE, shapes=shapes)
+    low = concurrency.size(LOW, _specs(), {}, FREE, shapes=shapes)
+    for knob in ("summarization", "entity_extraction", "artifact_generation", "chunk_classification",
+                 "class_proposal"):
+        assert high[knob]["start"] >= 8 * low[knob]["start"], knob
+    # 70% of the limit: 200k TPM, a request of `tokens` every 60 s per slot
+    tin, tout, _ = sizing.call_shape("entity_extract", _specs()["entity_extract"])
+    assert low["entity_extraction"]["start"] <= int(0.70 * 200_000 / (tin + tout)) + 1
+    assert low["entity_extraction"]["limited_by"].startswith("gpt-x TPM 200k at 70%")
+    # the ceiling is the machine only, never a rate limit or a fixed number
+    assert low["entity_extraction"]["value"] == high["entity_extraction"]["value"] == ROOM
 
 def test_anthropic_input_and_output_limits_are_named():
     specs = _specs("claude-x", "anthropic")
+    shapes = {f"anthropic/claude-x/{t}": {"n": 9, "seconds": 60.0, "tokens_in": 1000, "tokens_out": 3000}
+              for t in specs}
     sized = concurrency.size({("anthropic", "claude-x"): {"itpm": 2_000_000, "otpm": 40_000, "rpm": 4000}},
-                             specs, {}, FREE)
-    assert sized["entity_extraction"]["limited_by"] == "claude-x output tokens per minute 40k"
-    assert sized["entity_extraction"]["value"] == 40_000 // 4 // 3000
+                             specs, {}, FREE, shapes=shapes)
+    assert sized["entity_extraction"]["limited_by"].startswith("claude-x output tokens per minute 40k at 70%")
+    assert sized["entity_extraction"]["start"] == int(40_000 / 3000 * 0.70)
 
+def test_measured_seconds_start_a_slow_task_higher_and_nothing_measured_starts_low():
+    """At 3 minutes a request a slot uses a third of the limit a 1-minute one uses:
+    three times as many fit. Nothing measured: the probe's short round trip, so low."""
+    one = concurrency.size(LOW, _specs(), {}, FREE, shapes=_measured(60.0))["entity_extraction"]
+    three = concurrency.size(LOW, _specs(), {}, FREE, shapes=_measured(180.0))["entity_extraction"]
+    first = concurrency.size(LOW, _specs(), {}, FREE)["entity_extraction"]
+    assert three["start"] >= 3 * one["start"] - 2
+    assert "measured 180 s a request" in three["limited_by"]
+    assert first["start"] < one["start"] and "not measured yet, so it starts low" in first["limited_by"]
 
-def test_deepinfra_and_a_rented_gpu_use_a_stated_safe_value():
-    limits = {("deepinfra", "Qwen/x"): sizing.safe_limits("deepinfra", "Qwen/x"),
-              ("modal", "modal/qwen27b"): sizing.safe_limits("modal", "modal/qwen27b")}
-    sized = concurrency.size(limits, _specs("Qwen/x", "deepinfra"), {}, FREE)
-    assert sized["entity_extraction"]["value"] == sizing.SAFE_DEEPINFRA_SERVERLESS
-    assert "DeepInfra sends no limits; safe value" in sized["entity_extraction"]["limited_by"]
-    gpu = concurrency.size(limits, _specs("modal/qwen27b", "modal"), {}, FREE)
-    assert gpu["entity_extraction"]["value"] == sizing.SAFE_RENTED_GPU
-    assert "rented GPU" in gpu["entity_extraction"]["limited_by"]
+def test_a_rented_gpu_starts_at_one_and_grows_from_its_replies_to_the_machines_ceiling():
+    gpu = concurrency.size({("modal", "modal/qwen27b"): {"rented": True}}, _specs("modal/qwen27b", "modal"), {},
+                           FREE)["entity_extraction"]
+    assert gpu["start"] == 1 and gpu["value"] == ROOM
+    assert "a rented GPU has no rate limit: starts at 1 and rises from the provider's replies" == gpu["limited_by"]
 
-
-def test_a_model_whose_limits_could_not_be_read_gets_few_and_says_why():
+def test_a_model_whose_limits_could_not_be_read_starts_at_one_and_says_why():
     sized = concurrency.size({("openai", "gpt-x"): {"error": "AuthenticationError: bad key"}}, _specs(), {}, FREE)
-    assert sized["entity_extraction"]["value"] == concurrency.UNKNOWN
-    assert "unknown" in sized["entity_extraction"]["limited_by"]
-
-
-# --- the machine, the database and the user's cap -----------------------------------
+    assert sized["entity_extraction"]["start"] == 1
+    assert sized["entity_extraction"]["limited_by"] == (
+        "openai/gpt-x limits not read (AuthenticationError: bad key): starts at 1 and rises from the provider's "
+        "replies")
 
 def test_low_memory_wins_over_a_high_tier():
     box = concurrency.Machine(memory_mb=40, cpus=8, connections=64)
     sized = concurrency.size(HIGH, _specs(), {}, box)
-    assert sized["entity_extraction"] == {"value": 40 // concurrency.CALL_MB,
+    assert sized["entity_extraction"] == {"start": 40 // concurrency.CALL_MB, "value": 40 // concurrency.CALL_MB,
                                           "limited_by": "memory: 40 MB free for the run",
+                                          "ceiling_by": "memory: 40 MB free for the run",
                                           "used_in": "extract-entities"}
     assert sized["class_proposal"]["value"] == 40 // concurrency.LARGE_CALL_MB
     assert sized["table_extraction"]["value"] == 1  # less than one PDF worker's 200 MB
@@ -97,11 +119,11 @@ def test_memory_is_measured_from_the_container_when_it_has_a_limit():
 def test_cpus_and_database_connections_bound_their_stages():
     box = concurrency.Machine(memory_mb=100_000, cpus=1, connections=12, connections_why="database connections: 12")
     sized = concurrency.size(HIGH, _specs(), {}, box)
-    assert sized["entity_extraction"] == {"value": 12, "limited_by": "database connections: 12",
-                                          "used_in": "extract-entities"}
+    assert (sized["entity_extraction"]["value"], sized["entity_extraction"]["ceiling_by"]) == (
+        12, "database connections: 12")
     assert sized["table_sql"]["value"] == 10
-    assert sized["summarization"] == {"value": concurrency.CALLS_PER_CPU, "limited_by": "CPUs: 1",
-                                      "used_in": "summaries (expand-ontology, register-documents)"}
+    assert (sized["summarization"]["value"], sized["summarization"]["ceiling_by"]) == (
+        concurrency.CALLS_PER_CPU, "CPUs: 1")
 
 
 def test_database_connections_are_what_the_server_has_free():
@@ -111,11 +133,27 @@ def test_database_connections_are_what_the_server_has_free():
     assert concurrency.database_connections(None, None)[0] == 64
 
 
-def test_a_cap_in_settings_wins_and_a_blank_one_is_automatic():
-    sized = concurrency.size(HIGH, _specs(), {"concurrency": {"entity_extraction": 3, "summarization": None}}, FREE)
-    assert sized["entity_extraction"] == {"value": 3, "limited_by": "your cap in Settings",
-                                          "used_in": "extract-entities"}
-    assert sized["summarization"]["value"] == sizing.MAX_SUGGESTION
+def test_a_number_in_config_yaml_never_decides_a_run():
+    numbers = {"concurrency": {k: 3 for k in concurrency.KNOBS}, "expansion": {"max_concurrent_llm_calls": 2}}
+    assert concurrency.size(HIGH, _specs(), numbers, FREE) == concurrency.size(HIGH, _specs(), {}, FREE)
+
+def test_the_plan_says_where_each_setting_starts_and_how_far_it_may_rise():
+    sized = concurrency.size(LOW, _specs(), {}, FREE, shapes=_measured(60.0))
+    shown = "\n".join(concurrency.lines(sized, _specs()))
+    n = sized["entity_extraction"]["start"]
+    assert (f"entity_extraction: {n} at first, limited by gpt-x TPM 200k at 70%" in shown
+            and f"up to {ROOM} while the provider says there is room (CPUs: 1000)" in shown)
+
+def test_each_step_gets_its_models_start_and_ceiling():
+    sized = concurrency.size(LOW, _specs(), {}, FREE)
+    steps = concurrency.starts(sized, _specs())
+    assert steps["extract-entities"]["openai/gpt-x"] == {"start": sized["entity_extraction"]["start"],
+                                                         "ceiling": sized["entity_extraction"]["value"]}
+    expand = steps["expand-ontology"]["openai/gpt-x"]
+    assert expand["start"] == min(sized[k]["start"] for k in ("summarization", "chunk_classification",
+                                                               "class_proposal", "dedup", "class_judges",
+                                                               "table_mining"))
+    assert "openai/gpt-x" in steps["*"]
 
 
 # --- no stage reads a fixed default -------------------------------------------------
@@ -155,14 +193,14 @@ def test_every_concurrency_setting_the_code_reads_is_sized():
     assert not unsized, f"read but never sized for a run: {sorted(unsized)}"
 
 
-def test_the_shipped_config_leaves_every_setting_blank():
-    block = yaml.safe_load((ROOT / "config" / "config.example.yaml").read_text(encoding="utf-8"))["concurrency"]
-    assert set(block) == set(concurrency.KNOBS)
-    assert all(v is None for v in block.values()), {k: v for k, v in block.items() if v is not None}
-
+def test_the_shipped_config_has_no_concurrency_number():
+    config = yaml.safe_load((ROOT / "config" / "config.example.yaml").read_text(encoding="utf-8"))
+    assert "concurrency" not in config
+    assert "max_concurrent_llm_calls" not in (config.get("expansion") or {})
+    assert "concurrency" not in (config.get("summarization") or {})
 
 @pytest.mark.parametrize("tier", [HIGH, LOW])
-def test_a_run_with_blank_caps_reads_the_sized_values_never_a_default(tier, tmp_path, monkeypatch):
+def test_a_run_reads_the_sized_values_never_a_default(tier, tmp_path, monkeypatch):
     """The run's own config.yaml carries a sized value for every setting, and the
     stages' readers return it (not their old 4 or 8)."""
     from backend.app.cli import main
@@ -189,6 +227,9 @@ def test_a_run_with_blank_caps_reads_the_sized_values_never_a_default(tier, tmp_
         assert table_extract.table_extraction_concurrency() == sized["table_extraction"]["value"]
         assert table_extract.page_vision_concurrency() == sized["table_page_vision"]["value"]
         assert sql_reader.sql_concurrency() <= sized["table_sql"]["value"]
+        # the older key concept grouping and the classification audit read
+        assert cfg["expansion"]["max_concurrent_llm_calls"] == sized["class_proposal"]["value"]
+        assert "concurrency" not in (cfg.get("summarization") or {})
     finally:
         core_config.get_settings.cache_clear()
 
@@ -281,7 +322,131 @@ def test_headers_saying_little_is_left_slow_it_down_and_plenty_speeds_it_up():
     clock.t += 3
     g.observe({"x-ratelimit-remaining-requests": "900", "x-ratelimit-limit-requests": "1000",
                "x-ratelimit-remaining-tokens": "500000", "x-ratelimit-limit-tokens": "1000000"})
-    assert g.limit > 12
+    assert g.limit == 12  # outside a run the gate never raises on headers...
+    g.recover()
+    assert g.limit > 12  # ...it only returns to the stage's own number
+
+
+HEALTHY_HEADERS = {"x-ratelimit-remaining-requests": "9000", "x-ratelimit-limit-requests": "10000",
+                   "x-ratelimit-remaining-tokens": "1800000", "x-ratelimit-limit-tokens": "2000000"}
+
+
+def _slow_gate(clock: Clock, *, ceiling: int) -> rate_gate.Gate:
+    """A run's gate for a slow, large task: 2 minutes and 10k tokens a request."""
+    g = rate_gate.Gate("openai/gpt-x", "openai", start=4, ceiling=ceiling, _clock=clock)
+    for _ in range(20):
+        g.measured("class_proposal", 120.0, 6_000, 4_000)
+    return g
+
+
+def _replies(g: rate_gate.Gate, clock: Clock, headers: dict, rounds: int) -> list[int]:
+    seen = []
+    for _ in range(rounds):
+        clock.t += 3
+        for _ in range(g.allowed() or 1):
+            g.observe(headers)
+        seen.append(g.allowed())
+    return seen
+
+
+def test_a_slow_tasks_number_rises_while_the_headers_show_room():
+    """2M TPM, 10k tokens and 2 minutes a request: 70% allows 0.7 * 2M / (0.5 * 10k) = 280
+    at once. The plan started at 4; the gate climbs to the ceiling, not beyond."""
+    clock = Clock()
+    g = _slow_gate(clock, ceiling=64)
+    assert g.allowed() == 4
+    _replies(g, clock, HEALTHY_HEADERS, 1)
+    assert g.target() == 280
+    seen = _replies(g, clock, HEALTHY_HEADERS, 30)
+    assert seen == sorted(seen) and seen[-1] == 64 and g.raises > 0
+
+
+def test_it_never_passes_the_users_cap():
+    clock = Clock()
+    g = _slow_gate(clock, ceiling=6)  # a cap of 6 in Settings is the ceiling
+    assert max(_replies(g, clock, HEALTHY_HEADERS, 30)) == 6
+
+
+def test_it_stops_at_70_percent_of_the_limit_when_that_is_lower_than_the_ceiling():
+    clock = Clock()
+    g = _slow_gate(clock, ceiling=1000)
+    seen = _replies(g, clock, HEALTHY_HEADERS, 60)
+    assert seen[-1] == 280
+
+
+def test_it_falls_on_a_429_and_on_little_left_then_rises_again():
+    clock = Clock()
+    g = _slow_gate(clock, ceiling=64)
+    _replies(g, clock, HEALTHY_HEADERS, 30)
+    clock.t += 3
+    g.rate_limited(wait=0)
+    assert g.allowed() == 32 and g.refusals == 1
+    clock.t += 3
+    g.observe({**HEALTHY_HEADERS, "x-ratelimit-remaining-tokens": "100000"})  # 5% left
+    assert g.allowed() == 24
+    assert _replies(g, clock, HEALTHY_HEADERS, 30)[-1] == 64
+
+
+def test_groqs_request_headers_count_a_day_and_never_drive_the_gate():
+    """Late in the day little of Groq's daily requests is left; its tokens per minute decide."""
+    groq = {"x-ratelimit-remaining-requests": "200", "x-ratelimit-limit-requests": "14400",  # per day
+            "x-ratelimit-remaining-tokens": "5500", "x-ratelimit-limit-tokens": "6000"}  # per minute
+    assert rate_gate.share_left(groq, "groq") == pytest.approx(5500 / 6000)
+    assert rate_gate.limits_of(groq, "groq") == {"tokens": 6000.0}
+    assert rate_gate.share_left(groq, "openai") == pytest.approx(200 / 14400)  # the same pair is per minute there
+    clock = Clock()
+    g = rate_gate.Gate("groq/llama", "groq", start=2, ceiling=8, _clock=clock)
+    for _ in range(5):
+        g.measured("chunk_classification", 30.0, 500, 100)
+    seen = _replies(g, clock, groq, 20)
+    assert g.cuts == 0 and seen[-1] == min(8, int(0.7 * 6000 / (2 * 600)))
+    low = {**groq, "x-ratelimit-remaining-tokens": "300"}
+    clock.t += 3
+    g.observe(low)
+    assert g.cuts == 1
+
+
+def test_a_run_gate_takes_its_start_and_ceiling_from_the_plan(tmp_path, monkeypatch):
+    import json
+
+    (tmp_path / rate_gate.START_FILE).write_text(json.dumps({
+        "extract-entities": {"openai/gpt-x": {"start": 7, "ceiling": 40}},
+        "*": {"openai/gpt-x": {"start": 3, "ceiling": 9}}}), encoding="utf-8")
+    monkeypatch.setenv("YEGI_RUN_DIR", str(tmp_path))
+    for stage, want in (("extract-entities", (7, 40)), ("test: extract-entities", (7, 40)), ("enrich-geo", (3, 9))):
+        monkeypatch.setenv("YEGI_STAGE", stage)
+        rate_gate._GATES.clear()
+        g = rate_gate.gate("openai", "gpt-x")
+        assert (g.start, g.ceiling, g.allowed()) == (*want, want[0])
+    rate_gate._GATES.clear()
+
+
+def test_measured_requests_are_saved_for_the_next_plan(tmp_path):
+    import json
+
+    status = tmp_path / rate_gate.STATUS_FILE
+    cache = tmp_path / "cache" / rate_gate.SHAPES_FILE
+    status.write_text(json.dumps({"models": {"openai/gpt-x": {"measured": {
+        "entity_extract": {"n": 10, "seconds": 30.0, "tokens_in": 9000, "tokens_out": 1000}}}}}), encoding="utf-8")
+    assert rate_gate.save_shapes(status, cache) == 1
+    status.write_text(json.dumps({"models": {"openai/gpt-x": {"measured": {
+        "entity_extract": {"n": 30, "seconds": 70.0, "tokens_in": 9000, "tokens_out": 3000}}}}}), encoding="utf-8")
+    rate_gate.save_shapes(status, cache)
+    saved = rate_gate.load_shapes(cache)["openai/gpt-x/entity_extract"]
+    assert (saved["n"], saved["seconds"], saved["tokens_out"]) == (40, 60.0, 2500.0)
+
+
+def test_the_router_measures_every_reply_for_its_gate():
+    provider = _Provider(room=100)
+    router = _router(provider, {"max_attempts": 2, "initial_wait_seconds": 0, "max_wait_seconds": 0})
+
+    async def go():
+        await asyncio.gather(*(router.chat("entity_extract", system="s", user="u") for _ in range(5)))
+        return rate_gate.gate("openai", "gpt-x")
+
+    g = asyncio.run(go())
+    shape = g.shapes["entity_extract"].mean()
+    assert shape["n"] == 5 and shape["seconds"] > 0 and shape["tokens_in"] == 1
 
 
 def test_an_account_without_credit_is_not_a_rate_limit():
@@ -396,24 +561,25 @@ def test_the_run_page_gets_what_the_gates_allow_now(tmp_path, monkeypatch):
     assert _requests_now(tmp_path, "paused")["now"] is None
 
 
-def test_deepinfra_reports_its_limits_and_a_quarter_of_its_requests_at_once_is_used():
+def test_deepinfra_reports_its_limits_and_70_percent_of_its_requests_at_once_is_the_most():
     class Response:
         def raise_for_status(self) -> None:
             pass
 
         def json(self) -> dict:
-            return {"rate_limit": 200, "tpm_rate_limit": 100_000_000}
+            return {"rate_limit": 100, "tpm_rate_limit": 100_000_000}
 
     async def get(url):
         assert url == sizing.DEEPINFRA_RATE_LIMIT_URL
         return Response()
 
     limits = asyncio.run(sizing._deepinfra_account_limits("key", get=get))
-    assert limits == {"concurrent": 200, "tpm": 100_000_000}
-    sized = concurrency.size({("deepinfra", "Qwen/x"): limits}, _specs("Qwen/x", "deepinfra"), {}, FREE)
-    assert sized["entity_extraction"] == {"value": 50, "limited_by": "Qwen/x 200 requests at once (a quarter of it)",
-                                          "used_in": "extract-entities"}
-
+    assert limits == {"concurrent": 100, "tpm": 100_000_000}
+    sized = concurrency.size({("deepinfra", "Qwen/x"): limits}, _specs("Qwen/x", "deepinfra"), {}, FREE,
+                             shapes=_measured(60.0, "Qwen/x", "deepinfra"))
+    assert sized["entity_extraction"]["value"] == 70  # a provider limit on requests in flight: hard
+    assert sized["entity_extraction"]["start"] == 70
+    assert sized["entity_extraction"]["limited_by"].startswith("Qwen/x 100 requests at once at 70%")
 
 def test_a_supervised_program_also_speeds_back_up_after_a_rate_limit(monkeypatch):
     from backend.app.services import supervised
@@ -427,3 +593,19 @@ def test_a_supervised_program_also_speeds_back_up_after_a_rate_limit(monkeypatch
         supervised._recover()
         seen.append(supervised._State.limit)
     assert seen == [3, 4, None, None, None]
+
+
+def test_without_limit_headers_a_run_gate_grows_from_its_replies_and_halves_on_a_429():
+    """DeepInfra, a rented GPU or limits that could not be read: one more per round."""
+    clock = Clock()
+    g = rate_gate.Gate("modal/modal/qwen27b", "modal", start=1, ceiling=12, _clock=clock)
+    seen = []
+    for _ in range(40):
+        clock.t += 3
+        for _ in range(g.allowed() or 1):
+            g.recover()
+        seen.append(g.allowed())
+    assert seen == sorted(seen) and seen[-1] == 12  # never past the machine's ceiling
+    clock.t += 3
+    g.rate_limited(0)
+    assert g.allowed() == 6

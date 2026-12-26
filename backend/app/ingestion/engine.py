@@ -23,7 +23,7 @@ from typing import Any
 
 import yaml
 
-from backend.app.core.config import REPO_ROOT, get_settings
+from backend.app.core.config import REPO_ROOT, cache_root, get_settings
 from backend.app.core.files import atomic_write_json, atomic_write_text
 from backend.app.gpu import registry
 from backend.app.ingestion import databases, inputs, machine
@@ -415,8 +415,7 @@ class Engine:
         if _RATE_LIMITED.search(tail):
             return {"kind": "rate_limit", "message": "The provider kept refusing requests over its rate limit for an "
                                                      "hour, although fewer were sent each time. Finished work is saved; "
-                                                     "resume later. If other programs use the same key, set a cap in "
-                                                     "Settings > Concurrency."}
+                                                     "resume later, when other programs use less of the same key."}
         if _DATABASE_LOST.search(tail):
             return {"kind": "database", "message": "The database does not answer. Check that it runs, then resume."}
         last = next((line for line in reversed(tail.splitlines()) if line.strip()), "no output")
@@ -478,6 +477,7 @@ class Engine:
             with contextlib.suppress(OSError):
                 process.stdin.close()
             process.wait()
+            self._keep_requests(name)
         if not self.lost:
             await self.control.close_open_charges(self.id)
             await self._warn_about_money()
@@ -485,6 +485,18 @@ class Engine:
             if any(v > seen.get(k, 0) for k, v in self.memory_seen.items()):
                 await self.remember(memory_seen={k: max(v, seen.get(k, 0)) for k, v in self.memory_seen.items()})
         return process.returncode
+
+    def _keep_requests(self, name: str) -> None:
+        """The step's measured requests: folded into the user cache for the next plan
+        (rate_gate.save_shapes), and kept in the run's folder as `requests-<step>.json`
+        (what it sent at once, raises, cuts, 429s), since the next step starts afresh."""
+        status_file = self.folder / rate_gate.STATUS_FILE
+        if not status_file.exists():
+            return
+        with contextlib.suppress(Exception):
+            rate_gate.save_shapes(status_file, cache_root() / rate_gate.SHAPES_FILE)
+        with contextlib.suppress(OSError):
+            shutil.copyfile(status_file, self.folder / f"requests-{re.sub(r'[^a-z0-9-]+', '-', name.lower())}.json")
 
     async def _watch_memory(self, name: str) -> None:
         """Under memory pressure: first make later steps lighter, then stop this one

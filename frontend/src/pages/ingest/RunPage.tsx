@@ -214,20 +214,27 @@ function RequestsAtATime({ run }: { run: RunDetail }) {
     <div className="mt-3 text-xs text-stone-600 space-y-1" role="region" aria-label="Requests at a time">
       {!!values.length && (
         <p>
-          Requests at a time in {working}: {values.map((k) => `${k.replace(/_/g, " ")} ${req.values[k]}`).join(", ")}
+          Most at once this computer allows in {working}:{" "}
+          {values.map((k) => `${k.replace(/_/g, " ")} ${req.values[k]}`).join(", ")}
         </p>
       )}
-      {models.map(([model, m]) => (
-        <p key={model}>
-          {model}: {m.in_flight} waiting for a reply
-          {m.allowed !== null && (
-            <span className="text-amber-800">
-              ; slowed to {m.allowed} at a time because {m.reason}
-              {m.waiting_seconds > 0 ? `; next request in ${Math.ceil(m.waiting_seconds)} s` : ""}
-            </span>
-          )}
-        </p>
-      ))}
+      {models.map(([model, m]) => {
+        const timed = Object.entries(m.measured ?? {}).map(
+          ([task, t]) => `${task} ${t.seconds} s and ${(t.tokens_in + t.tokens_out).toLocaleString()} tokens a request`,
+        );
+        return (
+          <p key={model}>
+            {model}: {m.in_flight} waiting for a reply, up to {m.allowed ?? "all"} at once now
+            {m.start != null && ` (started at ${m.start}`}
+            {m.start != null && m.target != null && `; 70% of its limits allows ${m.target}`}
+            {m.start != null && ")"}
+            {!!timed.length && `; measured: ${timed.join("; ")}`}
+            {m.refusals > 0 && <span className="text-amber-800">; {m.refusals} refused with 429</span>}
+            {m.reason && <span className="text-amber-800">; lowered because {m.reason}</span>}
+            {m.waiting_seconds > 0 ? `; next request in ${Math.ceil(m.waiting_seconds)} s` : ""}
+          </p>
+        );
+      })}
     </div>
   );
 }

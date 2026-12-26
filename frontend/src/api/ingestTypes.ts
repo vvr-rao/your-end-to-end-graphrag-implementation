@@ -167,10 +167,16 @@ export interface RequestsNow {
         in_flight: number;
         allowed: number | null;
         asked: number;
+        /** The plan's start and the machine's ceiling; what the limits allow at 70% now. */
+        start?: number | null;
+        ceiling?: number | null;
+        target?: number | null;
         reason: string;
         refusals: number;
         slowed: number;
+        raised?: number;
         waiting_seconds: number;
+        measured?: Record<string, { n: number; seconds: number; tokens_in: number; tokens_out: number }>;
       }
     >;
   } | null;
