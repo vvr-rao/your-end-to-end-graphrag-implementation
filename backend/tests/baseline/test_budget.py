@@ -431,8 +431,15 @@ def _estimate(tokens: int, documents: int, preset: str = "models.example.yaml", 
                               items, yaml.safe_load((ROOT / "config" / preset).read_text(encoding="utf-8")), past)
 
 
+# These builds ran on OpenAI models (the default preset then had only Stage 1 on
+# Groq); since 2026-12-26 the default runs 16 tasks on Groq, so they are compared
+# with the OpenAI preset.
+OPENAI = "models.openai.example.yaml"
+
+
 @pytest.mark.parametrize(("cost", "tokens", "documents", "plan"), [
-    (36.5, 842_000, 23, {}), (1.97, 36_000, 3, {}), (2.16, 24_883, 6, {"data_tables": 2, "test_run": True}),
+    (36.5, 842_000, 23, {"preset": OPENAI}), (1.97, 36_000, 3, {"preset": OPENAI}),
+    (2.16, 24_883, 6, {"data_tables": 2, "test_run": True, "preset": OPENAI}),
     (11.43, 70_167, 4, {"data_tables": 5, "preset": "models.anthropic.example.yaml"})])
 def test_estimates_agree_with_builds_that_were_paid_for(models: Path, cost: float, tokens: int, documents: int,
                                                         plan: dict[str, Any]) -> None:
