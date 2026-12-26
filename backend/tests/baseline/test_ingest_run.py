@@ -429,10 +429,12 @@ def test_the_run_pauses_before_its_spending_limit(short: Short, capsys: pytest.C
     assert short.ingest("resume") == 3 and not short.fake.requests
     assert short.ingest("resume", "--max-cost-usd", 1) == 0
     b = short.control("SELECT * FROM budgets")[0]
-    charges = short.control("SELECT state, usd, reserved_usd, task FROM charges")
+    charges = short.control("SELECT state, usd, reserved_usd, task, stage FROM charges")
     assert {c["state"] for c in charges} == {"settled"}
     chat = Counter(task for task, _ in short.fake.requests if task != "embeddings")  # those are sent in batches
-    assert Counter(c["task"] for c in charges if c["task"] != "embeddings") == chat
+    # The plan's rate-limit probes are in the ledger too (step `plan`), one per model.
+    assert sum(c["stage"] == "plan" for c in charges) == len(short.fake.probes)
+    assert Counter(c["task"] for c in charges if c["task"] != "embeddings" and c["stage"] != "plan") == chat
     assert any(c["task"] == "embeddings" for c in charges)
     assert b["held"] == pytest.approx(0, abs=1e-12) and 0 < b["spent"] < b["cap"] == 1
     assert b["spent"] == pytest.approx(sum(c["usd"] for c in charges))
@@ -498,12 +500,15 @@ def test_a_model_without_a_price_needs_a_decision(short: Short, capsys: pytest.C
     assert short.begin(EXPAND) == 1 and "The price of class_proposal" in capsys.readouterr().err
     assert short.begin(EXPAND, guided=True) == 0  # without a limit it may run, and is never shown as free
     assert "expand-ontology: $0.00 ($0.00 to $0.01) + unknown cost" in (said := capsys.readouterr().out)
-    n = sum(task == "class_proposal" for task, _ in short.fake.requests)
+    sent = sum(task == "class_proposal" for task, _ in short.fake.requests)
+    # The plan's rate-limit probe of that model has no known price either, and is counted
+    # in the run's total; the step's own line (below) has only the step's requests.
+    n = sent + sum(model == "class_proposal" for model in short.fake.probes)
     assert n > 1 and f" + unknown cost for {n} requests (class_proposal); estimated" in said
     short.ingest("status", short.run()["id"])
     said = capsys.readouterr().out
     assert f" + unknown cost for {n} requests (class_proposal), no limit" in said
-    assert f"unknown cost  expand-ontology  class_proposal ({n} calls)" in said
+    assert f"unknown cost  expand-ontology  class_proposal ({sent} calls)" in said
     report = json.loads(next((short.tmp / "out").rglob("cost.json")).read_text(encoding="utf-8"))
     assert report["by_task"]["class_proposal"]["cost_usd"] is None
     assert report["unknown_cost_tasks"] == {"class_proposal": "class_proposal"}
