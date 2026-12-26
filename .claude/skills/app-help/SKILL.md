@@ -34,7 +34,7 @@ set of 8 **core** ontologies (VIAO, FOAF, ORG, geography, geography features,
 time, SKOS, domain_concepts) is ALWAYS merged in as well.
 
 ## The pipeline (order)
-1. **Choose LLM mode** — Groq+OpenAI (default) / OpenAI-only / Anthropic+OpenAI
+1. **Choose LLM mode** — OpenAI-only (default) / Groq+OpenAI / Anthropic+OpenAI
    (embeddings on OpenAI) / **DeepInfra** (Qwen3.8-27B on a rented dedicated GPU
    for building; serverless DeepSeek-V4.1-Flash for relationships and Q&A;
    Qwen3-Embedding-4B embeddings; no OpenAI key; ~10x cheaper Q&A; its own

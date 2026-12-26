@@ -199,6 +199,8 @@ def test_ingestion_settings_are_differences_from_config_and_restore_to_it() -> N
         u.validate((u.INGESTION,), CONFIG, {"concurrency.summarization": 16})
     assert u.effective_config(CONFIG, {"concurrency.summarization": 16})["concurrency"] == CONFIG["concurrency"]
     assert u.preset_file("openai").name == "models.openai.example.yaml"
+    assert u.preset_file("groq-openai").name == "models.groq.example.yaml"
+    assert u._presets() == ("configured", "anthropic", "deepinfra", "groq-openai", "openai")
     assert u.preset_file("configured") is None
     with pytest.raises(ValueError):
         u.preset_file("../../secrets")

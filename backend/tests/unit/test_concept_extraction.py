@@ -183,7 +183,7 @@ def test_concept_roots_exclude_the_other_passes_territory(path: str) -> None:
 
 @pytest.mark.parametrize("preset", [
     "config/models.example.yaml",
-    "config/models.openai.example.yaml",
+    "config/models.openai.example.yaml", "config/models.groq.example.yaml",
     "config/models.anthropic.example.yaml",
     "config/models.deepinfra.example.yaml",
 ])
@@ -198,7 +198,7 @@ def test_concept_extract_task_exists_in_every_preset(preset: str) -> None:
 
 @pytest.mark.parametrize("preset", [
     "config/models.example.yaml",
-    "config/models.openai.example.yaml",
+    "config/models.openai.example.yaml", "config/models.groq.example.yaml",
     "config/models.anthropic.example.yaml",
 ])
 def test_concept_extract_matches_the_entity_extractor(preset: str) -> None:

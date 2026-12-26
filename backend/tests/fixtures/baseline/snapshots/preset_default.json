@@ -13,17 +13,6 @@
    ]
   }
  },
- "prices": {
-  "openai/gpt-oss-120b": {
-   "cached_input": 0.17,
-   "input": 0.33,
-   "output": 0.71
-  },
-  "qwen/qwen3.8-27b": {
-   "input": 0.8,
-   "output": 4.0
-  }
- },
  "tasks": {
   "alias_judge": {
    "concurrency": 8,
@@ -112,12 +101,11 @@
   },
   "chunk_classification": {
    "max_tokens": 16384,
-   "model": "qwen/qwen3.8-27b",
-   "provider": "groq",
-   "reasoning_effort": "none",
+   "model": "gpt-6-luna",
+   "provider": "openai",
    "response_format": "json_object",
    "temperature": 0.0,
-   "timeout": 2400
+   "timeout": 820
   },
   "chunk_relevance_filter": {
    "max_tokens": 16384,
@@ -170,18 +158,16 @@
   },
   "classification_audit": {
    "max_tokens": 16384,
-   "model": "qwen/qwen3.8-27b",
-   "provider": "groq",
-   "reasoning_effort": "none",
+   "model": "gpt-6-luna",
+   "provider": "openai",
    "response_format": "json_object",
    "temperature": 0.0,
    "timeout": 820
   },
   "compact_description": {
    "max_tokens": 16384,
-   "model": "qwen/qwen3.8-27b",
-   "provider": "groq",
-   "reasoning_effort": "none",
+   "model": "gpt-6-luna",
+   "provider": "openai",
    "response_format": "json_object",
    "temperature": 0.0,
    "timeout": 820
@@ -196,9 +182,8 @@
   },
   "concept_extract": {
    "max_tokens": 16384,
-   "model": "openai/gpt-oss-120b",
-   "provider": "groq",
-   "reasoning_effort": "low",
+   "model": "gpt-6-luna",
+   "provider": "openai",
    "response_format": "json_object",
    "temperature": 0.0,
    "timeout": 820
@@ -218,9 +203,8 @@
    "max_groups": 300,
    "max_tokens": 16384,
    "min_members": 3,
-   "model": "openai/gpt-oss-120b",
-   "provider": "groq",
-   "reasoning_effort": "low",
+   "model": "gpt-6-luna",
+   "provider": "openai",
    "response_format": "json_object",
    "temperature": 0.0,
    "timeout": 820
@@ -230,9 +214,8 @@
    "enabled": true,
    "entities_per_call": 25,
    "max_tokens": 16384,
-   "model": "openai/gpt-oss-120b",
-   "provider": "groq",
-   "reasoning_effort": "low",
+   "model": "gpt-6-luna",
+   "provider": "openai",
    "response_format": "json_object",
    "temperature": 0.0,
    "timeout": 820
@@ -287,18 +270,16 @@
    "concurrency": 8,
    "items_per_call": 20,
    "max_tokens": 16384,
-   "model": "openai/gpt-oss-120b",
-   "provider": "groq",
-   "reasoning_effort": "low",
+   "model": "gpt-6-luna",
+   "provider": "openai",
    "response_format": "json_object",
    "temperature": 0.0,
    "timeout": 820
   },
   "entity_extract": {
    "max_tokens": 16384,
-   "model": "openai/gpt-oss-120b",
-   "provider": "groq",
-   "reasoning_effort": "low",
+   "model": "gpt-6-luna",
+   "provider": "openai",
    "response_format": "json_object",
    "temperature": 0.0,
    "timeout": 820
@@ -356,9 +337,8 @@
   },
   "geographic_containment": {
    "max_tokens": 16384,
-   "model": "qwen/qwen3.8-27b",
-   "provider": "groq",
-   "reasoning_effort": "none",
+   "model": "gpt-6-luna",
+   "provider": "openai",
    "response_format": "json_object",
    "temperature": 0.0,
    "timeout": 820
@@ -410,9 +390,9 @@
   },
   "match_dedup": {
    "max_tokens": 64000,
-   "model": "openai/gpt-oss-120b",
-   "provider": "groq",
-   "reasoning_effort": "low",
+   "model": "gpt-6.1-terra",
+   "provider": "openai",
+   "reasoning_effort": "none",
    "response_format": "json_object",
    "temperature": 0.0,
    "timeout": 3200
@@ -435,9 +415,8 @@
   },
   "question_parse": {
    "max_tokens": 16384,
-   "model": "qwen/qwen3.8-27b",
-   "provider": "groq",
-   "reasoning_effort": "none",
+   "model": "gpt-6-luna",
+   "provider": "openai",
    "response_format": "json_object",
    "temperature": 0.0,
    "timeout": 820
@@ -461,9 +440,8 @@
   },
   "relationship_extract": {
    "max_tokens": 16384,
-   "model": "qwen/qwen3.8-27b",
-   "provider": "groq",
-   "reasoning_effort": "none",
+   "model": "gpt-6-luna",
+   "provider": "openai",
    "temperature": 0.0,
    "timeout": 900
   },
@@ -501,10 +479,9 @@
    "enabled": true,
    "max_pairs": 300,
    "max_tokens": 16384,
-   "model": "openai/gpt-oss-120b",
+   "model": "gpt-6-luna",
    "pairs_per_call": 40,
-   "provider": "groq",
-   "reasoning_effort": "low",
+   "provider": "openai",
    "response_format": "json_object",
    "temperature": 0.0,
    "threshold": 0.83,
@@ -568,8 +545,8 @@
   },
   "table_concept_map": {
    "max_tokens": 16384,
-   "model": "qwen/qwen3.8-27b",
-   "provider": "groq",
+   "model": "gpt-6.1-terra",
+   "provider": "openai",
    "reasoning_effort": "none",
    "response_format": "json_object",
    "temperature": 0.0,
@@ -593,9 +570,9 @@
   },
   "table_lookups": {
    "max_tokens": 16384,
-   "model": "openai/gpt-oss-120b",
-   "provider": "groq",
-   "reasoning_effort": "low",
+   "model": "gpt-6.1-terra",
+   "provider": "openai",
+   "reasoning_effort": "none",
    "response_format": "json_object",
    "temperature": 0.0,
    "timeout": 820
@@ -646,12 +623,13 @@
   },
   "table_verify": {
    "max_tokens": 16384,
-   "model": "qwen/qwen3.8-27b",
-   "provider": "groq",
+   "model": "gpt-6.1-terra",
+   "provider": "openai",
    "reasoning_effort": "none",
    "response_format": "json_object",
+   "stream": true,
    "temperature": 0.0,
-   "timeout": 900
+   "timeout": 600
   }
  }
 }

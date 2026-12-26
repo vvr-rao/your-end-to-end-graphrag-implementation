@@ -12,7 +12,8 @@ import yaml
 
 from backend.tests.baseline.support import DATA, ROOT, check_snapshot
 
-PRESETS = ["models.example.yaml", "models.openai.example.yaml", "models.anthropic.example.yaml"]
+PRESETS = ["models.example.yaml", "models.openai.example.yaml", "models.anthropic.example.yaml",
+           "models.groq.example.yaml"]
 
 
 def _dedicated():

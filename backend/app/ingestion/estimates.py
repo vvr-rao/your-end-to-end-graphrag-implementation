@@ -6,6 +6,7 @@ priced with the models you chose. Finished runs of your own correct them.
 """
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from pathlib import Path
 from statistics import median
@@ -131,7 +132,8 @@ def estimate(plan: dict[str, Any], items: list[dict[str, Any]], models: dict[str
     for k, models_of in p.unknown.items():
         stages.setdefault(k, {"low": 0.0, "expected": 0.0, "high": 0.0})["unknown"] = sorted(models_of)
     return {"stages": stages, **{n: round(sum(s[n] for s in stages.values()), 2) for n in ("low", "expected", "high")},
-            "unknown": sorted(set().union(*p.unknown.values())), "rented": sorted(p.rented), "gpu_tokens": {k: [round(v) for v in t] for k, t in p.gpu_tokens.items()}, "from_past_runs": bool(past)}
+            "unknown": sorted(set().union(*p.unknown.values())), "rented": sorted(p.rented), "gpu_tokens": {k: [round(v) for v in t] for k, t in p.gpu_tokens.items()}, "from_past_runs": bool(past),
+            "largest_request": {k: v for k, v in p.largest.items() if k in stages}}
 
 
 class _Pricing:
@@ -142,6 +144,10 @@ class _Pricing:
         self.unknown: dict[str, set[str]] = {}  # of each step
         self.rented: set[str] = set()
         self.gpu_tokens: dict[str, list[float]] = {}  # (read, written) by the rented model, expected
+        # Of each step, the request that reserves the most before it is sent
+        # (budget.py: its whole output limit is held), so a limit below it can
+        # never let that request go.
+        self.largest: dict[str, dict[str, Any]] = {}
 
     def add(self, stage: str, uses: dict[str, Use], tokens: tuple[float, ...] = (0, 0, 0), times: int = 1) -> None:
         for task, use in uses.items():
@@ -149,10 +155,26 @@ class _Pricing:
             if not spec or spec.get("enabled") is False:
                 continue
             read, written = _PROVIDER.get(spec.get("provider", ""), (1.0, 1.0))
+            self._hold(stage, task, spec)
             self._charge(stage, task, str(spec.get("model")), [
                 (factor * times * (use.once[0] + use.per_token[0] * t) * read,
                  factor * times * (use.once[1] + use.per_token[1] * t) * written)
                 for t, factor in zip(tokens, (0.0 if use.cached else _LOW, 1.0, _HIGH), strict=True)])
+
+    def _hold(self, stage: str, task: str, spec: dict[str, Any]) -> None:
+        """What one request of `task` reserves: its prompt and its whole output limit."""
+        from backend.app.services.budget import Quote
+        from backend.app.services.concurrency_sizing import INPUT_TOKENS_PER_CALL, TYPICAL_CALL_TOKENS
+        from backend.app.services.llm_router import _cap_for, effective_max_tokens
+
+        model, provider = str(spec.get("model")), str(spec.get("provider", ""))
+        if is_rented(model) or price_of(model) is None:
+            return
+        tokens_in = TYPICAL_CALL_TOKENS.get(task, (INPUT_TOKENS_PER_CALL, 0))[0]
+        tokens_out = effective_max_tokens(model, int(_cap_for(spec, model) or 4096), tokens_in)
+        usd = Quote(provider, model, task, tokens_in=tokens_in, tokens_out=tokens_out).usd() or 0.0
+        if usd > self.largest.get(stage, {}).get("usd", 0.0):
+            self.largest[stage] = {"usd": round(usd, 4), "task": task, "model": model, "tokens_out": tokens_out}
 
     def embed(self, stage: str, tokens: tuple[float, ...], per_token: float) -> None:
         model = str(self.embedding.get("model") or "text-embedding-3-small")
@@ -199,7 +221,50 @@ def corrections(runs: list[dict[str, Any]]) -> dict[str, float]:
     return {stage: min(2.0, max(0.5, median(v[:5]))) for stage, v in seen.items()}
 
 
-def lines(e: dict[str, Any], cap: float | None) -> list[str]:
+def _up(usd: float) -> float:
+    """Up to the next ten cents."""
+    return math.ceil(usd * 10 - 1e-9) / 10
+
+
+def lowest_limit(e: dict[str, Any]) -> tuple[float, dict[str, Any] | None]:
+    """The lowest run limit that lets every step send its largest request: for
+    each step, what the steps up to it are expected to spend plus what its
+    largest request reserves (it may be the step's last one). Steps in run order."""
+    spent, need, worst = 0.0, 0.0, None
+    for stage, usd in e["stages"].items():
+        spent += usd["expected"]
+        big = (e.get("largest_request") or {}).get(stage)
+        if big and spent + big["usd"] > need:
+            need, worst = spent + big["usd"], big
+    return _up(max(need, e["expected"])), worst
+
+
+def limit_notes(e: dict[str, Any], cap: float | None, stage_limits: dict[str, float] | None = None) -> list[str]:
+    """A limit below what one request reserves stops the run at that request,
+    whatever the run has spent: say so, with the lowest limit that works."""
+    out = []
+    largest = e.get("largest_request") or {}
+    if cap is not None and largest:
+        need, worst = lowest_limit(e)
+        big = max(largest.values(), key=lambda v: v["usd"])
+        what = (lambda r: f"one {r['task']} request ({r['model']}, up to {r['tokens_out']:,} output tokens) "
+                          f"reserves ${r['usd']:.2f} before it is sent")
+        if cap < big["usd"]:
+            out.append(f"Note: the limit ${cap:.2f} is below what {what(big)}, so the run cannot send it. "
+                       f"The lowest limit that works is about ${need:.2f}.")
+        elif cap < need and worst:
+            out.append(f"Note: {what(worst)}; with what the run is expected to have spent by then, it would pass "
+                       f"the limit ${cap:.2f}, so the run may pause there. The lowest limit that works is about ${need:.2f}.")
+    for stage, limit in sorted((stage_limits or {}).items()):
+        big = largest.get(stage)
+        if big and float(limit) < big["usd"]:
+            out.append(f"Note: the limit of step {stage}, ${float(limit):.2f}, is below what {big['task']} needs: "
+                       f"one request ({big['model']}) reserves ${big['usd']:.2f}, so that step cannot send it. "
+                       f"Set at least ${_up(big['usd']):.2f}.")
+    return out
+
+
+def lines(e: dict[str, Any], cap: float | None, stage_limits: dict[str, float] | None = None) -> list[str]:
     def said(usd: dict[str, Any], text: str) -> str:
         if not usd.get("unknown"):
             return text
@@ -221,5 +286,5 @@ def lines(e: dict[str, Any], cap: float | None) -> list[str]:
         out.append(f"The run pauses before it can cost more than ${cap:.2f}.")
         if cap < e["expected"]:
             out.append("Note: the limit is below the expected cost, so the run will probably pause. You can raise it then.")
-    return out
+    return out + limit_notes(e, cap, stage_limits)
 

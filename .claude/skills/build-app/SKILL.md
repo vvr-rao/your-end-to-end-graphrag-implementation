@@ -97,7 +97,7 @@ review loop, `table-ontology-update`).
 ## The sequence
 
 ### 1. LLM mode + keys  →  invoke skill **choose-llm-mode**
-Present all FOUR modes — Groq+OpenAI / OpenAI-only / Anthropic+OpenAI /
+Present all FOUR modes — OpenAI-only (default) / Groq+OpenAI / Anthropic+OpenAI /
 **DeepInfra (Qwen + DeepSeek)** — activate the preset, confirm the required keys
 are present in `.env`. Every mode except DeepInfra needs `OPENAI_API_KEY`
 (embeddings); DeepInfra needs only `DEEPINFRA_API_KEY` (+ the non-secret

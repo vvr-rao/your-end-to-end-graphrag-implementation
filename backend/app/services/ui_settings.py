@@ -119,9 +119,14 @@ class Setting:
 
 def _presets() -> tuple[str, ...]:
     """`configured`: config/models.yaml as it is. The others: the shipped presets."""
-    names = sorted(p.name.removeprefix("models.").removesuffix(".example.yaml")
-                   for p in (REPO_ROOT / "config").glob("models.*.example.yaml"))
-    return ("configured", "groq-openai", *names)
+    names = sorted(_PRESET_NAMES.get(n, n) for n in (
+        p.name.removeprefix("models.").removesuffix(".example.yaml")
+        for p in (REPO_ROOT / "config").glob("models.*.example.yaml")))
+    return ("configured", *names)
+
+
+# File name -> preset name, where they differ (models.groq.example.yaml is "groq-openai").
+_PRESET_NAMES = {"groq": "groq-openai"}
 
 
 CHAT_SETTINGS = [
@@ -173,8 +178,10 @@ def _stage_names() -> tuple[str, ...]:
 _PROVIDER_MODELS = {
     "openai": lambda m: m.startswith(("gpt-", "o1", "o3", "o4")),
     "anthropic": lambda m: m.startswith("claude-"),
-    "groq": lambda m: m.startswith("llama-"),
-    "deepinfra": lambda m: "/" in m,
+    # Groq's ids are lower case ("openai/gpt-oss-120b"); DeepInfra's start with an
+    # upper-case organisation ("Qwen/...", "deepseek-ai/..." is the exception).
+    "groq": lambda m: m.startswith(("llama-", "openai/gpt-oss", "qwen/")),
+    "deepinfra": lambda m: "/" in m and not m.startswith(("openai/gpt-oss", "qwen/")),
 }
 
 
@@ -361,9 +368,8 @@ def preset_file(name: str | None) -> Path | None:
     """The models file of a preset; None for the configured one."""
     if name in (None, "configured"):
         return None
-    if name == "groq-openai":
-        return REPO_ROOT / "config" / "models.example.yaml"
-    path = REPO_ROOT / "config" / f"models.{name}.example.yaml"
+    stem = {v: k for k, v in _PRESET_NAMES.items()}.get(name, name)
+    path = REPO_ROOT / "config" / f"models.{stem}.example.yaml"
     if name not in _presets() or not path.is_file():
         raise ValueError(f"There is no model preset {name}.")
     return path

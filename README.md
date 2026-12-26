@@ -58,7 +58,7 @@ A separate retrieval pipeline combines graph traversal with vector search to ans
 
 ## Platform support
 
-**LLMs Used** - Multi-LLM support via config presets: default (Groq + OpenAI), OpenAI-only, Anthropic-only chat, or DeepInfra/Qwen (dedicated Qwen3.8-27B for knowledge creation, serverless DeepSeek-V4.1-Flash for relationships and Q&A, Qwen3-Embedding-4B). Provider/model per task is set in `config/models.yaml`. Embeddings run on OpenAI in every mode except DeepInfra.
+**LLMs Used** - Multi-LLM support via config presets: default (OpenAI only), Groq + OpenAI, Anthropic-only chat, or DeepInfra/Qwen (dedicated Qwen3.8-27B for knowledge creation, serverless DeepSeek-V4.1-Flash for relationships and Q&A, Qwen3-Embedding-4B). Provider/model per task is set in `config/models.yaml`. Embeddings run on OpenAI in every mode except DeepInfra.
 
 **Database** - Postgres to hold the knowledge graph and Vectors. A cloud based Postgres DB (e.g. Supabase/AWS RDS) works. If none is provided, one is created in a local Docker for you. It needs to have pgvector enabled.
 
@@ -149,7 +149,7 @@ uv sync            # one-time dependency install
 
 Claude then walks you through, one step at a time:
 
-1. **Pick an LLM mode** — Groq+OpenAI, OpenAI-only, Anthropic+OpenAI, or DeepInfra/Qwen — and activate the matching config preset.
+1. **Pick an LLM mode** — OpenAI-only (default), Groq+OpenAI, Anthropic+OpenAI, or DeepInfra/Qwen — and activate the matching config preset.
 2. **Set up the database** — paste your own Postgres/Supabase connection string, or let Claude bring up a local docker-compose Postgres automatically.
 3. **Merge the ontology** — choose a supported domain (Pharma → OCRe, Finance → FIBO, Manufacturing / Supply-chain → OntoCAPE), bring your own `.owl` / `.rdf`, or use just the core ontologies. OCRe has no stated license: you confirm that you may use it, then download it with a free BioPortal key or supply a file. Claude fetches the domain ontology and merges it with the core set, then asks you to eyeball the result in Protégé.
 4. **prune-expand → ingest → enrich → generate artifacts** — the long, paid steps run **detached** (they survive a closed session) and Claude monitors them, reporting progress and cost.
@@ -785,7 +785,7 @@ Fill `.env` with:
 | `DATABASE_URL` | yes | Supabase → Project Settings → Database → **Session pooler** URL (don't use the direct `db.*.supabase.co` URL — IPv6-only) |
 | `OPENAI_API_KEY` | yes, except in DeepInfra mode | https://platform.openai.com/api-keys |
 | `BEARER_TOKEN` | yes | `python -c "import secrets; print(secrets.token_urlsafe(32))"` |
-| `GROQ_API_KEY` | optional | Only needed for the default preset's Groq-backed Stage 1 in ontology expansion |
+| `GROQ_API_KEY` | optional | Only needed for the Groq + OpenAI preset (`match_dedup` and `table_lookups` on Groq) |
 | `ANTHROPIC_API_KEY` | optional | Only needed for the anthropic-only chat preset (`config/models.anthropic.example.yaml`). That preset still needs `OPENAI_API_KEY` for embeddings |
 | `DEEPINFRA_API_KEY` | optional | Only for the DeepInfra/Qwen preset (`config/models.deepinfra.example.yaml`): chat and embeddings |
 | `DEEPINFRA_FLASH_MODEL` | optional | Not a secret: the dedicated deployment's model id (Qwen3.8-27B by default), printed by `scripts/deepinfra_deploy.py create` |
@@ -1394,13 +1394,25 @@ Task → provider/model map lives in `config/models.yaml`. Defaults (OpenAI-only
 
 Why this split: on a 17-document + 3-table end-to-end run, Terra (no reasoning) built the graph in 32 min / $6.40 against 82 min / $14.59 with Sol on the same tasks, with the same answer accuracy (23/24); only for table profiling/refining did Sol write clearly fuller stored-query catalogs (about 40% more queries). Any OpenAI reasoning-model task accepts an optional `reasoning_effort: none|minimal|low|medium|high|xhigh`; leave it out for the model's default. The earlier gpt-4.1 / gpt-4.1-mini / gpt-4o-mini settings are in the git history of the preset files; model choices quoted elsewhere in this README describe the benchmarks they were measured in.
 
-**Groq + OpenAI preset** (`config/models.example.yaml`, 2026-12-26). `llama-3.3-70b-versatile` is no longer served by Groq. The preset now runs 16 tasks on Groq. Each Groq model replayed the OpenAI preset's recorded requests on `examples/live-small`, and a task moved when its agreement with OpenAI reached about 0.85 of OpenAI's agreement with itself and every reply was usable:
+**Groq + OpenAI preset** (`config/models.groq.example.yaml`, 2026-12-26). The default is OpenAI only. This preset is the same, except for tasks where a Groq model did as well for less. Groq's `openai/gpt-oss-120b` and `qwen/qwen3.8-27b` replayed the OpenAI preset's recorded requests on `examples/live-small`. A task moved to Groq only if both held:
+- its agreement with OpenAI reached 0.85 of OpenAI's agreement with itself;
+- it cost less than OpenAI for that task.
 
-- `qwen/qwen3.8-27b` (reasoning off, 16k output maximum): `chunk_classification`, `compact_description`, `classification_audit`, `relationship_extract`, `table_verify`, `table_concept_map`, `geographic_containment`, `question_parse`.
-- `openai/gpt-oss-120b` (reasoning low): `match_dedup`, which needs its 64k output, `source_class_relation_judge`, `concept_head_judge`, `endpoint_class_review`, `table_lookups`, `entity_extract`, `concept_kind_judge`, and `concept_extract`, which stays on `entity_extract`'s model.
-- Everything else stays on OpenAI. `class_proposal`, `table_profile`, `table_refine` and the relationship checks agreed clearly less. `table_query_select` agreed, but large table catalogs come close to Groq's 131k context. Tasks the small corpus never called were not measured.
+The result:
 
-Groq replies were 2–15× faster per call. They are not always cheaper: qwen3.8-27b costs $0.80 / $4.00 per million tokens, about 8× `gpt-6-luna`.
+- `openai/gpt-oss-120b` (reasoning low): `match_dedup` (0.94 of OpenAI's agreement, a quarter of the cost) and `table_lookups` (same lookups, about 60% of the cost).
+- `table_query_select` also passed both tests, but stays on OpenAI: large table catalogs come close to Groq's 131k context.
+- Everything else stays on OpenAI. Most tasks agreed well enough but cost more than OpenAI's small models; `qwen3.8-27b` costs $0.80 / $4.00 per million tokens, about 8× `gpt-6-luna`. `chunk_classification` agreed 0.81 (qwen) and 0.61 (gpt-oss) of OpenAI. `llama-3.3-70b-versatile`, the old Groq task, is no longer served by Groq.
+- The replay sent 1–5 requests per task, so these are small samples.
+
+**Measured per preset** (live run of `examples/live-small`, 2 documents + 2 tables + 3 questions, on one account, 2026-12-26):
+
+| Preset | Cost | expand-ontology | Test set | Notes |
+|---|---|---|---|---|
+| `openai` (default) | $0.61 | 303 s | 3/3 | |
+| `anthropic` | $1.79 | 243 s | 3/3 | needs a run limit of at least $3: one Opus `class_proposal` request reserves about $1.50 |
+| `deepinfra` (serverless) | $0.18 | 113 s | 2/3 | knowledge creation normally on a rented GPU |
+| `groq-openai` | $0.76 | about 7 min | 3/3 | measured with 16 tasks on Groq; Groq's 250k tokens a minute held them to 1–2 requests at a time. With the 2 tasks it keeps now, expect about the OpenAI preset's speed and cost |
 
 `OPENAI_API_KEY` is required in every mode except DeepInfra (which needs only `DEEPINFRA_API_KEY` and uses DeepInfra models for every task); `GROQ_API_KEY` is needed only for the Groq + OpenAI preset.
 
@@ -1417,16 +1429,16 @@ The task → provider map is fully config-driven, so you can run the whole pipel
 
 **Embeddings run on OpenAI** (`text-embedding-3-small` @ 1024 dim) in every preset except DeepInfra — Anthropic has no embeddings API — so the Anthropic-only preset still requires `OPENAI_API_KEY`. The DeepInfra preset embeds with `Qwen/Qwen3-Embedding-4B` at 1024 dims (same schema), but its vectors are not comparable with OpenAI's: build it in its own database. The database records which model wrote its vectors (migration 0010) and refuses a mismatched one. Similarity thresholds are calibrated per embedding model via `embedding_profiles` in `config.yaml`. Size the dedicated GPUs with `scripts/deepinfra_sizing.py <docs-dir>` before deploying. Edit the model names in any preset to taste; the provider abstraction lives in `backend/app/services/llm_router.py`.
 
-#### OpenAI-only mode (no Groq / no Anthropic key)
+#### OpenAI-only mode (the default)
 
-The **only** non-OpenAI task in the default preset is ontology-expansion Stage 1 (`chunk_classification` → Groq). The OpenAI-only preset simply repoints that task to `gpt-6-luna`, so the entire pipeline — merge/prune-expand, ingestion, summarization, entity + artifact extraction, rollups, and retrieval — runs on OpenAI alone with just `OPENAI_API_KEY` set:
+Since 2026-12-26 the shipped default, `config/models.example.yaml`, runs every task on OpenAI, so only `OPENAI_API_KEY` is needed. `config/models.openai.example.yaml` has the same tasks; it is the `openai` choice in `select_llm_mode.py` and Settings:
 
 ```bash
-cp config/models.openai.example.yaml config/models.yaml
+cp config/models.example.yaml config/models.yaml
 # GROQ_API_KEY / ANTHROPIC_API_KEY are NOT needed in this mode.
 ```
 
-That's the whole switch — no code changes. Every subcommand behaves identically; only the provider behind each task changes. (Groq stays available in the default preset because it's ~10× cheaper and fast for the high-volume Stage-1 tagging.)
+The Groq + OpenAI preset (`config/models.groq.example.yaml`, `select_llm_mode.py groq-openai`) moves two tasks to Groq; see [LLM provider routing](#llm-provider-routing).
 
 #### Anthropic mode
 
@@ -1848,7 +1860,7 @@ The LLM-driven subcommands (`prune`, `expand`, `prune-expand`, `build`) share a 
 
 | Stage | Task | Model | What it does |
 |---|---|---|---|
-| 1 | `chunk_classification` | Groq · `qwen/qwen3.8-27b` (OpenAI-only: `gpt-6-luna`; Anthropic: `claude-haiku-5-5`) | Per chunk, asks the model which **top-level ontology branches** the chunk is plausibly relevant to. Returns a short IRI list. Narrowing step — the full classes_dict for a mid-size ontology is well over 1M tokens, so Stage 2 can't see it whole on every chunk. |
+| 1 | `chunk_classification` | OpenAI · `gpt-6-luna` (Anthropic: `claude-haiku-5-5`) | Per chunk, asks the model which **top-level ontology branches** the chunk is plausibly relevant to. Returns a short IRI list. Narrowing step — the full classes_dict for a mid-size ontology is well over 1M tokens, so Stage 2 can't see it whole on every chunk. |
 | 2 | `class_proposal` | OpenAI · `gpt-6.1-terra` (Anthropic: `claude-opus-5-5`, high effort) | Per chunk, with the chunk text + a **sliced sub-ontology** (every class within `max_hops` of any Stage-1 IRI), asks: which IRIs does this chunk talk about? what new classes does it need? what relationships does it assert? Outputs `MATCHES FOUND` / `MATCH NOT FOUND` / `MATCH NOT FOUND RELATIONS`. |
 | 3 | `match_dedup` | OpenAI · `gpt-6.1-terra` (Anthropic: `claude-sonnet-5-5`; one call total) | Consolidates Stage 2 outputs: collapses proposed new classes that are the same concept under different labels; drops proposed classes that duplicate existing matches; dedups relation labels. |
 | 4 | (none — pure Python) | — | Builds the keep-set: seeds from `MATCHES FOUND` + ancestor + descendant closure via `subClassOf` + relationship partners + `protected_iri_prefixes`. Mints new classes + relations from the deduped proposals. Writes `merged.json` + `merged.owl` + manifest + stats + audit log. |

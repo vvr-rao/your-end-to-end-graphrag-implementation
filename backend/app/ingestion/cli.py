@@ -246,7 +246,8 @@ async def _start(args: argparse.Namespace) -> int:
                                "files_count": len(plan["files"])},
                            "stages": names, "warnings": decisions.warnings, "no_copy": reason,
                            "decisions": decisions.record,
-                           "estimate_lines": estimates.lines(plan["estimate"], None) if plan.get("estimate") else [],
+                           "estimate_lines": estimates.lines(plan["estimate"], plan["max_cost_usd"], _stage_limits())
+                           if plan.get("estimate") else [],
                            "readiness": readiness.lines(ready),
                            "concurrency_lines": [line.strip() for line in concurrency.lines(
                                plan["concurrency"]["values"], settings.models_config.get("tasks") or {})],
@@ -487,6 +488,11 @@ def _show_files(items: list[dict[str, Any]], figures: dict[str, int], sample: di
         print(f"  ... and {len(rest) - 20} more: " + ", ".join(f"{n} {k}" for k, n in sorted(kinds.items())))
 
 
+def _stage_limits() -> dict[str, float]:
+    """The limits of single steps the run will use (Settings, or this run's own)."""
+    return {k: float(v) for k, v in (settings_for_runs().get("stage_limits_usd") or {}).items()}
+
+
 def _show_plan(plan: dict[str, Any], decisions: rules.Decisions, names: list[str], no_copy: str | None) -> None:
     print("\nChoices:")
     for d in decisions.record:
@@ -499,7 +505,7 @@ def _show_plan(plan: dict[str, Any], decisions: rules.Decisions, names: list[str
               "no separate test and no rollback.")
     for w in decisions.warnings:
         print(f"Note: {w}")
-    for line in estimates.lines(plan["estimate"], plan["max_cost_usd"]):
+    for line in estimates.lines(plan["estimate"], plan["max_cost_usd"], _stage_limits()):
         print(line)
     if plan.get("concurrency"):
         print("Requests at a time (from your account's rate limits at 70% and this machine; raised while the "

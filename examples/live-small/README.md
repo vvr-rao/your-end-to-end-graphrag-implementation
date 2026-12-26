@@ -36,11 +36,12 @@ database each time:
 | Preset | Cost |
 |---|---|
 | OpenAI | $0.61 |
-| Groq + OpenAI | $0.76 |
+| Groq + OpenAI | $0.76 (with 16 tasks on Groq; the preset now keeps 2 there) |
 | Anthropic | $1.79 |
 | DeepInfra serverless | $0.18 |
 
 The spending limit has to cover the largest request's worst case before that
 request is sent. With Anthropic, one `class_proposal` request on Opus (64,000
 output tokens) holds about $1.50, so that preset needs a limit of $3 or more,
-even though the run spends less.
+even though the run spends less. Make the plan says so when the limit is too low,
+with the lowest limit that works.

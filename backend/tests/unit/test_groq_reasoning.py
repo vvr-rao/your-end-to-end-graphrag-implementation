@@ -63,7 +63,7 @@ def test_their_limits_are_known():
 
 
 def test_the_shipped_groq_preset_asks_only_for_what_its_models_offer():
-    """config/models.example.yaml: every Groq task has a price, an effort its model
+    """config/models.groq.example.yaml: every Groq task has a price, an effort its model
     takes, an output limit within the model's maximum and no stream (the Groq SDK
     cannot report usage on one), and no task still names the model Groq removed."""
     from pathlib import Path
@@ -73,9 +73,9 @@ def test_the_shipped_groq_preset_asks_only_for_what_its_models_offer():
     from backend.app.services import prices
 
     root = Path(__file__).resolve().parents[3]
-    tasks = yaml.safe_load((root / "config/models.example.yaml").read_text(encoding="utf-8"))["tasks"]
+    tasks = yaml.safe_load((root / "config/models.groq.example.yaml").read_text(encoding="utf-8"))["tasks"]
     groq = {n: s for n, s in tasks.items() if s.get("provider") == "groq"}
-    assert groq and "chunk_classification" in groq
+    assert set(groq) == {"match_dedup", "table_lookups"}
     for name, spec in groq.items():
         model = spec["model"]
         assert model != "llama-3.3-70b-versatile", name
@@ -83,3 +83,21 @@ def test_the_shipped_groq_preset_asks_only_for_what_its_models_offer():
         assert spec.get("max_tokens", 0) <= r._MODEL_MAX_OUTPUT[model], name
         assert not spec.get("stream"), name
         r.groq_reasoning_kwargs(model, spec.get("reasoning_effort"))  # raises on a refused value
+
+
+def test_the_default_preset_is_the_openai_preset():
+    """models.example.yaml (the shipped default) runs every task on OpenAI and has
+    exactly the openai preset's settings; the Groq preset differs from it only in
+    the tasks measured as at least as good AND cheaper on Groq."""
+    from pathlib import Path
+
+    import yaml
+
+    root = Path(__file__).resolve().parents[3] / "config"
+    load = lambda name: yaml.safe_load((root / name).read_text(encoding="utf-8"))  # noqa: E731
+    default, openai, groq = load("models.example.yaml"), load("models.openai.example.yaml"), load("models.groq.example.yaml")
+    assert default == openai
+    assert {s.get("provider") for s in default["tasks"].values()} == {"openai"}
+    assert groq["defaults"] == openai["defaults"] and set(groq["tasks"]) == set(openai["tasks"])
+    assert {n for n in openai["tasks"] if groq["tasks"][n] != openai["tasks"][n]} == {"match_dedup", "table_lookups"}
+    assert groq["tasks"]["chunk_classification"]["model"] == openai["tasks"]["chunk_classification"]["model"]

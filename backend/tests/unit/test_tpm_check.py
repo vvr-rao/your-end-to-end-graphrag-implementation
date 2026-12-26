@@ -25,7 +25,7 @@ _SPEC.loader.exec_module(tpm)  # type: ignore[union-attr]
 
 PRESETS = [
     "config/models.example.yaml",
-    "config/models.openai.example.yaml",
+    "config/models.openai.example.yaml", "config/models.groq.example.yaml",
     "config/models.anthropic.example.yaml",
     "config/models.deepinfra.example.yaml",
 ]
