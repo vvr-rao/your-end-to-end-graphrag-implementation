@@ -329,3 +329,41 @@ export interface Evaluation {
     seconds: number | null | undefined;
   }[];
 }
+
+/** A model preset in plain words (backend/app/services/presets.py). */
+export interface PresetInfo {
+  name: string;
+  title: string;
+  text: string;
+  cost: string;
+  speed: string;
+  gpu: boolean | null;
+  recommended: boolean;
+  keys: string[];
+  optional_keys: string[];
+  providers: string[];
+  measured?: { usd: number; expand_seconds: number; test: string; note?: string };
+}
+
+export interface PresetsAnswer {
+  chosen: string | null;
+  recommended: string;
+  measured_on: string;
+  presets: PresetInfo[];
+}
+
+/** A provider key's last check: never the key itself. */
+export interface KeyCheck {
+  provider: string;
+  status: "missing" | "refused" | "no_access" | "unreachable" | "ok";
+  message: string;
+  models: string[];
+  not_offered: string[];
+  checked_at: string;
+}
+
+export interface KeysAnswer {
+  preset: string | null;
+  checks: KeyCheck[];
+  fix: string;
+}

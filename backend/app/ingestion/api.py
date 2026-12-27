@@ -56,6 +56,7 @@ from pydantic import BaseModel, Field
 
 from backend.app.core.config import REPO_ROOT, app_config_path, config_file, get_settings, models_config_path
 from backend.app.core.files import atomic_write_json, atomic_write_text
+from backend.app.ingestion import ui_words
 from backend.app.ingestion.control import Control, new_run_id
 from backend.app.services import ui_settings
 
@@ -370,38 +371,53 @@ _HASHES: dict[tuple[str, int, int], str] = {}
 TESTSETS_MAX = 200  # files looked at
 
 
-def _testsets(base: Path) -> list[dict[str, Any]]:
+def _testsets(base: Path) -> tuple[list[dict[str, Any]], list[dict[str, str]]]:
+    """(test sets, JSON files skipped with the reason)."""
     from backend.app.evals.testset import load_testset
 
     found: list[dict[str, Any]] = []
+    skipped: list[dict[str, str]] = []
     looked = 0
     for path in sorted(base.rglob("*.json")):
         relative = path.relative_to(base)
-        if any(part.startswith(".") for part in relative.parts) or len(relative.parts) > 4:
+        if any(part.startswith(".") for part in relative.parts):
+            continue  # hidden: never meant to be listed
+        if len(relative.parts) > 4:
+            skipped.append({"path": relative.as_posix(), "reason": "more than 3 folders deep"})
             continue
         if looked >= TESTSETS_MAX:
+            skipped.append({"path": "…", "reason": f"only the first {TESTSETS_MAX} JSON files are read"})
             break
         looked += 1
         if not path.resolve().is_relative_to(base):  # a link out of the folder
+            skipped.append({"path": relative.as_posix(), "reason": "a link to a file outside the test sets folder"})
             continue
         try:
             ts = load_testset(path)
-        except Exception:  # not a test set: any other JSON file
+        except Exception as exc:  # not a test set: any other JSON file
+            skipped.append({"path": relative.as_posix(), "reason": f"not a test set: {_short_reason(exc)}"})
             continue
         if not ts.questions:
+            skipped.append({"path": relative.as_posix(), "reason": "it has no questions"})
             continue
         found.append({"path": relative.as_posix(), "name": ts.name, "questions": len(ts.questions),
                       "with_gold_documents": sum(1 for q in ts.questions if q.gold_documents),
                       "with_answers": sum(1 for q in ts.questions if q.answer_strings),
                       "use_structured_data": ts.use_structured_data})
-    return found
+    return found, skipped
+
+
+def _short_reason(exc: Exception) -> str:
+    text = str(exc).strip().splitlines()[0] if str(exc).strip() else type(exc).__name__
+    return text[:160]
 
 
 @router.get("/testsets")
 async def testsets() -> dict[str, Any]:
     """Test sets a run can be evaluated with: JSON files in the test sets folder."""
     base = roots()["testsets"]
-    return {"root": str(base), "testsets": await run_in_threadpool(_testsets, base) if base.is_dir() else []}
+    found, skipped = await run_in_threadpool(_testsets, base) if base.is_dir() else ([], [])
+    return {"root": str(base), "testsets": found, "skipped": skipped}
 
 
 def _hash(path: Path) -> str:
@@ -491,7 +507,8 @@ async def presets() -> dict[str, Any]:
         stored = await _stored(control)
     finally:
         await control.close()
-    return {"chosen": stored.get("models.preset"), "presets": described.describe()}
+    return {"chosen": stored.get("models.preset"), "recommended": described.RECOMMENDED, "measured_on": described.EXAMPLE,
+            "presets": described.describe()}
 
 
 @router.get("/keys")
@@ -555,13 +572,16 @@ async def plan(options: RunOptions) -> dict[str, Any]:
     await _preset_chosen()
     tag = f"plan-{time.time_ns()}"
     env = await _launch_files(tag, options.mode, options.overrides)
+    # Every reason at once, before the plan is made (the plan program stops at the first).
+    await _keys_ready(yaml.safe_load(Path(env["MODELS_CONFIG_PATH"]).read_text(encoding="utf-8")) or {})
     _, out, err = await _run(_cli(*_start_args(options), "--dry-run", "--json"), env)
     try:
         answer = json.loads(out.strip().splitlines()[-1])
     except (ValueError, IndexError):
         raise HTTPException(status.HTTP_500_INTERNAL_SERVER_ERROR,
-                            "The plan could not be made: " + (err.strip().splitlines() or ["no output"])[-1]) from None
-    answer["log"] = err.strip().splitlines()[-30:]
+                            "The plan could not be made: " + ui_words.for_ui(
+                                (err.strip().splitlines() or ["no output"])[-1])) from None
+    answer["log"] = [ui_words.for_ui(line) for line in err.strip().splitlines()[-30:]]
     used = json.loads((_runs_dir() / "ui" / tag / "settings-used.json").read_text(encoding="utf-8"))
     answer["this_run"] = used["this_run"]  # shown as "this run" beside each value
     answer["model_notes"] = used["notes"]
@@ -592,8 +612,10 @@ async def start_run(body: StartRequest) -> dict[str, Any]:
 # --- routes: runs ------------------------------------------------------------------
 
 def _run_row(r: dict[str, Any]) -> dict[str, Any]:
-    return {k: r.get(k) for k in ("id", "status", "mode", "graph_database", "created_at", "finished_at", "problem",
-                                  "request")}
+    out = {k: r.get(k) for k in ("id", "status", "mode", "graph_database", "created_at", "finished_at", "problem",
+                                 "request")}
+    out["problem"] = ui_words.problem_for_ui(out["problem"])
+    return out
 
 
 @router.get("/runs")
@@ -619,7 +641,7 @@ def _launch_status(run_id: str) -> dict[str, Any]:
     launch = json.loads((_runs_dir() / "ui" / run_id / "launch.json").read_text(encoding="utf-8"))
     alive = _alive(launch["pid"])
     return {"id": run_id, "status": "starting" if alive else "not started",
-            "problem": None if alive else {"kind": "start", "message": _tail(Path(launch["log"]), 15)}}
+            "problem": None if alive else {"kind": "start", "message": ui_words.for_ui(_tail(Path(launch["log"]), 15))}}
 
 
 @router.get("/runs/{run_id}")
@@ -654,9 +676,10 @@ async def run_detail(run_id: str, events: int = Query(100, ge=1, le=2000)) -> di
     return {**_run_row(row), "leased": bool(row["lease_until"] and row["lease_until"] > datetime.now(UTC)),
             "plan": {k: v for k, v in plan.items() if k not in ("files", "sources")},
             "state": {k: v for k, v in row["state"].items() if k not in ("live_before",)},
-            "stages": [{k: s[k] for k in ("name", "status", "attempts", "result", "problem", "started_at",
-                                          "finished_at")} for s in stages],
-            "events": said, "budget": budget, "costs": by_stage, "gpus": gpus,
+            "stages": [{k: s[k] for k in ("name", "status", "attempts", "started_at", "finished_at")}
+                       | {"result": ui_words.result_for_ui(s["result"]), "problem": ui_words.problem_for_ui(s["problem"])}
+                       for s in stages],
+            "events": [e | {"message": ui_words.for_ui(e["message"])} for e in said], "budget": budget, "costs": by_stage, "gpus": gpus,
             "items": {i["status"]: i["n"] for i in items}, "folder": row["folder"],
             "requests": _requests_now(Path(row["folder"]), row["status"])}
 
@@ -846,13 +869,13 @@ async def act(run_id: str, action: str, body: ActionRequest | None = None) -> di
         code = process.poll()
         if code not in (None, 0, 3):
             said = _tail(log, 8).splitlines()
-            raise HTTPException(status.HTTP_409_CONFLICT, said[-1] if said else f"{action} failed")
+            raise HTTPException(status.HTTP_409_CONFLICT, ui_words.for_ui(said[-1]) if said else f"{action} failed")
         return {"run": run_id, "action": action, "started": True, "finished": code is not None}
     code, out, err = await _run(_cli(*args), timeout=300)
     text = (out + err).strip()
     if code not in (0, 3):
-        raise HTTPException(status.HTTP_409_CONFLICT, text.splitlines()[-1] if text else f"{action} failed")
-    return {"run": run_id, "action": action, "output": text}
+        raise HTTPException(status.HTTP_409_CONFLICT, ui_words.for_ui(text.splitlines()[-1]) if text else f"{action} failed")
+    return {"run": run_id, "action": action, "output": ui_words.for_ui(text)}
 
 
 # --- routes: files uploaded in the browser --------------------------------------------

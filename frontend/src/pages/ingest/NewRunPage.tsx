@@ -215,6 +215,21 @@ export function NewRunPage() {
           answered (paid, counted in the estimate); the results are shown on the run's page.
           {testsets.data && testsets.data.testsets.length === 0 && " No test set was found there."}
         </p>
+        {!!testsets.data?.skipped?.length && (
+          <details className="text-xs text-stone-600" aria-label="JSON files skipped">
+            <summary className="cursor-pointer">
+              {testsets.data.skipped.length} JSON {testsets.data.skipped.length === 1 ? "file was" : "files were"} not
+              listed: see why
+            </summary>
+            <ul className="mt-1 space-y-0.5">
+              {testsets.data.skipped.map((f) => (
+                <li key={f.path}>
+                  <code>{f.path}</code>: {f.reason}
+                </li>
+              ))}
+            </ul>
+          </details>
+        )}
       </section>
 
       <section className="card space-y-3">
@@ -463,8 +478,12 @@ export function NewRunPage() {
 
 export function More({ guide }: { guide: Guidance }) {
   return (
-    <details className="text-xs text-stone-700 bg-stone-50 rounded p-2">
-      <summary className="cursor-pointer text-stone-600">More: what each option buys and costs</summary>
+    <details className="group text-xs text-stone-700 bg-stone-50 rounded p-2">
+      <summary className="cursor-pointer list-none inline-flex items-center gap-1 rounded border border-emerald-600 px-2 py-1 text-sm font-medium text-emerald-700 hover:bg-emerald-50">
+        <span className="group-open:hidden">▸</span>
+        <span className="hidden group-open:inline">▾</span>
+        What each option buys and costs
+      </summary>
       <div className="space-y-2 mt-2" role="region" aria-label={guide.title}>
         <p className="font-medium">{guide.title}</p>
         {guide.rows.length > 0 && (

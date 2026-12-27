@@ -250,7 +250,13 @@ export const ingestion = {
     ingest<import("./ingestTypes").DeletionImpact>(`/documents/${encodeURIComponent(iri)}/impact?hard=${hard}`),
   restoreDocument: (iri: string) =>
     ingest<{ title: string; action: string }>(`/documents/${encodeURIComponent(iri)}/restore`, post()),
-  testsets: () => ingest<{ root: string; testsets: import("./ingestTypes").TestsetRow[] }>("/testsets"),
+  testsets: () =>
+    ingest<{ root: string; testsets: import("./ingestTypes").TestsetRow[]; skipped?: { path: string; reason: string }[] }>(
+      "/testsets",
+    ),
+  presets: () => ingest<import("./ingestTypes").PresetsAnswer>("/presets"),
+  keys: () => ingest<import("./ingestTypes").KeysAnswer>("/keys"),
+  checkKeys: () => ingest<import("./ingestTypes").KeysAnswer>("/keys/check", post()),
   review: (id: string) =>
     ingest<import("./ingestTypes").SubsetReview | import("./ingestTypes").TestReview>(`/runs/${id}/review`),
   evaluation: (id: string) => ingest<import("./ingestTypes").Evaluation>(`/runs/${id}/evaluation`),

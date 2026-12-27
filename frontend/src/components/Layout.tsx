@@ -1,10 +1,12 @@
 import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
 import { Database, FileText, History, ListChecks, MessageSquare, PlusCircle, Settings as SettingsIcon, Table2 } from "lucide-react";
 import { SettingsDialog } from "./SettingsDialog";
 import { useDeployment } from "../lib/deployment";
 import { SettingsDialogContext } from "../lib/settingsDialog";
-import { getBearer } from "../api/client";
+import { getBearer, ingestion } from "../api/client";
+import { PresetChooser } from "./PresetKeys";
 
 const navItem = "px-3 py-2 rounded text-sm flex items-center gap-2 hover:bg-stone-100 transition-colors";
 const navActive = "bg-stone-200 text-stone-900";
@@ -26,6 +28,15 @@ export function Layout() {
   const deployment = useDeployment();
   const location = useLocation();
   const inIngestion = location.pathname.startsWith("/ingest");
+  // First visit with INGESTION: a model preset is chosen (and confirmed) before anything else.
+  const presets = useQuery({
+    queryKey: ["presets"],
+    queryFn: ingestion.presets,
+    enabled: deployment.ingestion && deployment.tokenOk === true,
+    retry: false,
+  });
+  const [presetDone, setPresetDone] = useState(false);
+  const choosePreset = !presetDone && !!presets.data && !presets.data.chosen;
   return (
     <SettingsDialogContext.Provider value={{ open: () => setSettingsOpen(true) }}>
       <div className="min-h-screen bg-stone-100 text-stone-900">
@@ -82,6 +93,7 @@ export function Layout() {
           <Outlet />
         </main>
         {settingsOpen && <SettingsDialog onClose={() => setSettingsOpen(false)} />}
+        {choosePreset && !settingsOpen && <PresetChooser onDone={() => setPresetDone(true)} />}
       </div>
     </SettingsDialogContext.Provider>
   );

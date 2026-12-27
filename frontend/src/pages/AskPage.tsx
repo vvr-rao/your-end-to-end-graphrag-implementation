@@ -22,6 +22,11 @@ export function AskPage() {
     if (defaults.mode) setMode(defaults.mode);
   }, [defaults.mode]);
   const [tables, setTables] = useTablesPreference();
+  // A saved "Use data tables" setting applies to the next question at once (the
+  // toggle can still change it for one question).
+  useEffect(() => {
+    if (defaults.tables !== null) setTables(defaults.tables);
+  }, [defaults.tables, setTables]);
   const [result, setResult] = useState<TurnResponse | null>(null);
 
   const ask = useMutation({

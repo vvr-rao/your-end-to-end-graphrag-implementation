@@ -7,11 +7,12 @@ import type { Edit, OntologyClass, RunDetail } from "../../api/ingestTypes";
 /** The ontology under review: new classes first. Three simple edits (reject,
  * rename, move under another parent) are collected and applied together into
  * a new version folder; anything else is done in Protégé: download merged.owl,
- * edit, upload it, and approve with "Apply the changes". */
+ * edit, upload it, and approve with "Check and apply my changes". */
 export function OntologyReview({ run }: { run: RunDetail }) {
   const client = useQueryClient();
   const [q, setQ] = useState("");
-  const [newOnly, setNewOnly] = useState(true);
+  // The merged ontology has no new classes yet: show every class there.
+  const [newOnly, setNewOnly] = useState(run.problem?.stage !== "review-merged-ontology");
   const [offset, setOffset] = useState(0);
   const [edits, setEdits] = useState<Edit[]>([]);
   const [said, setSaid] = useState<{ ok: boolean; text: string } | null>(null);
@@ -46,7 +47,7 @@ export function OntologyReview({ run }: { run: RunDetail }) {
         text:
           (r.changes.length ? `Found ${r.changes.length} changes:\n${r.changes.slice(0, 30).join("\n")}` : "No changes found.") +
           (r.unsupported.length ? `\nNot supported (nothing will be applied): ${r.unsupported.join("; ")}` : "") +
-          (r.changes.length ? "\nApprove with \"Apply the changes\" ticked to use them." : ""),
+          (r.changes.length ? "\nApprove with \"Check and apply my changes\" ticked to use them." : ""),
       });
     } catch (e) {
       setSaid({ ok: false, text: errorText(e) });

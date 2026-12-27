@@ -24,17 +24,22 @@ async def check_and_store(control: Control, models_config: dict[str, Any], setti
     before = {r["provider"]: r["fingerprint"] for r in await control.all(
         "SELECT provider, fingerprint FROM key_checks WHERE status = 'refused'")}
     rows = await key_check.check(models_config, settings)
+    key_check.mark_stale(rows, before)
     values = ", ".join(f"(:p{i}, :s{i}, :m{i}, CAST(:o{i} AS jsonb), CAST(:n{i} AS jsonb), :f{i})"
                        for i in range(len(rows)))
     args: dict[str, Any] = {}
     for i, r in enumerate(rows):
         args |= {f"p{i}": r.provider, f"s{i}": r.status, f"m{i}": r.message, f"o{i}": json.dumps(r.models),
                  f"n{i}": json.dumps(r.not_offered), f"f{i}": r.fingerprint}
-    insert = (f" INSERT INTO key_checks (provider, status, message, models, not_offered, fingerprint) "
-              f"VALUES {values}") if rows else ""
-    # One statement: Settings never sees half a check.
-    await control.all(f"WITH gone AS (DELETE FROM key_checks){insert}" if rows else "DELETE FROM key_checks",
-                      **args)
+    # One statement, so Settings never sees half a check. (A DELETE and an INSERT of
+    # the same key in one statement collide: the INSERT cannot see the deletion.)
+    sql = (f"WITH kept AS (INSERT INTO key_checks (provider, status, message, models, not_offered, fingerprint) "
+           f"VALUES {values} ON CONFLICT (provider) DO UPDATE SET status = EXCLUDED.status, "
+           f"message = EXCLUDED.message, models = EXCLUDED.models, not_offered = EXCLUDED.not_offered, "
+           f"fingerprint = EXCLUDED.fingerprint, checked_at = now() RETURNING provider) "
+           f"DELETE FROM key_checks WHERE provider NOT IN (SELECT provider FROM kept) RETURNING provider"
+           ) if rows else "DELETE FROM key_checks RETURNING provider"
+    await control.all(sql, **args)
     return rows, before
 
 

@@ -42,6 +42,21 @@ function json(route: Route, data: unknown, status = 200) {
   return route.fulfill({ status, headers: { ...CORS, "content-type": "application/json" }, body: JSON.stringify(data) });
 }
 
+const MEASURED_ON = "Measured on a 2-document example (examples/live-small) on one account.";
+const KEY_FIX = "Keys are set in .env, never here. After changing .env, run `docker compose up -d`, then press Check again.";
+const PRESETS = [
+  { name: "anthropic", title: "Anthropic Claude (OpenAI for embeddings)", text: "Every step runs on Claude.", cost: "About 3 times.",
+    speed: "Fast.", gpu: false, recommended: false, keys: ["ANTHROPIC_API_KEY", "OPENAI_API_KEY"], optional_keys: [], providers: ["Anthropic", "OpenAI"],
+    measured: { usd: 1.79, expand_seconds: 243, test: "3 of 3" } },
+  { name: "configured", title: "Your own models file", text: "config/models.yaml as it is.", cost: "Depends.", speed: "Depends.",
+    gpu: null, recommended: false, keys: ["OPENAI_API_KEY"], optional_keys: [], providers: ["OpenAI"] },
+  { name: "openai", title: "OpenAI only (recommended)", text: "Every step runs on OpenAI.", cost: "Low.", speed: "Fast.",
+    gpu: false, recommended: true, keys: ["OPENAI_API_KEY"], optional_keys: [], providers: ["OpenAI"],
+    measured: { usd: 0.61, expand_seconds: 303, test: "3 of 3" } },
+];
+const OK_KEY = { provider: "openai", status: "ok", message: "OpenAI: the key works.", models: ["gpt-6-luna"], not_offered: [],
+  checked_at: "2026-12-27T10:00:00Z" };
+
 async function mock(page: Page, over: Partial<Mock> = {}): Promise<Mock> {
   const m: Mock = { deployment: "local", ingestion: true, calls: [], chat: {}, ingest: {}, ...over };
   const serve = (base: string, table: () => Record<string, Handler>, defaults: Record<string, Handler>) =>
@@ -101,6 +116,10 @@ async function mock(page: Page, over: Partial<Mock> = {}): Promise<Mock> {
     }),
     "GET /runs": () => [],
     "GET /testsets": () => ({ root: "/app/eval_questions/testsets", testsets: [] }),
+    // A preset was chosen before (the first-visit choice has its own test).
+    "GET /presets": () => ({ chosen: "openai", recommended: "openai", measured_on: MEASURED_ON, presets: PRESETS }),
+    "GET /keys": () => ({ preset: "openai", checks: [OK_KEY], fix: KEY_FIX }),
+    "POST /keys/check": () => ({ preset: "openai", checks: [OK_KEY], fix: KEY_FIX }),
   });
   return m;
 }
@@ -512,9 +531,9 @@ test("GUIDED choices explain what each option buys and costs", async ({ page }) 
   await mock(page);
   await withToken(page);
   await page.goto("/ingest/new");
-  await expect(page.getByText("More: what each option buys and costs")).toHaveCount(0); // CHOOSE FOR ME asks nothing
+  await expect(page.getByText("What each option buys and costs")).toHaveCount(0); // CHOOSE FOR ME asks nothing
   await page.getByRole("radio", { name: "GUIDED" }).click();
-  const more = page.getByText("More: what each option buys and costs");
+  const more = page.getByText("What each option buys and costs");
   await expect(more).toHaveCount(4); // ontology, documents for new classes, PDF tables, financial
   await more.first().click();
   await expect(page.getByRole("cell", { name: "Expand-only" })).toBeVisible();
@@ -739,4 +758,178 @@ test("the run page shows the requests at a time now, and why they were lowered",
   const line = box.getByText(/openai\/gpt-x: 6 waiting for a reply, up to 9 at once now \(started at 4; 70% of its limits allows 30\)/);
   await expect(line).toContainText("measured: entity_extract 41.5 s and 10,000 tokens a request");
   await expect(line).toContainText("3 refused with 429");
+});
+
+// --- M7f: model preset and keys, and the hand-check fixes -----------------------
+
+test("first visit: a preset is chosen and confirmed before anything else; openai is selected", async ({ page }) => {
+  const m = await mock(page);
+  let chosen: string | null = null;
+  m.ingest["GET /presets"] = () => ({ chosen, recommended: "openai", measured_on: MEASURED_ON, presets: PRESETS });
+  m.ingest["PUT /settings"] = (_r, _u, body) => {
+    chosen = (body as { values: Record<string, string> }).values["models.preset"];
+    return { note: "n", settings: [] };
+  };
+  await withToken(page);
+  await page.goto("/ingest");
+  const dialog = page.getByRole("dialog", { name: "Choose a model preset" });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole("radio", { name: "OpenAI only (recommended)" })).toBeChecked();
+  await expect(dialog.getByText("Your own models file")).toHaveCount(0); // for setups made by hand: Settings only
+  await expect(dialog.getByLabel("Measured: anthropic")).toContainText("$1.79");
+  await expect(dialog.getByLabel("Measured: anthropic")).toContainText("about 4 min");
+  await expect(dialog.getByText(/2-document example/).first()).toBeVisible();
+  await expect(dialog.getByText("Keys in .env: ANTHROPIC_API_KEY, OPENAI_API_KEY")).toBeVisible();
+  expect(m.calls.filter((c) => c.method === "PUT")).toHaveLength(0); // selected is not chosen
+  await dialog.getByRole("radio", { name: "Anthropic Claude (OpenAI for embeddings)" }).check();
+  await dialog.getByRole("button", { name: "Use this preset" }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(chosen).toBe("anthropic");
+  expect(m.calls.some((c) => c.method === "POST" && c.path === "/keys/check")).toBe(true);
+});
+
+const STALE = "This service still has the same key that was refused before. If you already changed it in .env, the container " +
+  "still has the old value: run `docker compose up -d`, then press Check again (or Resume).";
+
+test("Settings shows each key's status and checks again; the key itself is never shown", async ({ page }) => {
+  const m = await mock(page);
+  const fix = "Edit .env, run `docker compose up -d`, then press Check again (or Resume for a paused run).";
+  let round = 0;
+  const checks = () => [
+    { provider: "anthropic", status: "refused", message: `Anthropic refused ANTHROPIC_API_KEY. ${fix}${round ? ` ${STALE}` : ""}`,
+      models: ["claude-haiku-5-5"], not_offered: [], checked_at: "2026-12-27T10:00:00Z" },
+    { provider: "groq", status: "missing", message: `Groq: GROQ_API_KEY is not set in this service. ${fix}`, models: [],
+      not_offered: [], checked_at: "2026-12-27T10:00:00Z" },
+    { provider: "openai", status: "no_access", message: `OpenAI accepts OPENAI_API_KEY but does not offer it gpt-6.2-sol. ${fix}`,
+      models: ["gpt-6.2-sol"], not_offered: ["gpt-6.2-sol"], checked_at: "2026-12-27T10:00:00Z" },
+  ];
+  m.ingest["GET /keys"] = () => ({ preset: "anthropic", checks: checks(), fix: KEY_FIX });
+  m.ingest["POST /keys/check"] = () => {
+    round += 1;
+    return { preset: "anthropic", checks: checks(), fix: KEY_FIX };
+  };
+  m.ingest["GET /presets"] = () => ({ chosen: "anthropic", recommended: "openai", measured_on: MEASURED_ON, presets: PRESETS });
+  await withToken(page);
+  await page.goto("/ingest");
+  await page.getByRole("button", { name: /Settings/ }).click();
+  const dialog = page.getByRole("dialog", { name: "Settings" });
+  await dialog.getByRole("button", { name: "Ingestion" }).click();
+  const panel = dialog.getByRole("region", { name: "Model preset and keys" });
+  await expect(panel.getByText("Anthropic Claude (OpenAI for embeddings)")).toBeVisible();
+  await expect(panel.getByLabel("Key anthropic")).toContainText("anthropic: refused");
+  await expect(panel.getByLabel("Key groq")).toContainText("groq: missing");
+  await expect(panel.getByLabel("Key openai")).toContainText("openai: no access to gpt-6.2-sol");
+  await expect(panel.getByText(/docker compose up -d/).first()).toBeVisible();
+  await expect(panel.getByText(/container still has the old value/)).toHaveCount(0);
+  await panel.getByRole("button", { name: "Check again" }).click();
+  await expect(panel.getByText(/container still has the old value/)).toBeVisible(); // refused again, unchanged
+  expect(await dialog.textContent()).not.toMatch(/sk-[A-Za-z0-9]/);
+});
+
+test("Plan refuses with the reason while a key is not usable", async ({ page }) => {
+  const m = await mock(page);
+  m.ingest["POST /plan"] = (route) =>
+    route.fulfill({ status: 409, headers: { ...CORS, "content-type": "application/json" },
+      body: JSON.stringify({ detail: "The model preset's keys are not all usable:\n  OpenAI refused OPENAI_API_KEY. Edit .env, run `docker compose up -d`, then press Check again (or Resume for a paused run)." }) });
+  await withToken(page);
+  await page.goto("/ingest/new");
+  await page.getByRole("button", { name: "reports" }).first().click();
+  await page.getByRole("button", { name: "Make the plan" }).click();
+  await expect(page.getByText(/OpenAI refused OPENAI_API_KEY/)).toBeVisible();
+  await expect(page.getByRole("region", { name: "Plan" })).toHaveCount(0);
+});
+
+test("a saved CHAT setting applies to the next question without a reload", async ({ page }) => {
+  const m = await mock(page);
+  let tables: boolean | null = null;
+  const list = () => [setting("chat.use_structured_data", "Data tables", { kind: "boolean", default: false, value: tables, changed: tables !== null })];
+  m.chat["GET /settings"] = () => ({ deployment: "local", note: "n", settings: list() });
+  m.chat["PUT /settings"] = (_r, _u, body) => {
+    tables = (body as { values: Record<string, boolean> }).values["chat.use_structured_data"];
+    return { deployment: "local", note: "n", settings: list() };
+  };
+  m.chat["POST /conversations"] = () => ({ iri: "c:1", title: "t", created_at: "2026-12-24T00:00:00Z" });
+  m.chat["POST /conversations/{iri}/turns"] = () => ({ conversation_iri: "c:1", conversation_turn_id: null, turn_index: 0,
+    follow_up_resolved: false, resolved_query: "q", answer: "ok", mode: "deep_research", evidence: [] });
+  await withToken(page);
+  await page.goto("/ask");
+  await expect(page.getByLabel("Use data tables")).not.toBeChecked();
+  await page.getByRole("button", { name: /Settings/ }).click();
+  const dialog = page.getByRole("dialog", { name: "Settings" });
+  await dialog.getByRole("button", { name: "Profile and CHAT" }).click();
+  await dialog.locator("#setting-chat\\.use_structured_data").selectOption("true");
+  await dialog.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(dialog.getByText("Saved.")).toBeVisible();
+  await dialog.getByRole("button", { name: "Close" }).click();
+  await expect(page.getByLabel("Use data tables")).toBeChecked();
+  await page.getByRole("textbox").first().fill("What is in the tables?");
+  await page.getByRole("button", { name: "Ask", exact: true }).click();
+  await expect.poll(() => m.calls.find((c) => c.path.endsWith("/turns"))?.body).toMatchObject({ use_structured_data: true });
+});
+
+test("the header says CHAT only once INGESTION is stopped", async ({ page }) => {
+  await page.clock.install();
+  const m = await mock(page);
+  await withToken(page);
+  await page.goto("/ask");
+  await expect(page.getByText("this computer")).toBeVisible();
+  m.ingestion = false;
+  await page.clock.runFor(20_000);
+  await expect(page.getByText("CHAT only")).toBeVisible();
+  await expect(page.getByRole("link", { name: "INGESTION" })).toHaveCount(0);
+});
+
+test("big Settings sections start closed and say how many values differ from the defaults", async ({ page }) => {
+  const m = await mock(page);
+  m.ingest["GET /settings"] = () => ({
+    note: "n",
+    settings: ["a", "b", "c"].map((k, i) => setting(`models.task.${k}`, "Models per task", { group: "ingestion", kind: "choice",
+      options: ["x", "y"], default: "x", value: i === 0 ? "y" : null, changed: i === 0 })),
+  });
+  await withToken(page);
+  await page.goto("/ingest");
+  await page.getByRole("button", { name: /Settings/ }).click();
+  const dialog = page.getByRole("dialog", { name: "Settings" });
+  await dialog.getByRole("button", { name: "Ingestion" }).click();
+  await expect(dialog.getByLabel("Models per task: changed")).toHaveText("1 changed from the default");
+  await expect(dialog.locator("#setting-models\\.task\\.a")).toBeHidden();
+  await dialog.getByText("Models per task").first().click();
+  await expect(dialog.locator("#setting-models\\.task\\.a")).toBeVisible();
+});
+
+test("a step limit is picked from the list of steps", async ({ page }) => {
+  const m = await mock(page);
+  m.ingest["GET /settings"] = () => ({
+    note: "n",
+    settings: [setting("ingestion.stage_limits_usd", "Budget", { group: "ingestion", kind: "limits", default: {},
+      options: ["expand-ontology", "extract-entities"] })],
+  });
+  await withToken(page);
+  await page.goto("/ingest");
+  await page.getByRole("button", { name: /Settings/ }).click();
+  const dialog = page.getByRole("dialog", { name: "Settings" });
+  await dialog.getByRole("button", { name: "Ingestion" }).click();
+  await dialog.getByLabel("Add a step to ingestion.stage_limits_usd").selectOption("test: extract-entities");
+  await expect(dialog.locator("#setting-ingestion\\.stage_limits_usd")).toHaveValue("test: extract-entities=");
+});
+
+test("each review says which review it is", async ({ page }) => {
+  await runPage(page, { ...RUN, problem: { kind: "review", stage: "review-merged-ontology", message: "Look at the classes." } });
+  const gate = page.getByRole("region", { name: "Waiting for you" });
+  await expect(gate.getByRole("heading", { name: "Merged ontology: before expansion, so no new classes yet" })).toBeVisible();
+});
+
+test("the expanded ontology review is named as the one with the new classes", async ({ page }) => {
+  await runPage(page, RUN);
+  await expect(page.getByRole("heading", { name: "Expanded ontology: the new classes from your documents" })).toBeVisible();
+});
+
+test("the test set list says which JSON files were skipped and why", async ({ page }) => {
+  const m = await mock(page);
+  m.ingest["GET /testsets"] = () => ({ root: "/data/documents", testsets: [],
+    skipped: [{ path: "notes.json", reason: "not a test set: no questions list" }] });
+  await withToken(page);
+  await page.goto("/ingest/new");
+  await page.getByText("1 JSON file was not listed: see why").click();
+  await expect(page.getByText("not a test set: no questions list")).toBeVisible();
 });

@@ -139,3 +139,6 @@ benchmarks/
 .ci/
 # Backups made by `docker compose --profile tools run --rm backup`
 backups/
+
+# scripts/e2e_sweep.py results (local only)
+.e2e_*.json

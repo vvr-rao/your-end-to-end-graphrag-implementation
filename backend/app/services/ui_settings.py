@@ -101,7 +101,8 @@ class Setting:
             out = {}
             for name, usd in value.items():
                 if name.removeprefix("test: ") not in steps:
-                    raise ValueError(f"{self.label}: {name} is not a step (the names in `ingest status`)")
+                    raise ValueError(f"{self.label}: {name} is not a step. The steps are: {', '.join(sorted(steps))} "
+                                     "(a test's step: test: and the name, such as test: extract-entities)")
                 try:
                     out[name] = float(usd)
                 except (TypeError, ValueError):
@@ -281,7 +282,7 @@ def _ingestion_settings(config: dict[str, Any], models: dict[str, Any] | None = 
                 "Shares of the run's limit at which the log says how much is spent, such as 0.5, 0.8.",
                 section="Budget"),
         Setting("ingestion.stage_limits_usd", INGESTION, "limits", "Limits of single steps (USD)",
-                "step=USD pairs, by the names in `ingest status`, such as extract-entities=5. The test's steps "
+                "step=USD pairs, such as extract-entities=5; pick a step from the list to add it. The test's steps "
                 "count apart: test: extract-entities=1.", options=_stage_names(), section="Budget"),
         Setting("ingestion.gpu.review_idle_seconds", INGESTION, "integer", "GPU wait during a review (seconds)",
                 "While a review waits for you, a rented GPU waits this long, then is released (0: at once).",

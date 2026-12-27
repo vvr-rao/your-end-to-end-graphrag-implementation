@@ -38,8 +38,8 @@ PROVIDERS: dict[str, dict[str, str]] = {
 
 # Every message about a key ends with this: the container reads .env when it is created.
 HOW_TO_FIX = "Edit .env, run `docker compose up -d`, then press Check again (or Resume for a paused run)."
-STALE = ("This service still has the key that was refused before. If you already changed it in .env, the "
-         "container may still have the old value: run `docker compose up -d`, then Resume.")
+STALE = ("This service still has the same key that was refused before. If you already changed it in .env, the "
+         "container still has the old value: run `docker compose up -d`, then press Check again (or Resume).")
 
 Get = Callable[[str, dict[str, str]], Awaitable[tuple[int, Any]]]
 
@@ -182,6 +182,15 @@ def refusal(rows: list[KeyStatus], before: dict[str, str] | None = None) -> str 
     if not bad:
         return None
     lines = [r.message for r in bad]
-    if before and any(r.status == "refused" and before.get(r.provider) == r.fingerprint for r in bad):
+    if before and not any(STALE in line for line in lines) and any(
+            r.status == "refused" and before.get(r.provider) == r.fingerprint for r in bad):
         lines.append(STALE)
     return "The model preset's keys are not all usable:\n" + "\n".join(f"  {line}" for line in lines)
+
+
+def mark_stale(rows: list[KeyStatus], before: dict[str, str]) -> None:
+    """A key refused again with the same fingerprint: the container was not
+    recreated after .env changed (or the key in .env is still the refused one)."""
+    for r in rows:
+        if r.status == "refused" and r.fingerprint and before.get(r.provider) == r.fingerprint:
+            r.message = f"{r.message} {STALE}"

@@ -31,12 +31,17 @@ export function useDeployment(): Deployment {
     queryFn: () => ingestion.health(),
     enabled: kind === "local",
     retry: false,
-    staleTime: 30_000,
+    staleTime: 10_000,
+    // Asked again, so the header follows INGESTION being stopped or started.
+    refetchInterval: 15_000,
+    refetchOnWindowFocus: true,
   });
   const refused = chat.error && (chat.error as Error).name === "UnauthorizedError";
   return {
     kind,
-    ingestion: kind === "local" && ing.data?.status === "ok",
+    // After a failed check react-query keeps the last good answer in `data`: only
+    // a check that succeeded now counts.
+    ingestion: kind === "local" && ing.status === "success" && ing.data?.status === "ok",
     tokenOk: !bearer ? null : chat.data ? true : refused ? false : null,
     chatReachable: !!chat.data || !!refused,
     loading: chat.isLoading || ing.isLoading,
