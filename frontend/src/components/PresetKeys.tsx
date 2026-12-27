@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, CheckCircle2, CircleSlash, KeyRound, RefreshCw, XCircle } from "lucide-react";
 import { errorText, ingestion } from "../api/client";
-import type { KeyCheck, PresetInfo } from "../api/ingestTypes";
+import type { KeyCheck, KeysAnswer, PresetInfo } from "../api/ingestTypes";
 
 const STATUS: Record<KeyCheck["status"], { label: string; tone: string; icon: JSX.Element }> = {
   ok: { label: "OK", tone: "text-emerald-700", icon: <CheckCircle2 className="h-4 w-4" /> },
@@ -54,50 +54,116 @@ export function PresetChooser({ onDone }: { onDone: () => void }) {
   const [pick, setPick] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  // After "Use this preset" the window stays open with each key's result.
+  const [saved, setSaved] = useState(false);
+  const [keys, setKeys] = useState<KeysAnswer | null>(null);
   if (!q.data) return null;
   const choice = pick ?? q.data.recommended;
   const shown = q.data.presets.filter((p) => p.name !== "configured");
-  const confirm = async () => {
+  const check = async () => {
     setBusy(true);
     setError("");
     try {
-      await ingestion.saveSettings({ "models.preset": choice });
-      await Promise.all(["presets", "ingestion-settings"].map((k) => client.invalidateQueries({ queryKey: [k] })));
-      onDone();
-      // The keys are checked after the choice closes (a provider can take seconds to
-      // answer); Settings shows the result.
-      ingestion
-        .checkKeys()
-        .then((k) => client.setQueryData(["keys"], k))
-        .catch(() => undefined);
+      const k = await ingestion.checkKeys();
+      setKeys(k);
+      client.setQueryData(["keys"], k);
     } catch (e) {
       setError(errorText(e));
     } finally {
       setBusy(false);
     }
   };
+  const confirm = async () => {
+    setBusy(true);
+    setError("");
+    try {
+      await ingestion.saveSettings({ "models.preset": choice });
+      await client.invalidateQueries({ queryKey: ["ingestion-settings"] });
+      setSaved(true);
+    } catch (e) {
+      setError(errorText(e));
+      setBusy(false);
+      return;
+    }
+    await check();
+  };
+  const done = () => {
+    client.invalidateQueries({ queryKey: ["presets"] });
+    onDone();
+  };
+  const title = shown.find((p) => p.name === choice)?.title ?? choice;
+  const allOk = !!keys && keys.checks.every((k) => k.status === "ok");
   return (
-    <div className="fixed inset-0 z-50 bg-black/30 flex items-start justify-center p-4 overflow-y-auto" role="dialog" aria-modal="true" aria-label="Choose a model preset">
+    <div className="fixed inset-0 z-[60] bg-black/30 flex items-start justify-center p-4 overflow-y-auto" role="dialog" aria-modal="true" aria-label="Choose a model preset">
       <div className="w-full max-w-2xl bg-white rounded-lg shadow-xl border border-stone-200 mt-8 p-5 space-y-4">
         <h2 className="text-lg font-semibold">Choose a model preset</h2>
-        <p className="text-sm text-stone-600">
-          It decides which providers build your graph, and which API keys you put in .env. You can change it later in
-          Settings. Nothing is planned or started until its keys work.
-        </p>
-        <div className="space-y-2">
-          {shown.map((p) => (
-            <PresetCard key={p.name} p={p} chosen={choice === p.name} onPick={() => setPick(p.name)} />
-          ))}
-        </div>
-        <p className="text-xs text-stone-500">{q.data.measured_on}</p>
-        <div className="flex items-center gap-3">
-          <button className="btn-primary" disabled={busy} onClick={confirm}>
-            Use this preset
-          </button>
-          {error && <span className="text-sm text-rose-700">{error}</span>}
-        </div>
+        {!saved ? (
+          <>
+            <p className="text-sm text-stone-600">
+              It decides which providers build your graph, and which API keys you put in .env. You can change it later
+              in Settings. Nothing is planned or started until its keys work.
+            </p>
+            <div className="space-y-2">
+              {shown.map((p) => (
+                <PresetCard key={p.name} p={p} chosen={choice === p.name} onPick={() => setPick(p.name)} />
+              ))}
+            </div>
+            <p className="text-xs text-stone-500">{q.data.measured_on}</p>
+            <div className="flex items-center gap-3">
+              <button className="btn-primary" disabled={busy} onClick={confirm}>
+                Use this preset
+              </button>
+              {error && <span className="text-sm text-rose-700">{error}</span>}
+            </div>
+          </>
+        ) : (
+          <section className="space-y-3" aria-label="Keys of the preset">
+            <p className="text-sm">
+              Preset: <span className="font-medium">{title}</span>. Its keys:
+            </p>
+            {!keys && busy && <p className="text-sm text-stone-600">Checking each key with its provider (free)…</p>}
+            {keys && <KeyList checks={keys.checks} />}
+            {keys && !allOk && (
+              <p className="text-sm text-stone-700">
+                To fix a key: edit .env, run <code>docker compose up -d</code>, then press Check again.
+              </p>
+            )}
+            {allOk && <p className="text-sm text-emerald-700">Every key works: you can plan a run.</p>}
+            <div className="flex items-center gap-3">
+              <button className="btn" disabled={busy} onClick={check}>
+                Check again
+              </button>
+              <button className="btn-primary" disabled={busy && !keys} onClick={done}>
+                {allOk ? "Done" : "Close (fix the keys later)"}
+              </button>
+              <button className="btn" disabled={busy} onClick={() => { setSaved(false); setKeys(null); }}>
+                Choose another preset
+              </button>
+              {error && <span className="text-sm text-rose-700">{error}</span>}
+            </div>
+          </section>
+        )}
       </div>
     </div>
+  );
+}
+
+/** Each key's status, with what to do when it is not OK. Never the key itself. */
+export function KeyList({ checks }: { checks: KeyCheck[] }) {
+  return (
+    <ul className="space-y-1">
+      {checks.map((k) => {
+        const s = STATUS[k.status] ?? STATUS.unreachable;
+        return (
+          <li key={k.provider} className="text-sm" aria-label={`Key ${k.provider}`}>
+            <span className={`inline-flex items-center gap-1 font-medium ${s.tone}`}>
+              {s.icon} {k.provider}: {k.status === "no_access" ? `no access to ${k.not_offered.join(", ")}` : s.label}
+            </span>
+            {k.status !== "ok" && <span className="block text-xs text-stone-700 whitespace-pre-wrap">{k.message}</span>}
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 
@@ -133,19 +199,7 @@ export function KeysPanel() {
       {keys.data && keys.data.checks.length === 0 && (
         <p className="text-sm text-stone-600">Not checked yet: press Check again.</p>
       )}
-      <ul className="space-y-1">
-        {(keys.data?.checks ?? []).map((k) => {
-          const s = STATUS[k.status] ?? STATUS.unreachable;
-          return (
-            <li key={k.provider} className="text-sm" aria-label={`Key ${k.provider}`}>
-              <span className={`inline-flex items-center gap-1 font-medium ${s.tone}`}>
-                {s.icon} {k.provider}: {k.status === "no_access" ? `no access to ${k.not_offered.join(", ")}` : s.label}
-              </span>
-              {k.status !== "ok" && <span className="block text-xs text-stone-700 whitespace-pre-wrap">{k.message}</span>}
-            </li>
-          );
-        })}
-      </ul>
+      <KeyList checks={keys.data?.checks ?? []} />
       <div className="flex items-center gap-3">
         <button className="btn" disabled={busy} onClick={again}>
           <RefreshCw className="h-4 w-4 inline mr-1" />

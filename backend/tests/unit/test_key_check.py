@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -125,3 +126,23 @@ def test_the_check_reads_the_keys_from_the_service_settings():
                                           "b": {"provider": "openai", "model": "gpt-x"}}}, settings,
                                get=lists({"https://api.groq.com": models("llama")})))
     assert {r.provider: r.status for r in rows} == {"groq": "ok", "openai": "missing"}
+
+
+@pytest.mark.parametrize("value", ["sk-...", "gsk_...", "<your key>", "changeme"])
+def test_an_example_value_is_missing_not_refused(value):
+    asked = []
+
+    async def get(url, headers):
+        asked.append(url)
+        return 401, {}
+
+    row = asyncio.run(key_check.check_one("openai", value, {"gpt-6-luna"}, get=get))
+    assert row.status == "missing" and "example value" in row.message and asked == []
+
+
+def test_the_shipped_env_example_has_no_placeholder_keys():
+    text = (Path(__file__).resolve().parents[3] / ".env.example").read_text(encoding="utf-8")
+    for line in text.splitlines():
+        if line.endswith("_API_KEY=") or "_API_KEY=" not in line or line.startswith("#"):
+            continue
+        assert False, f"a key in .env.example must ship empty: {line.split('=')[0]}"

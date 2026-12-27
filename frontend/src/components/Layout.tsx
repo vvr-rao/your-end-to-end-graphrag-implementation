@@ -93,7 +93,8 @@ export function Layout() {
           <Outlet />
         </main>
         {settingsOpen && <SettingsDialog onClose={() => setSettingsOpen(false)} />}
-        {choosePreset && !settingsOpen && <PresetChooser onDone={() => setPresetDone(true)} />}
+        {/* Right after the token is accepted, also over Settings. */}
+        {choosePreset && <PresetChooser onDone={() => setPresetDone(true)} />}
       </div>
     </SettingsDialogContext.Provider>
   );

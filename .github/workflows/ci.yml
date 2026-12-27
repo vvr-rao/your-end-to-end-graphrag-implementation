@@ -230,6 +230,7 @@ jobs:
           backend/tests/unit/test_embeddings_concurrency.py
           backend/tests/unit/test_key_check.py
           backend/tests/unit/test_ui_words.py
+          backend/tests/unit/test_tables_and_limits.py
           backend/tests/unit/test_nothing_left_after_the_test_run.py
           backend/tests/unit/test_alias_mining.py
           backend/tests/unit/test_alias_judge.py

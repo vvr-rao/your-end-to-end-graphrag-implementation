@@ -427,9 +427,13 @@ test("a deletion shows what it changes first; the file itself is not touched", a
   await page.goto("/ingest/documents");
   await expect(page.getByText("scan.pdf — unreadable: no text layer")).toBeVisible();
   const row = page.locator("tr", { hasText: "Annual report" });
-  await row.getByRole("button", { name: "Delete" }).click();
+  await row.getByRole("button", { name: "Delete for good…" }).click();
   const preview = page.getByRole("region", { name: "What the deletion changes" });
   await expect(preview.getByText("It cannot be restored: adding the file again processes it again (paid).")).toBeVisible();
+  // Permanent: the button works only after the box is ticked.
+  await expect(preview.getByRole("button", { name: "Delete for good" })).toBeDisabled();
+  await preview.getByLabel("I understand that this deletes it for good").check();
+  await expect(preview.getByRole("button", { name: "Delete for good" })).toBeEnabled();
   await expect(preview.getByText("The file itself is not touched.")).toBeVisible();
   const counts = preview.getByRole("table", { name: "Entities and relationships" });
   await expect(counts.getByRole("row", { name: "Entities 3 5" })).toBeVisible(); // removed, kept
@@ -782,10 +786,72 @@ test("first visit: a preset is chosen and confirmed before anything else; openai
   await expect(dialog.getByText("Keys in .env: ANTHROPIC_API_KEY, OPENAI_API_KEY")).toBeVisible();
   expect(m.calls.filter((c) => c.method === "PUT")).toHaveLength(0); // selected is not chosen
   await dialog.getByRole("radio", { name: "Anthropic Claude (OpenAI for embeddings)" }).check();
+  m.ingest["POST /keys/check"] = () => ({ preset: "anthropic", fix: KEY_FIX, checks: [
+    { ...OK_KEY, provider: "anthropic", status: "refused", message: "Anthropic refused ANTHROPIC_API_KEY. Edit .env, run `docker compose up -d`, then press Check again." },
+    OK_KEY] });
   await dialog.getByRole("button", { name: "Use this preset" }).click();
-  await expect(dialog).toHaveCount(0);
+  // It stays open with each key's result and what to do.
+  const keys = dialog.getByRole("region", { name: "Keys of the preset" });
+  await expect(keys.getByLabel("Key anthropic")).toContainText("anthropic: refused");
+  await expect(keys.getByLabel("Key openai")).toContainText("openai: OK");
+  await expect(keys.getByText(/run docker compose up -d, then press Check again/)).toBeVisible();
   expect(chosen).toBe("anthropic");
-  expect(m.calls.some((c) => c.method === "POST" && c.path === "/keys/check")).toBe(true);
+  await keys.getByRole("button", { name: "Close (fix the keys later)" }).click();
+  await expect(dialog).toHaveCount(0);
+});
+
+test("the preset window opens right after the token is accepted, over Settings", async ({ page }) => {
+  const m = await mock(page);
+  m.ingest["GET /presets"] = () => ({ chosen: null, recommended: "openai", measured_on: MEASURED_ON, presets: PRESETS });
+  await page.goto("/ask");
+  const settings = page.getByRole("dialog", { name: "Settings" });
+  await settings.getByLabel("Shared token").fill(TOKEN);
+  await settings.getByRole("button", { name: "Save and check" }).click();
+  await expect(page.getByRole("dialog", { name: "Choose a model preset" })).toBeVisible();
+});
+
+test("a limit below the lowest that works is said at once, and Start asks to start anyway", async ({ page }) => {
+  const m = await mock(page);
+  m.ingest["POST /plan"] = () => ({
+    plan: { files_count: 2, table_files: ["companies.csv", "prices.csv"],
+            tables_skipped: [{ path: "testset.json", reason: "a test set: its answers must not become a table CHAT can read" }] },
+    stages: ["merge"], decisions: [], estimate_lines: [], warnings: [], readiness: [], not_used: [], saved_limit: null,
+    lowest_limit: { usd: 3.7, why: "one class_proposal request (claude-opus-5-5) reserves $1.52 before it is sent" },
+  });
+  let anyway: unknown = null;
+  m.ingest["POST /runs"] = (route, _u, body) => {
+    if ((body as { start_anyway?: boolean }).start_anyway) {
+      anyway = body;
+      return { run: "2612240000abcd" };
+    }
+    return route.fulfill({ status: 409, headers: { ...CORS, "content-type": "application/json" },
+      body: JSON.stringify({ detail: { below_lowest_limit: true, lowest: 3.7, message: "The limit $2.00 is below the lowest that works, about $3.70." } }) });
+  };
+  m.ingest["GET /runs/{id}"] = () => ({ ...RUN, status: "running", problem: null });
+  await withToken(page);
+  await page.goto("/ingest/new");
+  await page.getByRole("button", { name: "reports" }).first().click();
+  await page.getByRole("button", { name: "Make the plan" }).click();
+  const plan = page.getByRole("region", { name: "Plan" });
+  await expect(plan.getByText(/2 data tables: companies.csv, prices.csv; 1 files skipped/)).toBeVisible();
+  await plan.getByLabel("The most this run may cost (USD)").fill("2");
+  await expect(plan.getByLabel("Limit too low")).toContainText("about $3.70");
+  await plan.getByRole("button", { name: "Start", exact: true }).click();
+  await expect(plan.getByText("The limit $2.00 is below the lowest that works, about $3.70.")).toBeVisible();
+  await plan.getByRole("button", { name: "Start anyway?" }).click();
+  await expect(page).toHaveURL(/\/ingest\/runs\/2612240000abcd/);
+  expect(anyway).toMatchObject({ start_anyway: true, max_cost_usd: 2 });
+});
+
+test("with no separate tables folder, its top cannot be the tables folder", async ({ page }) => {
+  const m = await mock(page);
+  m.ingest["GET /info"] = () => ({ deployment: "local", roots: { documents: "/data/documents", tables: "/data/documents" },
+    tables_separate: false, keys_set: ["OPENAI_API_KEY"], presets: ["openai"] });
+  await withToken(page);
+  await page.goto("/ingest/new");
+  await page.getByText("Data tables (CSV", { exact: false }).click();
+  await expect(page.getByRole("button", { name: "Make the plan" })).toBeDisabled();
+  await expect(page.getByText(/not the top folder/)).toBeVisible();
 });
 
 const STALE = "This service still has the same key that was refused before. If you already changed it in .env, the container " +

@@ -67,7 +67,7 @@ def enabled() -> bool:
     return bool(get_settings().langsmith_api_key)
 
 
-NOT_SENT = "not sent: LANGSMITH_API_KEY is not set"
+NOT_SENT = "not set up: the statistics are saved locally only"
 
 
 def maybe_upload(report: dict[str, Any], ts: TestSet, *, mode: str, log=print) -> None:
@@ -79,6 +79,8 @@ def maybe_upload(report: dict[str, Any], ts: TestSet, *, mode: str, log=print) -
         out = upload_experiment(report, ts, mode=mode)
         log(f"[langsmith] dataset {out['dataset']}: {out['uploaded']} trace(s)"
             + (f", experiment {out['experiment']}" if out.get("experiment") else ""))
+    except LangSmithNotConfiguredError:  # a key without the rest of the setup
+        log(f"[langsmith] {NOT_SENT}")
     except Exception as exc:
         log(f"[langsmith] upload skipped: {type(exc).__name__}: {exc}")
 
@@ -364,6 +366,8 @@ def maybe_upload_judge(report: dict[str, Any], *, label: str = "", log=print) ->
         out = upload_eval_run(report["evaluation"], report, judge_scores(report), label=label)
         log(f"[langsmith] project {out['project']}: run {out['run']} "
             f"with {out['scores']} metric(s)")
+    except LangSmithNotConfiguredError:
+        log(f"[langsmith] {NOT_SENT}")
     except Exception as exc:
         log(f"[langsmith] upload skipped: {type(exc).__name__}: {exc}")
 
@@ -377,6 +381,8 @@ def maybe_upload_corpus(report: dict[str, Any], *, label: str = "", log=print) -
     try:
         out = upload_corpus_eval(report, label=label)
         said = f"project {out['project']}: run {out['run']} with {out['scores']} metric(s)"
+    except LangSmithNotConfiguredError:
+        said = NOT_SENT
     except Exception as exc:
         said = f"upload skipped: {type(exc).__name__}: {exc}"
     log(f"[langsmith] {said}")

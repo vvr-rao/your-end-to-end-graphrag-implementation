@@ -262,11 +262,12 @@ def _ingestion_settings(config: dict[str, Any], models: dict[str, Any] | None = 
                 "you are asked.", section="Ontology"),
         Setting("ingestion.max_cost_usd", INGESTION, "number", "Suggested spending limit (USD)",
                 "Only suggested: every run asks for its limit.", low=0.01, high=100000, section="Runs"),
-        Setting("ingestion.test_documents", INGESTION, "integer", "Documents in the test",
-                "A larger corpus is tried with this many documents first.", low=1, high=100, section="Runs"),
-        Setting("ingestion.test_in_working_copy_from", INGESTION, "number", "Test in the working copy from",
-                "When the test covers at least this share of the documents, the full run continues from it "
-                "(1.1: never).", low=0, high=1.1, section="Runs"),
+        Setting("ingestion.test_documents", INGESTION, "integer", "Sample size for the test run",
+                "A larger corpus is tried on this many documents first.", low=1, high=100, section="Runs"),
+        Setting("ingestion.test_in_working_copy_from", INGESTION, "number",
+                "Keep the test's work when the sample is at least this share of the corpus",
+                "When the test's sample is at least this share of the documents, the full run continues from the "
+                "test's work instead of doing it again (1.1: never).", low=0, high=1.1, section="Runs"),
         Setting("choose_for_me.small_corpus_max_documents", INGESTION, "integer",
                 "CHOOSE FOR ME: all documents up to",
                 "Up to this many documents (and the tokens below) new classes come from all of them; above, from a "

@@ -241,6 +241,7 @@ class RunOptions(BaseModel):
     accept_ontologies: bool = False
     skip_unreadable: bool = False
     start_anyway: bool = False
+    tables_txt: bool = Field(False, description="Also read .txt files in the tables folder as tables.")
     testset: str | None = Field(None, description="A test set (.json) under the test sets folder, relative to it: "
                                                   "the finished graph is evaluated with its questions (paid).")
     overrides: dict[str, Any] = Field(
@@ -286,6 +287,11 @@ def _start_args(o: RunOptions) -> list[str]:
     if o.documents is not None:
         args += ["--documents", str(_inside(o.documents_root, o.documents))]
     if o.tables is not None:
+        r = roots()
+        if o.tables_root == "tables" and r["tables"] == r["documents"] and not o.tables.strip("/. "):
+            raise HTTPException(status.HTTP_400_BAD_REQUEST,
+                                "No separate tables folder is attached (YEGI_TABLES), so the tables folder is the "
+                                "documents folder: choose the subfolder that holds the tables, not its top.")
         args += ["--structured-data", str(_inside(o.tables_root, o.tables))]
     if o.documents is None and o.tables is None:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Choose a documents folder, a tables folder or both.")
@@ -309,7 +315,7 @@ def _start_args(o: RunOptions) -> list[str]:
         args += ["--testset", str(found)]
     for flag, on in (("--confirm-prune-from-subset", o.confirm_prune_from_subset), ("--financial", o.financial),
                      ("--accept-ontologies", o.accept_ontologies), ("--skip-unreadable", o.skip_unreadable),
-                     ("--start-anyway", o.start_anyway)):
+                     ("--start-anyway", o.start_anyway), ("--tables-txt", o.tables_txt)):
         if on:
             args.append(flag)
     return args
@@ -585,7 +591,35 @@ async def plan(options: RunOptions) -> dict[str, Any]:
     used = json.loads((_runs_dir() / "ui" / tag / "settings-used.json").read_text(encoding="utf-8"))
     answer["this_run"] = used["this_run"]  # shown as "this run" beside each value
     answer["model_notes"] = used["notes"]
+    if answer.get("lowest_limit"):  # Start checks a lower limit against it at once
+        atomic_write_json(_plan_record(options), answer["lowest_limit"])
     return answer
+
+
+def _plan_record(options: RunOptions) -> Path:
+    """Where the last plan of these options keeps its lowest working limit."""
+    import hashlib
+
+    same = options.model_dump(include=set(RunOptions.model_fields) - {"start_anyway"}, mode="json")
+    key = hashlib.sha256(json.dumps(same, sort_keys=True).encode()).hexdigest()[:24]
+    return _runs_dir() / "ui" / "plans" / f"{key}.json"
+
+
+def _below_lowest(body: StartRequest) -> None:
+    """409 when the limit is below the lowest that works for the plan just made
+    (the run would stop at its largest request); "Start anyway" sends start_anyway."""
+    if body.start_anyway or body.max_cost_usd is None:
+        return
+    try:
+        low = json.loads(_plan_record(body).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return  # no plan here: the run itself checks (cli ingest start)
+    if body.max_cost_usd < float(low["usd"]):
+        raise HTTPException(status.HTTP_409_CONFLICT, {
+            "below_lowest_limit": True, "lowest": low["usd"],
+            "message": f"The limit ${body.max_cost_usd:.2f} is below the lowest that works, about "
+                       f"${float(low['usd']):.2f}: {low['why']}. Raise the limit, or press Start anyway "
+                       "(the run will pause when it reaches the limit)."})
 
 
 @router.post("/runs", status_code=status.HTTP_202_ACCEPTED)
@@ -597,6 +631,7 @@ async def start_run(body: StartRequest) -> dict[str, Any]:
     if body.no_cost_limit and body.mode == "choose-for-me":
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "CHOOSE FOR ME needs a spending limit.")
     await _preset_chosen()
+    _below_lowest(body)
     run_id = new_run_id()
     args = [*_start_args(body), "--yes", "--run-id", run_id,
             *(["--no-cost-limit"] if body.no_cost_limit else ["--max-cost-usd", str(body.max_cost_usd)])]

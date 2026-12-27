@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api, getApiBase, getBearer, ingestion } from "../api/client";
 import { onRender } from "../components/LoadingSpinner";
@@ -15,7 +16,21 @@ export interface Deployment {
 
 /** Where this UI runs. The INGESTION tab is shown only when the INGESTION
  * service answers and CHAT is not on Render. */
+/** Sent when Settings saves the token or an address: the header asks again at once
+ * (the preset choice then opens right after the token is accepted). */
+export const CONNECTION_CHANGED = "yegi:connection";
+
 export function useDeployment(): Deployment {
+  const [, setTick] = useState(0);
+  useEffect(() => {
+    const again = () => setTick((t) => t + 1);
+    window.addEventListener(CONNECTION_CHANGED, again);
+    window.addEventListener("storage", again);
+    return () => {
+      window.removeEventListener(CONNECTION_CHANGED, again);
+      window.removeEventListener("storage", again);
+    };
+  }, []);
   const bearer = getBearer();
   const chat = useQuery({
     queryKey: ["auth-check", getApiBase(), bearer],

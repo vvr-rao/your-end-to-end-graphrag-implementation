@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { AlertTriangle, CheckCircle2 } from "lucide-react";
-import { errorText, ingestion } from "../../api/client";
+import { ApiError, errorText, ingestion } from "../../api/client";
 import type { Decision, Mode, PlanAnswer, RunOptions } from "../../api/ingestTypes";
 import { FolderPicker } from "../../components/FolderPicker";
 import { UploadPanel } from "./UploadPanel";
@@ -94,23 +94,33 @@ export function NewRunPage() {
     }
   };
 
-  const start = async () => {
+  const [anyway, setAnyway] = useState<string | null>(null);
+  const start = async (startAnyway = false) => {
     setStarting(true);
     setProblem(null);
+    setAnyway(null);
     try {
       const r = await ingestion.start({
         ...options,
+        ...(startAnyway ? { start_anyway: true } : {}),
         ...(noLimit ? { no_cost_limit: true } : { max_cost_usd: Number(limit) }),
       });
       navigate(`/ingest/runs/${r.run}`);
     } catch (e) {
-      setProblem(errorText(e));
+      // The server checked the limit against the plan's lowest working one.
+      if (e instanceof ApiError && e.status === 409 && e.body.includes("below_lowest_limit")) setAnyway(errorText(e));
+      else setProblem(errorText(e));
       setStarting(false);
     }
   };
 
   const ready = plan && !plan.error && !plan.questions?.length;
   const limitOk = noLimit ? mode === "guided" : Number(limit) > 0;
+  // With no separate tables folder, its top is the documents folder: a subfolder must be chosen.
+  const sharedTop =
+    useTables && tablesRoot === "tables" && !!info.data && !info.data.tables_separate && !(tables ?? "");
+  const lowest = plan?.lowest_limit ?? null;
+  const belowLowest = !noLimit && !!lowest && Number(limit) > 0 && Number(limit) < lowest.usd;
   const blockedByKept = ontology === "kept" && keptChanged && !keptConfirmed;
 
   return (
@@ -175,12 +185,20 @@ export function NewRunPage() {
               }}
             />
             {tablesRoot === "tables" && info.data && !info.data.tables_separate && (
-              <p className="text-xs text-stone-500">
-                No separate tables folder is attached (YEGI_TABLES), so this is the documents folder: choose its tables
-                subfolder.
+              <p className={`text-xs ${sharedTop ? "text-rose-700" : "text-stone-500"}`}>
+                No separate tables folder is attached (YEGI_TABLES), so this is the documents folder: choose the
+                subfolder that holds the tables (such as <code>tables</code>), not the top folder.
               </p>
             )}
             <FolderPicker root={tablesRoot} value={tables} onChange={setTables} />
+            <label className="flex items-center gap-2 text-xs text-stone-700">
+              <input
+                type="checkbox"
+                checked={!!choices.tables_txt}
+                onChange={(e) => setChoices({ ...choices, tables_txt: e.target.checked })}
+              />
+              Also read .txt files as tables (otherwise a .txt file is a document)
+            </label>
           </>
         )}
       </section>
@@ -330,7 +348,7 @@ export function NewRunPage() {
       )}
 
       <div className="flex items-center gap-3">
-        <button className="btn-primary" onClick={makePlan} disabled={planning || blockedByKept}>
+        <button className="btn-primary" onClick={makePlan} disabled={planning || blockedByKept || sharedTop}>
           {plan ? "Make the plan again" : "Make the plan"}
         </button>
         <span className="text-xs text-stone-500">Nothing is paid for or stored.</span>
@@ -417,9 +435,31 @@ export function NewRunPage() {
               <pre className="text-xs bg-stone-50 rounded p-3 whitespace-pre-wrap">{plan.readiness.join("\n")}</pre>
             </details>
           )}
+          {!!plan.plan?.table_files?.length && (
+            <details aria-label="Data tables">
+              <summary className="text-sm cursor-pointer">
+                {plan.plan.table_files.length} data {plan.plan.table_files.length === 1 ? "table" : "tables"}:{" "}
+                {plan.plan.table_files.slice(0, 5).join(", ")}
+                {plan.plan.table_files.length > 5 ? ", …" : ""}
+                {plan.plan.tables_skipped?.length ? `; ${plan.plan.tables_skipped.length} files skipped (not tables)` : ""}
+              </summary>
+              <ul className="text-xs list-disc pl-5">
+                {plan.plan.table_files.map((f) => (
+                  <li key={f}>{f}</li>
+                ))}
+                {(plan.plan.tables_skipped ?? []).map((n) => (
+                  <li key={n.path} className="text-stone-500">
+                    skipped {n.path}: {n.reason}
+                  </li>
+                ))}
+              </ul>
+            </details>
+          )}
           {!!plan.not_used?.length && (
             <details>
-              <summary className="text-sm cursor-pointer">{plan.not_used.length} files are not read</summary>
+              <summary className="text-sm cursor-pointer">
+                {plan.not_used.length} {plan.not_used.length === 1 ? "file" : "files"} skipped (not documents)
+              </summary>
               <ul className="text-xs list-disc pl-5">
                 {plan.not_used.map((n) => (
                   <li key={n.path}>
@@ -467,9 +507,26 @@ export function NewRunPage() {
               rental.
             </p>
           </div>
-          <button className="btn-primary" onClick={start} disabled={!limitOk || starting}>
+          {belowLowest && lowest && (
+            <p className="text-sm text-amber-800" aria-label="Limit too low">
+              ${Number(limit).toFixed(2)} is below the lowest limit that works, about ${lowest.usd.toFixed(2)}:{" "}
+              {lowest.why}. The run would pause there.{" "}
+              <button className="underline" onClick={() => setLimit(String(lowest.usd))}>
+                Use ${lowest.usd.toFixed(2)}
+              </button>
+            </p>
+          )}
+          <button className="btn-primary" onClick={() => start()} disabled={!limitOk || starting}>
             Start
           </button>
+          {anyway && (
+            <div className="space-y-2 rounded border border-amber-300 bg-amber-50 p-3" role="alert">
+              <p className="text-sm">{anyway}</p>
+              <button className="btn" onClick={() => start(true)} disabled={starting}>
+                Start anyway?
+              </button>
+            </div>
+          )}
         </section>
       )}
     </div>

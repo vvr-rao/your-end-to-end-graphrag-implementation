@@ -132,8 +132,50 @@ def _skip_reason(path: Path) -> str | None:
     return ""
 
 
-def discover_tables(folder: Path) -> Discovery:
-    """List every table under ``folder`` with a stable, unique Postgres name."""
+# A run's own documents and test set must never become tables: a test set loaded
+# as a table lets CHAT read the answers. The engine names them for every step it
+# starts (YEGI_TABLES_EXCLUDE, a JSON list of paths); .txt files are documents
+# unless the run asks for them as tables (YEGI_TABLES_TXT=1, `--tables-txt`).
+EXCLUDE_ENV = "YEGI_TABLES_EXCLUDE"
+TXT_ENV = "YEGI_TABLES_TXT"
+TESTSET_PEEK_BYTES = 5 * 2**20  # a test set is small; a bigger JSON file is data
+
+
+def excluded_from_env() -> set[Path]:
+    import json
+    import os
+
+    try:
+        return {Path(p).resolve() for p in json.loads(os.environ.get(EXCLUDE_ENV) or "[]")}
+    except (ValueError, TypeError):
+        return set()
+
+
+def txt_from_env() -> bool:
+    import os
+
+    return os.environ.get(TXT_ENV, "") in ("1", "true", "yes")
+
+
+def is_testset(path: Path) -> bool:
+    """A JSON file shaped like a test set (an object with a list of questions)."""
+    import json
+
+    if path.suffix.lower() != ".json" or path.stat().st_size > TESTSET_PEEK_BYTES:
+        return False
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError, UnicodeDecodeError):
+        return False
+    return isinstance(data, dict) and isinstance(data.get("questions"), list)
+
+
+def discover_tables(folder: Path, *, exclude: set[Path] | None = None, txt: bool | None = None) -> Discovery:
+    """List every table under ``folder`` with a stable, unique Postgres name.
+    `exclude`: files that are the run's documents or test set (default: from the
+    engine's environment); `txt`: read .txt files as tables (default: no)."""
+    exclude = {Path(p).resolve() for p in exclude} if exclude is not None else excluded_from_env()
+    txt = txt_from_env() if txt is None else txt
     folder = Path(folder).resolve()
     if not folder.is_dir():
         raise FileNotFoundError(f"structured-data folder not found: {folder}")
@@ -153,6 +195,12 @@ def discover_tables(folder: Path) -> Discovery:
         reason = _skip_reason(path)
         if reason is None:
             return
+        if not reason and path.resolve() in exclude:
+            reason = "a document or the test set of this run, not a table"
+        elif not reason and path.suffix.lower() == ".txt" and not txt:
+            reason = "a .txt file: read as a document; choose \"Also read .txt files as tables\" to load it as a table"
+        elif not reason and is_testset(path):
+            reason = "a test set: its answers must not become a table CHAT can read"
         if reason:
             skipped.append((rel, reason))
             return

@@ -36,7 +36,11 @@ test("no provider key reaches the browser, the network or the logs", async ({ pa
   await expect(chooser).toBeVisible({ timeout: 30_000 });
   seen.push(`page: ${await page.content()}`);
   await chooser.getByRole("button", { name: "Use this preset" }).click();
-  await expect(chooser).toHaveCount(0, { timeout: 60_000 }); // saving reads the preset and its models
+  // It stays open with each key's result (the fake OpenAI offers every model).
+  await expect(chooser.getByLabel("Key openai")).toContainText("openai: OK", { timeout: 60_000 });
+  seen.push(`page: ${await page.content()}`);
+  await chooser.getByRole("button", { name: "Done" }).click();
+  await expect(chooser).toHaveCount(0);
   await page.getByRole("button", { name: /Settings/ }).click();
   const dialog = page.getByRole("dialog", { name: "Settings" });
   await dialog.getByRole("button", { name: "Connection" }).click();
@@ -86,6 +90,7 @@ test("a wrong token is refused with CORS headers by both services", async ({ pag
   const dialog = page.getByRole("dialog", { name: "Settings" });
   await dialog.getByRole("button", { name: "Connection" }).click();
   await dialog.getByRole("button", { name: "Save and check" }).click();
-  await expect(dialog.getByText("CHAT: The token was refused. Check it in Settings.")).toBeVisible();
+  // Both services are asked in turn; a busy runner needs more than the default 5 s.
+  await expect(dialog.getByText("CHAT: The token was refused. Check it in Settings.")).toBeVisible({ timeout: 30_000 });
   await expect(dialog.getByText("INGESTION: The token was refused. Check it in Settings.")).toBeVisible();
 });

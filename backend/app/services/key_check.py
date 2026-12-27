@@ -83,6 +83,13 @@ def needs(models_config: dict[str, Any]) -> dict[str, set[str]]:
     return out
 
 
+def is_placeholder(key: str) -> bool:
+    """An example value, not a key: "sk-...", "gsk_...", "<your key>", "changeme"."""
+    k = key.strip()
+    return (k.endswith("...") or k.endswith("…") or (k.startswith("<") and k.endswith(">"))
+            or k.lower() in {"changeme", "your-key", "your_key", "xxx", "none", "todo"})
+
+
 def fingerprint(key: str) -> str:
     return hashlib.sha256(key.encode("utf-8")).hexdigest()
 
@@ -138,9 +145,9 @@ async def check_one(provider: str, key: str | None, models: set[str], *, get: Ge
     wanted = sorted(models)
     if info is None:
         return KeyStatus(provider, "ok", f"{name}: not checked (no free model list).", wanted)
-    if not key:
-        return KeyStatus(provider, "missing", f"{name}: {info['env']} is not set in this service. {HOW_TO_FIX}",
-                         wanted)
+    if not key or is_placeholder(key):
+        what = "is still the example value from .env.example" if key else "is not set in this service"
+        return KeyStatus(provider, "missing", f"{name}: {info['env']} {what}. {HOW_TO_FIX}", wanted)
     mark = fingerprint(key)
     try:
         if "account" in info:

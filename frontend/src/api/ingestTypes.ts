@@ -35,6 +35,7 @@ export interface RunOptions {
   accept_ontologies?: boolean;
   skip_unreadable?: boolean;
   start_anyway?: boolean;
+  tables_txt?: boolean;
   testset?: string | null;
 }
 
@@ -65,7 +66,12 @@ export interface PlanAnswer {
     ontology_mode?: string;
     corpus?: string;
     estimate?: { expected: number; low: number; high: number; unknown?: boolean };
+    /** The tables folder's files read as tables, and those skipped with the reason. */
+    table_files?: string[];
+    tables_skipped?: { path: string; reason: string }[];
   };
+  /** The lowest spending limit that lets every step send its largest request. */
+  lowest_limit?: { usd: number; why: string } | null;
   stages?: string[];
   warnings?: string[];
   decisions?: Decision[];

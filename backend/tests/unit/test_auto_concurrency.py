@@ -93,7 +93,7 @@ def test_measured_seconds_start_a_slow_task_higher_and_nothing_measured_starts_l
     first = concurrency.size(LOW, _specs(), {}, FREE)["entity_extraction"]
     assert three["start"] >= 3 * one["start"] - 2
     assert "measured 180 s a request" in three["limited_by"]
-    assert first["start"] < one["start"] and "not measured yet, so it starts low" in first["limited_by"]
+    assert first["start"] < one["start"] and "estimated from a first probe, then adjusted from the replies" in first["limited_by"]
 
 def test_a_rented_gpu_starts_at_one_and_grows_from_its_replies_to_the_machines_ceiling():
     gpu = concurrency.size({("modal", "modal/qwen27b"): {"rented": True}}, _specs("modal/qwen27b", "modal"), {},

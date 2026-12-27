@@ -14,7 +14,7 @@ import {
   type SettingInfo,
   type SettingsAnswer,
 } from "../api/client";
-import { useDeployment } from "../lib/deployment";
+import { CONNECTION_CHANGED, useDeployment } from "../lib/deployment";
 import { KeysPanel } from "./PresetKeys";
 
 type Tab = "connection" | "chat" | "ingestion";
@@ -85,6 +85,7 @@ function Connection() {
     put(LS_BEARER, bearer);
     put(LS_API_BASE, apiBase);
     put(LS_INGEST_BASE, ingestBase);
+    window.dispatchEvent(new Event(CONNECTION_CHANGED));
     const out: { ok: boolean; message: string }[] = [];
     try {
       const r = await api.authCheck();

@@ -61,6 +61,7 @@ export function errorText(e: unknown): string {
     try {
       const d = JSON.parse(e.body).detail;
       if (typeof d === "string") return d;
+      if (d && typeof d === "object" && typeof d.message === "string") return d.message;
       if (Array.isArray(d)) return d.map((x) => x.msg ?? String(x)).join("; ");
     } catch {
       /* not JSON */
