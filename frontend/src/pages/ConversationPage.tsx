@@ -21,6 +21,11 @@ export function ConversationPage() {
     if (defaults.mode) setMode(defaults.mode);
   }, [defaults.mode]);
   const [tables, setTables] = useTablesPreference();
+  // A saved "Use data tables" setting applies to the next question at once (the
+  // toggle can still change it for one question).
+  useEffect(() => {
+    if (defaults.tables !== null) setTables(defaults.tables);
+  }, [defaults.tables, setTables]);
 
   const conv = useQuery({
     queryKey: ["conversation", decoded],

@@ -225,6 +225,21 @@ class Gate:
         self._all.add(seconds, tokens_in or 0, tokens_out or 0)
         if self.queues and self.start is not None and self.limit is not None:
             self._queue_round(seconds, tokens_in or 0, tokens_out or 0)
+        elif self.start is not None and self.limit is not None:
+            self._down_to_target()
+
+    def _down_to_target(self) -> None:
+        """More at once than the stated limits allow at TARGET, with the requests
+        measured so far: drop to that figure now, before the headers run low or a 429."""
+        top = self.target()
+        if top is None or self.limit is None or self.limit <= top:
+            return
+        m = self._all.mean()
+        self.limit = float(top)
+        self.reason = (f"measured {m['seconds']:.2f} s and {m['tokens_in'] + m['tokens_out']:,.0f} tokens a "
+                       f"request: {TARGET:.0%} of the limits allows {top} at once")
+        self.cuts += 1
+        report(force=True)
 
     def timed_out(self) -> None:
         """A request to a rented GPU waited too long: it is queueing. Half as many."""

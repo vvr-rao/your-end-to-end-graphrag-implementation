@@ -176,7 +176,7 @@ def _shape(task: str, spec: dict, lim: dict, shapes: dict[str, dict] | None) -> 
     # Nothing measured yet: the probe's own round trip, a real but short time, so the
     # start is low; the gate raises it as soon as the task's first replies are timed.
     seconds = float(lim.get("seconds") or 0) or 0.5
-    return tin, tout, seconds, f"{task} not measured yet, so it starts low and rises from the replies"
+    return tin, tout, seconds, f"{task} estimated from a first probe, then adjusted from the replies"
 
 
 def _rate_start(lim: dict, provider: str, model: str, tin: int, tout: int, seconds: float) -> tuple[int, str] | None:

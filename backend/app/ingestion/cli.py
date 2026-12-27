@@ -16,6 +16,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+import yaml
+
 from backend.app.core.config import (
     REPO_ROOT,
     app_config_path,
@@ -24,7 +26,7 @@ from backend.app.core.config import (
     get_settings,
     models_config_path,
 )
-from backend.app.ingestion import concurrency, databases, estimates, inputs, readiness, rules
+from backend.app.ingestion import concurrency, databases, estimates, inputs, keys, readiness, rules
 from backend.app.ingestion.control import Control, IngestError, LeaseLost, cost_figures, cost_text, new_run_id
 from backend.app.ingestion.engine import Engine, cancel, roll_back, settings_for_runs
 from backend.app.ingestion.gpu_steps import gpu_plan
@@ -42,6 +44,8 @@ def add_parser(sub: Any) -> None:
     s = actions.add_parser("start", help="Plan and start a run.")
     s.add_argument("--documents", type=Path, help="Folder with .pdf and .txt files (subfolders included).")
     s.add_argument("--structured-data", type=Path, help="Folder with data tables (CSV, TSV, JSON, Parquet).")
+    s.add_argument("--tables-txt", action="store_true",
+                   help="Also read .txt files in the tables folder as tables (they are documents otherwise).")
     o = s.add_mutually_exclusive_group(required=True)
     o.add_argument("--ontology", action="append", type=Path, help="Your ontology file, merged with the core ontologies. Repeatable.")
     o.add_argument("--core-only", action="store_true", help="Only the core ontologies.")
@@ -171,6 +175,7 @@ async def _start(args: argparse.Namespace) -> int:
     if mode == rules.CHOOSE_FOR_ME and not args.dry_run and not ask and cap is None:
         raise IngestError("--choose-for-me needs --max-cost-usd: it is what you authorize the run to spend.")
     _check_models(settings)
+    await keys.require(settings.models_config, settings)
     if cap is not None:
         _check_prices(settings)
     await _check_conversations(settings)
@@ -187,7 +192,11 @@ async def _start(args: argparse.Namespace) -> int:
     if opened and bad > 0.2 * opened and not args.skip_unreadable:
         raise IngestError(f"{bad} of {opened} files read cannot be read. Correct them, or start with "
                           "--skip-unreadable.")
-    tables = _tables(args.structured_data)
+    # The run's own documents and test set are never tables (a test set as a table
+    # would let CHAT read the answers).
+    not_tables = ({str((args.documents / i["path"]).resolve()) for i in items} if args.documents else set()) | (
+        {str(args.testset.resolve())} if args.testset else set())
+    tables, table_files, tables_skipped = _tables(args.structured_data, not_tables, args.tables_txt)
     ontology, classes = _ontology(args)
     quota = settings_for_runs().get("database_quota_gb")
     facts = rules.Facts(documents=figures["documents"], tokens_high=figures["tokens_high"], pdfs=figures["pdfs"],
@@ -218,6 +227,8 @@ async def _start(args: argparse.Namespace) -> int:
     plan = {
         "mode": mode, "documents": str(args.documents.resolve()) if args.documents else None,
         "tables": str(args.structured_data.resolve()) if args.structured_data else None,
+        "table_files": table_files, "tables_skipped": tables_skipped, "tables_txt": bool(args.tables_txt),
+        "not_tables": sorted(not_tables),
         "files": [i["path"] for i in items if i["status"] == "eligible"], "figures": figures, "data_tables": tables,
         "sample": found.sample, "source_roots": [str(r) for r in roots],
         "sources": {"documents": inputs.marks(args.documents, items)} if args.documents else {},
@@ -254,7 +265,8 @@ async def _start(args: argparse.Namespace) -> int:
                            "not_measured": plan["concurrency"].get("not_measured") or {},
                            "not_used": [{"path": i["path"], "reason": i["reason"]} for i in items
                                         if i["status"] != "eligible"][:200],
-                           "saved_limit": saved}
+                           "saved_limit": saved,
+                           "lowest_limit": _lowest(plan)}
         return 0
     if ready.blocked and not args.start_anyway:
         raise IngestError("This machine cannot do the run as planned (see Readiness above). Fix it, or start with "
@@ -265,6 +277,11 @@ async def _start(args: argparse.Namespace) -> int:
             _check_prices(settings)
     elif cap is None and not args.no_cost_limit:
         raise IngestError("This run needs a spending limit. Add --max-cost-usd, or --no-cost-limit if you want none.")
+    low = _lowest(plan)
+    if low and plan["max_cost_usd"] is not None and plan["max_cost_usd"] < low["usd"] and not args.start_anyway:
+        raise IngestError(f"The limit ${plan['max_cost_usd']:.2f} is below the lowest that works, about "
+                          f"${low['usd']:.2f}: {low['why']}. Raise the limit, or start with --start-anyway "
+                          "(the run will pause when it reaches the limit).")
     if not args.yes and sys.stdin.isatty() and not _yes("\nStart this run?"):
         return 0
 
@@ -403,20 +420,25 @@ def _ontology(args: argparse.Namespace) -> tuple[dict[str, Any], int | None]:
     return {"source": "files", "files": [str(f.resolve()) for f in args.ontology or []], "folder": None}, None
 
 
-def _tables(folder: Path | None) -> int:
+def _tables(folder: Path | None, not_tables: set[str], txt: bool) -> tuple[int, list[str], list[dict[str, str]]]:
+    """(how many tables, their files, the files skipped with the reason)."""
     if folder is None:
-        return 0
+        return 0, [], []
     from backend.app.services.structured.discovery import discover_tables
 
     try:
-        found = discover_tables(folder)
+        found = discover_tables(folder, exclude={Path(p) for p in not_tables}, txt=txt)
     except FileNotFoundError as exc:
         raise IngestError(str(exc)) from exc
+    files = [t.rel_path for t in found.tables]
+    print(f"Data tables: {len(files)} in {folder}" + (f": {', '.join(files[:20])}" if files else ""))
+    if len(files) > 20:
+        print(f"  ... and {len(files) - 20} more")
     for name, why in found.skipped:
-        print(f"  not used: {name} ({why})")
+        print(f"  not a table: {name} ({why})")
     if not found.tables:
         raise IngestError(f"There is no CSV, TSV, JSON or Parquet table in {folder}.")
-    return len(found.tables)
+    return len(found.tables), files, [{"path": n, "reason": w} for n, w in found.skipped][:200]
 
 
 _QUESTIONS = {
@@ -486,6 +508,18 @@ def _show_files(items: list[dict[str, Any]], figures: dict[str, int], sample: di
     if len(rest) > 20:
         kinds = Counter("." + i["kind"] if i["status"] == "unsupported" else i["status"] for i in rest[20:])
         print(f"  ... and {len(rest) - 20} more: " + ", ".join(f"{n} {k}" for k, n in sorted(kinds.items())))
+
+
+def _lowest(plan: dict[str, Any]) -> dict[str, Any] | None:
+    """The lowest spending limit that lets every step send its largest request
+    (estimates.lowest_limit), with why; None when nothing is known."""
+    e = plan.get("estimate") or {}
+    if not e.get("largest_request"):
+        return None
+    need, worst = estimates.lowest_limit(e)
+    big = worst or max(e["largest_request"].values(), key=lambda v: v["usd"])
+    return {"usd": need, "why": f"one {big['task']} request ({big['model']}) reserves ${big['usd']:.2f} before it "
+                                "is sent, on top of what the run is expected to have spent by then"}
 
 
 def _stage_limits() -> dict[str, float]:
@@ -570,6 +604,10 @@ def _unfinished(run: dict[str, Any]) -> None:
 async def _resume(args: argparse.Namespace) -> int:
     async def use(control: Control, run: dict[str, Any]) -> int:
         _unfinished(run)
+        own = Path(run["folder"]) / "models.yaml"  # the models the run started with
+        models = (yaml.safe_load(own.read_text(encoding="utf-8")) or {}) if own.exists() else \
+            get_settings().models_config
+        await keys.require(models, get_settings(), resuming=True)
         plan = run["plan"]
         if args.max_cost_usd is not None:
             plan["max_cost_usd"] = args.max_cost_usd
@@ -672,10 +710,7 @@ async def _approve(args: argparse.Namespace) -> int:
         if problem["kind"] == "pause":
             await control.approve(run["id"], stage, "pause", by="the user")
             return await _work(control, run["id"])
-        if stage.endswith("ontology") or stage == "review-table-classes":
-            await _apply_edits(control, run, args.apply_edits)
-        if stage == "review-table-metadata":
-            await _check_table_edits(control, run, args.apply_edits)
+        await _review_edits(control, run, stage, args.apply_edits)
         engine = Engine(control, await control.run(run["id"]))
         await control.approve(run["id"], stage, engine.subject_of(stage)[0], by="the user")
         return await _work(control, run["id"])
@@ -697,10 +732,7 @@ async def _reject_test(args: argparse.Namespace) -> int:
 
 async def _approve_while_waiting(control: Control, run: dict[str, Any], args: argparse.Namespace) -> int:
     stage = run["problem"]["stage"]
-    if stage.endswith("ontology") or stage == "review-table-classes":
-        await _apply_edits(control, run, args.apply_edits)
-    if stage == "review-table-metadata":
-        await _check_table_edits(control, run, args.apply_edits)
+    await _review_edits(control, run, stage, args.apply_edits)
     subject = Engine(control, run).subject_of(stage)[0]
     # The waiting session claims the same row when its time is up: one of the two wins.
     won = await control.one("UPDATE runs SET problem = problem - 'gpu_wait_until' WHERE id = :r "
@@ -734,6 +766,19 @@ async def _approve_gpu(control: Control, run: dict[str, Any], args: argparse.Nam
         return NEEDS_USER
     await Rentals(control, {}).approve(run["id"], t, by="the user")
     return await _work(control, run["id"])
+
+
+async def _review_edits(control: Control, run: dict[str, Any], stage: str, confirmed: bool) -> None:
+    """The edits of a review, checked before it is approved. A refusal is also kept
+    in the run's log, so it can be seen afterwards ("Approve refused: ...")."""
+    try:
+        if stage.endswith("ontology") or stage == "review-table-classes":
+            await _apply_edits(control, run, confirmed)
+        if stage == "review-table-metadata":
+            await _check_table_edits(control, run, confirmed)
+    except IngestError as exc:
+        await control.event(run["id"], "refused", f"Approve refused: {exc}", stage=stage)
+        raise
 
 
 async def _apply_edits(control: Control, run: dict[str, Any], confirmed: bool) -> None:

@@ -1965,6 +1965,13 @@
       "nargs": "None",
       "required": false
      },
+     "--tables-txt": {
+      "action": "StoreTrueAction",
+      "choices": null,
+      "default": "False",
+      "nargs": "0",
+      "required": false
+     },
      "--tables/--no-tables": {
       "action": "BooleanOptionalAction",
       "choices": null,

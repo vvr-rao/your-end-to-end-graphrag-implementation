@@ -37,6 +37,12 @@ def api(short: Short, monkeypatch: pytest.MonkeyPatch) -> TestClient:  # noqa: F
     return TestClient(service.app)
 
 
+def _preset(api: TestClient) -> None:
+    """The first visit's choice: plan and start refuse until a preset is chosen.
+    "configured" keeps the fake provider's models file."""
+    assert api.put("/settings", headers=AUTH, json={"values": {"models.preset": "configured"}}).status_code == 200
+
+
 def test_settings_are_stored_as_differences_and_reach_only_the_next_run(short: Short, api: TestClient) -> None:  # noqa: F811
     shown = {s["key"]: s for s in api.get("/settings", headers=AUTH).json()["settings"]}
     assert shown["ingestion.test_documents"]["default"] == 2 and not shown["ingestion.test_documents"]["changed"]
@@ -66,6 +72,8 @@ def test_settings_are_stored_as_differences_and_reach_only_the_next_run(short: S
 def test_the_plan_lists_guided_questions_and_stores_nothing(short: Short, api: TestClient,  # noqa: F811
                                                             monkeypatch: pytest.MonkeyPatch) -> None:
     body = {"mode": "guided", "documents": "documents", "ontology": "folder", "ontology_folder": short.merged.name}
+    assert api.post("/plan", headers=AUTH, json=body).status_code == 409  # no preset chosen yet
+    _preset(api)
     assert api.post("/plan", headers=AUTH, json=body).status_code == 400  # not one of this installation's folders
     monkeypatch.setattr("backend.app.ingestion.api._output_dir", lambda: short.merged.parent.resolve())
     asked = api.post("/plan", headers=AUTH, json=body).json()
@@ -159,6 +167,7 @@ def test_a_run_started_here_runs_on_its_own(short: Short, api: TestClient,  # no
     monkeypatch.setattr("backend.app.ingestion.api._output_dir", lambda: short.merged.parent.resolve())
     body = {"mode": "guided", "documents": "documents", "ontology": "folder", "ontology_folder": short.merged.name,
             "ontology_mode": "expand-only", "corpus": "full", "max_cost_usd": 1}
+    _preset(api)
     r = api.post("/runs", headers=AUTH, json=body)
     assert r.status_code == 202, r.text
     run_id = r.json()["run"]
@@ -172,3 +181,51 @@ def test_a_run_started_here_runs_on_its_own(short: Short, api: TestClient,  # no
     assert status["status"] == "awaiting user", status
     assert status["problem"]["stage"] == "review-expanded-ontology"  # GUIDED: the review waits for you
     assert short.run()["id"] == run_id
+
+
+def test_plan_start_and_check_again_refuse_on_a_refused_key(short: Short, api: TestClient,  # noqa: F811
+                                                             monkeypatch: pytest.MonkeyPatch) -> None:
+    """Plan and Start refuse with every key's reason until the key works; Check again
+    names a key refused twice unchanged as the container's old value."""
+    monkeypatch.setattr("backend.app.ingestion.api._output_dir", lambda: short.merged.parent.resolve())
+    body = {"mode": "guided", "documents": "documents", "ontology": "folder", "ontology_folder": short.merged.name,
+            "ontology_mode": "expand-only", "corpus": "full"}
+    _preset(api)
+    short.fake.refuse_key = True
+    refused = api.post("/plan", headers=AUTH, json=body)
+    assert refused.status_code == 409, refused.text
+    detail = refused.json()["detail"]
+    assert "refused" in detail and "docker compose up -d" in detail and "Check again" in detail
+    started = api.post("/runs", headers=AUTH, json=body | {"max_cost_usd": 1})
+    assert started.status_code == 409 and short.control("SELECT id FROM runs") == []
+    again = api.post("/keys/check", headers=AUTH).json()
+    openai = next(c for c in again["checks"] if c["provider"] == "openai")
+    assert openai["status"] == "refused" and "container still has the old value" in openai["message"]
+    assert "sk-" not in json.dumps(again)
+    short.fake.refuse_key = False
+    assert next(c for c in api.post("/keys/check", headers=AUTH).json()["checks"]
+                if c["provider"] == "openai")["status"] == "ok"
+    assert api.post("/plan", headers=AUTH, json=body).status_code == 200
+
+
+def test_presets_carry_the_measured_example_and_the_recommended_one(short: Short, api: TestClient) -> None:  # noqa: F811
+    answer = api.get("/presets", headers=AUTH).json()
+    assert answer["recommended"] == "openai" and "2-document example" in answer["measured_on"]
+    by = {p["name"]: p for p in answer["presets"]}
+    assert by["openai"]["recommended"] and by["openai"]["measured"]["test"] == "3 of 3"
+    assert {"anthropic", "deepinfra", "groq-openai"} <= {n for n, p in by.items() if p.get("measured")}
+
+
+def test_the_test_set_list_says_which_json_files_were_skipped(short: Short, api: TestClient,  # noqa: F811
+                                                              tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    (tmp_path / "notes.json").write_text('{"hello": 1}', encoding="utf-8")
+    (tmp_path / "empty.json").write_text('{"name": "e", "questions": []}', encoding="utf-8")
+    (tmp_path / "a" / "b" / "c" / "d").mkdir(parents=True)
+    (tmp_path / "a" / "b" / "c" / "d" / "deep.json").write_text("{}", encoding="utf-8")
+    monkeypatch.setattr("backend.app.ingestion.api.roots", lambda: {"testsets": tmp_path.resolve()})
+    answer = api.get("/testsets", headers=AUTH).json()
+    reasons = {s["path"]: s["reason"] for s in answer["skipped"]}
+    assert reasons["notes.json"].startswith("not a test set")
+    assert "no questions" in reasons["empty.json"]
+    assert reasons["a/b/c/d/deep.json"] == "more than 3 folders deep"
+    assert answer["testsets"] == []

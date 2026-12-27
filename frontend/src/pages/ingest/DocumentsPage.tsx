@@ -17,10 +17,12 @@ export function DocumentsPage() {
   const [said, setSaid] = useState<{ ok: boolean; text: string } | null>(null);
   const [preview, setPreview] = useState<DeletionImpact | null>(null);
   const [busy, setBusy] = useState(false);
+  const [understood, setUnderstood] = useState(false);
 
   const ask = async (iri: string, hard: boolean) => {
     setSaid(null);
     try {
+      setUnderstood(false);
       setPreview(await ingestion.documentImpact(iri, hard));
     } catch (e) {
       setSaid({ ok: false, text: errorText(e) });
@@ -76,10 +78,15 @@ export function DocumentsPage() {
       )}
       {said && <p className={`text-sm ${said.ok ? "text-emerald-700" : "text-rose-700"}`}>{said.text}</p>}
       {preview && (
-        <section className="card space-y-2 border-amber-300" role="region" aria-label="What the deletion changes">
-          <h2 className="font-semibold">
+        <section
+          className={`card space-y-2 ${preview.mode === "HARD" ? "border-2 border-rose-500 bg-rose-50" : "border-amber-300"}`}
+          role="region"
+          aria-label="What the deletion changes"
+        >
+          <h2 className={`font-semibold ${preview.mode === "HARD" ? "text-rose-800" : ""}`}>
             {preview.mode === "HARD" ? "Delete for good" : "Remove from answers"}: {preview.title ?? preview.iri}
           </h2>
+
           <table className="text-sm" aria-label="Entities and relationships">
             <thead>
               <tr className="text-left text-stone-500">
@@ -109,8 +116,18 @@ export function DocumentsPage() {
             ))}
             <li>The file itself is not touched.</li>
           </ul>
+          {preview.mode === "HARD" && (
+            <label className="flex items-center gap-2 text-sm text-rose-800">
+              <input type="checkbox" checked={understood} onChange={(e) => setUnderstood(e.target.checked)} />I
+              understand that this deletes it for good
+            </label>
+          )}
           <div className="flex gap-2">
-            <button className={preview.mode === "HARD" ? "btn-danger" : "btn-primary"} disabled={busy || locked} onClick={confirm}>
+            <button
+              className={preview.mode === "HARD" ? "btn-danger" : "btn-primary"}
+              disabled={busy || locked || (preview.mode === "HARD" && !understood)}
+              onClick={confirm}
+            >
               {preview.mode === "HARD" ? "Delete for good" : "Remove"}
             </button>
             <button className="btn" onClick={() => setPreview(null)}>
@@ -154,7 +171,7 @@ export function DocumentsPage() {
                     </button>
                   )}{" "}
                   <button className="btn-danger !py-0.5" disabled={locked} onClick={() => ask(d.iri, true)}>
-                    Delete
+                    Delete for good…
                   </button>
                 </td>
               </tr>

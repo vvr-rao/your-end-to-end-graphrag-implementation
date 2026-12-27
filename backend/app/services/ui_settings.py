@@ -101,7 +101,8 @@ class Setting:
             out = {}
             for name, usd in value.items():
                 if name.removeprefix("test: ") not in steps:
-                    raise ValueError(f"{self.label}: {name} is not a step (the names in `ingest status`)")
+                    raise ValueError(f"{self.label}: {name} is not a step. The steps are: {', '.join(sorted(steps))} "
+                                     "(a test's step: test: and the name, such as test: extract-entities)")
                 try:
                     out[name] = float(usd)
                 except (TypeError, ValueError):
@@ -261,11 +262,12 @@ def _ingestion_settings(config: dict[str, Any], models: dict[str, Any] | None = 
                 "you are asked.", section="Ontology"),
         Setting("ingestion.max_cost_usd", INGESTION, "number", "Suggested spending limit (USD)",
                 "Only suggested: every run asks for its limit.", low=0.01, high=100000, section="Runs"),
-        Setting("ingestion.test_documents", INGESTION, "integer", "Documents in the test",
-                "A larger corpus is tried with this many documents first.", low=1, high=100, section="Runs"),
-        Setting("ingestion.test_in_working_copy_from", INGESTION, "number", "Test in the working copy from",
-                "When the test covers at least this share of the documents, the full run continues from it "
-                "(1.1: never).", low=0, high=1.1, section="Runs"),
+        Setting("ingestion.test_documents", INGESTION, "integer", "Sample size for the test run",
+                "A larger corpus is tried on this many documents first.", low=1, high=100, section="Runs"),
+        Setting("ingestion.test_in_working_copy_from", INGESTION, "number",
+                "Keep the test's work when the sample is at least this share of the corpus",
+                "When the test's sample is at least this share of the documents, the full run continues from the "
+                "test's work instead of doing it again (1.1: never).", low=0, high=1.1, section="Runs"),
         Setting("choose_for_me.small_corpus_max_documents", INGESTION, "integer",
                 "CHOOSE FOR ME: all documents up to",
                 "Up to this many documents (and the tokens below) new classes come from all of them; above, from a "
@@ -281,7 +283,7 @@ def _ingestion_settings(config: dict[str, Any], models: dict[str, Any] | None = 
                 "Shares of the run's limit at which the log says how much is spent, such as 0.5, 0.8.",
                 section="Budget"),
         Setting("ingestion.stage_limits_usd", INGESTION, "limits", "Limits of single steps (USD)",
-                "step=USD pairs, by the names in `ingest status`, such as extract-entities=5. The test's steps "
+                "step=USD pairs, such as extract-entities=5; pick a step from the list to add it. The test's steps "
                 "count apart: test: extract-entities=1.", options=_stage_names(), section="Budget"),
         Setting("ingestion.gpu.review_idle_seconds", INGESTION, "integer", "GPU wait during a review (seconds)",
                 "While a review waits for you, a rented GPU waits this long, then is released (0: at once).",

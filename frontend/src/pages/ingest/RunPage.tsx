@@ -529,6 +529,17 @@ const REASON: Record<string, string> = {
   outlier: "unlike the others (outlier)",
 };
 
+/** Which review a run waits for, in words: the first ontology review comes before
+ * any class is added, which a user did not expect. */
+const REVIEW_TITLES: Record<string, string> = {
+  "review-merged-ontology": "Merged ontology: before expansion, so no new classes yet",
+  "review-subset": "Documents chosen to propose new classes",
+  "review-expanded-ontology": "Expanded ontology: the new classes from your documents",
+  "review-test": "Test run: results on the first documents",
+  "review-table-metadata": "Data tables: their columns and stored queries",
+  "review-table-classes": "New classes for the data tables",
+};
+
 function ProblemPanel({ run }: { run: RunDetail }) {
   const { act, busy, said } = useAct(run);
   const [limit, setLimit] = useState("");
@@ -545,8 +556,15 @@ function ProblemPanel({ run }: { run: RunDetail }) {
   const waitingWithGpu = run.leased && "gpu_wait_until" in p;
   const tone = run.status === "failed" ? "border-rose-300 bg-rose-50" : "border-amber-300 bg-amber-50";
 
+  const title = p.kind === "review" ? REVIEW_TITLES[stage] : undefined;
+
   return (
     <section className={`rounded-lg border p-4 space-y-3 ${tone}`} aria-label="Waiting for you">
+      {title && (
+        <h2 className="font-semibold">
+          {title}
+        </h2>
+      )}
       <p className="flex items-start gap-2 text-sm">
         <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" />
         <span className="whitespace-pre-wrap">{p.message}</span>
@@ -587,7 +605,7 @@ function ProblemPanel({ run }: { run: RunDetail }) {
           {ontologyReview && (
             <label className="flex items-center gap-2">
               <input type="checkbox" checked={applyEdits} onChange={(e) => setApplyEdits(e.target.checked)} />
-              Apply the changes found in an uploaded OWL file
+              Check and apply my changes (from the uploaded OWL file)
             </label>
           )}
           {tableReview && (

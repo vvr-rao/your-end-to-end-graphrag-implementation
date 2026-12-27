@@ -20,7 +20,7 @@ from backend.app.services.structured.profiling import (
 
 def _table(tmp_path: Path, name: str, body: bytes):
     (tmp_path / name).write_bytes(body)
-    (t,) = discover_tables(tmp_path).tables
+    (t,) = discover_tables(tmp_path, txt=True).tables  # a delimited .txt, asked for as a table
     return t
 
 
@@ -70,7 +70,7 @@ def test_parquet(tmp_path):
     pa = pytest.importorskip("pyarrow")
     pq = pytest.importorskip("pyarrow.parquet")
     pq.write_table(pa.table({"k": ["001", "002"], "v": [1.5, 2.0]}), tmp_path / "t.parquet")
-    (t,) = discover_tables(tmp_path).tables
+    (t,) = discover_tables(tmp_path, txt=True).tables  # a delimited .txt, asked for as a table
     p = profile_table(t)
     assert {c.name: c.type for c in p.columns} == {"k": "text", "v": "numeric"}
 

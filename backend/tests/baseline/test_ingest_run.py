@@ -308,7 +308,7 @@ def test_the_statistics_of_a_run(undisturbed: SimpleNamespace, capsys: pytest.Ca
     # Once, at the end with the cost: not by the test run, and not by each step.
     assert undisturbed.uploads == []
     said = [e["message"] for e in undisturbed.events if e["kind"] == "langsmith"]
-    assert len(said) == 1 and "LangSmith upload skipped: LangSmithNotConfiguredError" in said[0]
+    assert said == ["Statistics and cost saved locally (LangSmith is not set up)."]
     _show_statistics(run["state"])
     shown = capsys.readouterr().out
     for part in ("Classes:", "Entities:", "Concepts:", "Relationships:", "Cost: $", "Summary chunks:", "without concepts:"):
@@ -438,8 +438,12 @@ def test_provider_errors_pause_the_run(short: Short, status: int, message: str, 
 
 
 def test_the_run_pauses_before_its_spending_limit(short: Short, capsys: pytest.CaptureFixture[str]) -> None:
-    """Not after it: a limit below the first request sends nothing."""
-    assert short.begin(EXPAND, "--max-cost-usd", "0.000000001") == 3
+    """Not after it: a limit below the first request sends nothing. Such a limit is
+    refused at the start (below the lowest that works) unless started anyway."""
+    assert short.begin(EXPAND, "--max-cost-usd", "0.000000001") == 1
+    assert "below the lowest that works" in capsys.readouterr().err
+    short.fake.probes.clear()  # the refused start's plan probed too; nothing of it was recorded
+    assert short.begin(EXPAND, "--max-cost-usd", "0.000000001", "--start-anyway") == 3
     assert short.run()["problem"]["kind"] == "budget" and not short.fake.requests
     assert short.ingest("resume") == 3 and not short.fake.requests
     assert short.ingest("resume", "--max-cost-usd", 1) == 0

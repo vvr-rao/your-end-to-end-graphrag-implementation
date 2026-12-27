@@ -35,6 +35,7 @@ export interface RunOptions {
   accept_ontologies?: boolean;
   skip_unreadable?: boolean;
   start_anyway?: boolean;
+  tables_txt?: boolean;
   testset?: string | null;
 }
 
@@ -65,7 +66,12 @@ export interface PlanAnswer {
     ontology_mode?: string;
     corpus?: string;
     estimate?: { expected: number; low: number; high: number; unknown?: boolean };
+    /** The tables folder's files read as tables, and those skipped with the reason. */
+    table_files?: string[];
+    tables_skipped?: { path: string; reason: string }[];
   };
+  /** The lowest spending limit that lets every step send its largest request. */
+  lowest_limit?: { usd: number; why: string } | null;
   stages?: string[];
   warnings?: string[];
   decisions?: Decision[];
@@ -328,4 +334,42 @@ export interface Evaluation {
     cost_usd: number | null | undefined;
     seconds: number | null | undefined;
   }[];
+}
+
+/** A model preset in plain words (backend/app/services/presets.py). */
+export interface PresetInfo {
+  name: string;
+  title: string;
+  text: string;
+  cost: string;
+  speed: string;
+  gpu: boolean | null;
+  recommended: boolean;
+  keys: string[];
+  optional_keys: string[];
+  providers: string[];
+  measured?: { usd: number; expand_seconds: number; test: string; note?: string };
+}
+
+export interface PresetsAnswer {
+  chosen: string | null;
+  recommended: string;
+  measured_on: string;
+  presets: PresetInfo[];
+}
+
+/** A provider key's last check: never the key itself. */
+export interface KeyCheck {
+  provider: string;
+  status: "missing" | "refused" | "no_access" | "unreachable" | "ok";
+  message: string;
+  models: string[];
+  not_offered: string[];
+  checked_at: string;
+}
+
+export interface KeysAnswer {
+  preset: string | null;
+  checks: KeyCheck[];
+  fix: string;
 }

@@ -272,7 +272,8 @@ class Engine:
                 langsmith_sync.maybe_upload_corpus, stats, label=self.folder.name, log=lambda _: None), 120)
         except Exception as exc:  # a timeout; the upload itself never raises
             said = f"upload skipped: {type(exc).__name__}"
-        await self.control.event(self.id, "langsmith", f"Statistics and cost: LangSmith {said}")
+        await self.control.event(self.id, "langsmith", "Statistics and cost saved locally (LangSmith is not set up)."
+                                 if said == langsmith_sync.NOT_SENT else f"Statistics and cost: LangSmith {said}")
 
     async def _spent(self) -> str:
         """Also adds the cost to the statistics, now that nothing more is paid for."""
@@ -435,6 +436,10 @@ class Engine:
             "APP_CONFIG_PATH": str(self.folder / "config.yaml"), "MODELS_CONFIG_PATH": str(self.folder / "models.yaml"),
             "PYTHONUNBUFFERED": "1", "PYTHONUTF8": "1",
             "PYTHONHASHSEED": "0"}  # a prompt built from a set must be the same after a restart
+        # Never a table: the run's own documents and test set (structured/discovery.py).
+        env["YEGI_TABLES_EXCLUDE"] = json.dumps(self.plan.get("not_tables") or (
+            [self.plan["testset"]] if self.plan.get("testset") else []))
+        env["YEGI_TABLES_TXT"] = "1" if self.plan.get("tables_txt") else ""
         if self.settings.get("log_level"):  # Settings > Logs; unset: the programs log as they always did
             env["YEGI_LOG_LEVEL"] = str(self.settings["log_level"])
         if self.copies:

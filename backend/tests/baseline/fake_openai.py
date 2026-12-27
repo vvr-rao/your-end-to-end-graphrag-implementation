@@ -32,6 +32,13 @@ class FakeOpenAI:
         self.open: list[tuple[str, str]] = []
         self.unexpected: list[str] = []
         self.probes: list[str] = []  # models whose rate limits a plan asked for
+        # GET /models (services/key_check.py): every task name and shipped model, unless a
+        # test sets its own list; `refuse_key` answers 401 as for a wrong key.
+        shipped = yaml.safe_load((ROOT / "config" / "models.example.yaml").read_text(encoding="utf-8"))
+        self.offered: set[str] = {*shipped["tasks"], *(str(t.get("model")) for t in shipped["tasks"].values()),
+                                  str((shipped.get("embeddings") or {}).get("model", "text-embedding-3-small"))}
+        self.refuse_key = False
+        self.model_lists = 0
         # A rented model's name -> the tasks it answers: the task is found from the request.
         self.rented: dict[str, list[str]] = {}
         self.before: Callable[[str], tuple[int, dict[str, Any]] | None] = lambda task: None
@@ -58,6 +65,18 @@ class FakeOpenAI:
                     self.wfile.write(data)
                 except OSError:  # the caller was killed
                     self.close_connection = True
+
+            def do_GET(self) -> None:
+                outer.model_lists += 1
+                status, reply = ((401, {"error": {"message": "Incorrect API key provided"}}) if outer.refuse_key
+                                 else (200, {"object": "list", "data": [{"id": m, "object": "model"}
+                                                                        for m in sorted(outer.offered)]}))
+                data = json.dumps(reply).encode()
+                self.send_response(status if self.path.endswith("/models") else 404)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
 
             def log_message(self, *_: Any) -> None:
                 pass

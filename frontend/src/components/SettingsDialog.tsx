@@ -14,7 +14,8 @@ import {
   type SettingInfo,
   type SettingsAnswer,
 } from "../api/client";
-import { useDeployment } from "../lib/deployment";
+import { CONNECTION_CHANGED, useDeployment } from "../lib/deployment";
+import { KeysPanel } from "./PresetKeys";
 
 type Tab = "connection" | "chat" | "ingestion";
 
@@ -84,6 +85,7 @@ function Connection() {
     put(LS_BEARER, bearer);
     put(LS_API_BASE, apiBase);
     put(LS_INGEST_BASE, ingestBase);
+    window.dispatchEvent(new Event(CONNECTION_CHANGED));
     const out: { ok: boolean; message: string }[] = [];
     try {
       const r = await api.authCheck();
@@ -165,14 +167,28 @@ function ChatSettings({ render }: { render: boolean }) {
 function IngestionSettings() {
   const q = useQuery({ queryKey: ["ingestion-settings"], queryFn: ingestion.settings, retry: false });
   const ontologies = useQuery({ queryKey: ["ontologies"], queryFn: ingestion.ontologies, retry: false });
+  const client = useQueryClient();
   return (
-    <SettingsForm
-      query={q}
-      save={ingestion.saveSettings}
-      queryKey="ingestion-settings"
-      intro="A run keeps the settings it started with; a change applies to the next run. API keys are set in .env, never here."
-      ontologies={ontologies.data ?? []}
-    />
+    <div className="space-y-5">
+      <KeysPanel />
+      <SettingsForm
+        query={q}
+        save={ingestion.saveSettings}
+        queryKey="ingestion-settings"
+        intro="A run keeps the settings it started with; a change applies to the next run. API keys are set in .env, never here."
+        ontologies={ontologies.data ?? []}
+        // A new preset needs other keys: show their status at once.
+        onSaved={(values) => {
+          if ("models.preset" in values) {
+            ingestion
+              .checkKeys()
+              .then((k) => client.setQueryData(["keys"], k))
+              .catch(() => undefined);
+            client.invalidateQueries({ queryKey: ["presets"] });
+          }
+        }}
+      />
+    </div>
   );
 }
 
@@ -182,12 +198,14 @@ function SettingsForm({
   queryKey,
   intro,
   ontologies = [],
+  onSaved,
 }: {
   query: { data?: SettingsAnswer; error: unknown; isLoading: boolean };
   save: (v: Record<string, unknown>) => Promise<SettingsAnswer>;
   queryKey: string;
   intro: string;
   ontologies?: { name: string; sha256: string }[];
+  onSaved?: (values: Record<string, unknown>) => void;
 }) {
   const client = useQueryClient();
   const [draft, setDraft] = useState<Record<string, unknown>>({});
@@ -203,9 +221,12 @@ function SettingsForm({
   const apply = async (values: Record<string, unknown>) => {
     try {
       const answer = await save(values);
+      // The question pages read the same query ("chat-settings"): the next question
+      // uses the saved values without a reload.
       client.setQueryData([queryKey], answer);
       setDraft({});
       setMessage({ ok: true, text: "Saved." });
+      onSaved?.(values);
     } catch (e) {
       setMessage({ ok: false, text: errorText(e) });
     }
@@ -215,21 +236,45 @@ function SettingsForm({
   return (
     <div className="space-y-5">
       <p className="text-sm text-stone-600">{intro}</p>
-      {sections.map(([section, items]) => (
-        <fieldset key={section} className="space-y-3">
-          <legend className="text-sm font-semibold text-stone-800 mb-1">{section}</legend>
-          {items.map((s) => (
-            <SettingRow
-              key={s.key}
-              s={s}
-              value={s.key in draft ? draft[s.key] : s.value}
-              onChange={(v) => setDraft({ ...draft, [s.key]: v })}
-              onRestore={() => apply({ [s.key]: null })}
-              ontologies={ontologies}
-            />
-          ))}
-        </fieldset>
-      ))}
+      {sections.map(([section, items]) => {
+        const rows = items.map((s) => (
+          <SettingRow
+            key={s.key}
+            s={s}
+            value={s.key in draft ? draft[s.key] : s.value}
+            onChange={(v) => setDraft({ ...draft, [s.key]: v })}
+            onRestore={() => apply({ [s.key]: null })}
+            ontologies={ontologies}
+          />
+        ));
+        if (items.length <= SMALL_SECTION) {
+          return (
+            <fieldset key={section} className="space-y-3">
+              <legend className="text-sm font-semibold text-stone-800 mb-1">{section}</legend>
+              {rows}
+            </fieldset>
+          );
+        }
+        // Big sections start closed; the count says whether anything in them was changed.
+        const changed = items.filter((s) => s.changed).length;
+        const editing = items.filter((s) => s.key in draft).length;
+        return (
+          <details key={section} className="group rounded border border-stone-200" open={editing > 0 || undefined}>
+            <summary className="cursor-pointer list-none flex items-center gap-2 px-3 py-2 text-sm font-semibold text-stone-800">
+              <span className="group-open:hidden">▸</span>
+              <span className="hidden group-open:inline">▾</span>
+              {section}
+              <span className="text-xs font-normal text-stone-500">
+                {items.length} settings,{" "}
+                <span className={changed ? "text-amber-700" : ""} aria-label={`${section}: changed`}>
+                  {changed ? `${changed} changed from the default` : "all at the default"}
+                </span>
+              </span>
+            </summary>
+            <div className="space-y-3 px-3 pb-3">{rows}</div>
+          </details>
+        );
+      })}
       <div className="flex items-center gap-3 pt-2 border-t border-stone-200">
         <button className="btn-primary" disabled={!Object.keys(draft).length} onClick={() => apply(draft)}>
           Save
@@ -246,6 +291,9 @@ function SettingsForm({
     </div>
   );
 }
+
+/** Sections with at most this many settings are always open. */
+const SMALL_SECTION = 2;
 
 function shown(v: unknown): string {
   if (v === null || v === undefined || v === "") return "automatic";
@@ -306,15 +354,36 @@ export function SettingRow({
       </select>
     );
   } else if (s.kind === "fractions" || s.kind === "limits") {
+    const text = asText(value);
     input = (
-      <input
-        id={id}
-        className="input"
-        type="text"
-        placeholder={s.kind === "fractions" ? "0.5, 0.8" : "extract-entities=5, test: extract-entities=1"}
-        value={asText(value)}
-        onChange={(e) => onChange(e.target.value === "" ? null : e.target.value)}
-      />
+      <div className="space-y-1">
+        <input
+          id={id}
+          className="input"
+          type="text"
+          placeholder={s.kind === "fractions" ? "0.5, 0.8" : "extract-entities=5, test: extract-entities=1"}
+          value={text}
+          onChange={(e) => onChange(e.target.value === "" ? null : e.target.value)}
+        />
+        {s.kind === "limits" && (
+          <select
+            className="input"
+            aria-label={`Add a step to ${s.label}`}
+            value=""
+            onChange={(e) => {
+              const step = e.target.value;
+              if (step) onChange(`${text ? `${text}, ` : ""}${step}=`);
+            }}
+          >
+            <option value="">Add a step…</option>
+            {s.options.flatMap((o) => [String(o), `test: ${o}`]).map((o) => (
+              <option key={o} value={o}>
+                {o}
+              </option>
+            ))}
+          </select>
+        )}
+      </div>
     );
   } else if (s.kind === "ontology") {
     const current = value as { folder: string; sha256: string } | null;
