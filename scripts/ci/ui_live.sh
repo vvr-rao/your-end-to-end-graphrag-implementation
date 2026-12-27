@@ -32,13 +32,27 @@ export YEGI_DOCUMENTS_DIR="$OUT/documents"
 export YEGI_UI_ORIGINS="http://localhost:4173"
 export FRONTEND_ORIGIN="http://localhost:4173"
 cd "$ROOT"
+# A fake OpenAI on this computer (backend/tests/baseline/fake_openai.py): the key
+# check lists its models and the plan's rate-limit probe asks it, so the fake key
+# never leaves this computer.
+uv run python -c "
+import sys, time
+from backend.tests.baseline.fake_openai import FakeOpenAI
+fake = FakeOpenAI('replies.json', 'replies_ingest.json')
+print(fake.url, flush=True)
+time.sleep(24 * 3600)
+" > "$OUT/fake_openai.url" 2> "$OUT/fake_openai.log" &
+FAKE=$!
+for _ in $(seq 60); do [ -s "$OUT/fake_openai.url" ] && break; sleep 1; done
+[ -s "$OUT/fake_openai.url" ] || { echo "the fake OpenAI did not start"; cat "$OUT/fake_openai.log"; exit 1; }
+export OPENAI_BASE_URL="$(head -1 "$OUT/fake_openai.url")"
 uv run python -m backend.app.cli db-migrate
 uv run python -m backend.app.cli conversation setup
 uv run uvicorn backend.app.main:app --port 8000 > "$OUT/chat.log" 2>&1 &
 CHAT=$!
 uv run uvicorn backend.app.ingestion.service:app --port 8100 > "$OUT/ingestion.log" 2>&1 &
 INGEST=$!
-trap 'kill $CHAT $INGEST 2>/dev/null || true' EXIT
+trap 'kill $CHAT $INGEST $FAKE 2>/dev/null || true' EXIT
 for url in http://localhost:8000/health http://localhost:8100/health; do
   for _ in $(seq 60); do curl -sf "$url" >/dev/null && break; sleep 1; done
   curl -sf "$url" >/dev/null || { echo "$url does not answer"; tail -40 "$OUT"/*.log; exit 1; }

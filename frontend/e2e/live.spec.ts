@@ -1,6 +1,7 @@
 // The UI against the real CHAT and INGESTION services, started with FAKE
 // provider keys (CI: .github/workflows/ci.yml, job ui). Walks every page and
-// asks for a plan (nothing paid: a plan makes no model call), then searches the
+// chooses the preset, checks the keys against a fake OpenAI (its free model list)
+// and asks for a plan (nothing paid), then searches the
 // pages, browser storage, console, every request and reply, and the servers'
 // logs for the keys. None may appear anywhere.
 import { readFileSync } from "node:fs";
@@ -30,6 +31,12 @@ test("no provider key reaches the browser, the network or the logs", async ({ pa
 
   await page.goto("/ask");
   await expect(page.getByRole("link", { name: "INGESTION" })).toBeVisible();
+  // First visit: the model preset is chosen before anything else (OpenAI only is selected).
+  const chooser = page.getByRole("dialog", { name: "Choose a model preset" });
+  await expect(chooser).toBeVisible({ timeout: 30_000 });
+  seen.push(`page: ${await page.content()}`);
+  await chooser.getByRole("button", { name: "Use this preset" }).click();
+  await expect(chooser).toHaveCount(0, { timeout: 60_000 }); // saving reads the preset and its models
   await page.getByRole("button", { name: /Settings/ }).click();
   const dialog = page.getByRole("dialog", { name: "Settings" });
   await dialog.getByRole("button", { name: "Connection" }).click();
@@ -43,7 +50,8 @@ test("no provider key reaches the browser, the network or the logs", async ({ pa
   await dialog.getByRole("button", { name: "Save", exact: true }).click();
   await expect(dialog.getByText("Saved.")).toBeVisible();
   await dialog.getByRole("button", { name: "Ingestion" }).click();
-  await expect(dialog.getByText("Model preset")).toBeVisible({ timeout: 30_000 });
+  const keys = dialog.getByRole("region", { name: "Model preset and keys" });
+  await expect(keys.getByLabel("Key openai")).toContainText("openai: OK", { timeout: 30_000 });
   seen.push(`page: ${await page.content()}`);
   await dialog.getByRole("button", { name: "Close" }).click();
 

@@ -32,6 +32,9 @@ class GpuWorld(World):
         self.fake.rented[MODAL_SERVED_MODEL] = ["entity_extract"]
         self.gpu = FakeGpu(name="modal", startup=0, rate=0.72, stops_itself=True, base_url=self.fake.url, **gpu)
         monkeypatch.setattr("backend.app.gpu.registry.providers", lambda: {"modal": self.gpu})
+        # The fake GPU stands in for DeepInfra: there is no DeepInfra key to check
+        # (the check would ask api.deepinfra.com, which tests may not reach).
+        monkeypatch.delitem(__import__("backend.app.services.key_check", fromlist=["PROVIDERS"]).PROVIDERS, "deepinfra")
 
     def configure(self, **ingestion: object) -> None:
         super().configure(**ingestion)

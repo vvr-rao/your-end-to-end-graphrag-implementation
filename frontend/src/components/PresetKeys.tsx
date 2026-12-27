@@ -62,9 +62,14 @@ export function PresetChooser({ onDone }: { onDone: () => void }) {
     setError("");
     try {
       await ingestion.saveSettings({ "models.preset": choice });
-      await ingestion.checkKeys().catch(() => undefined); // the status is shown in Settings either way
-      await Promise.all(["presets", "keys", "ingestion-settings"].map((k) => client.invalidateQueries({ queryKey: [k] })));
+      await Promise.all(["presets", "ingestion-settings"].map((k) => client.invalidateQueries({ queryKey: [k] })));
       onDone();
+      // The keys are checked after the choice closes (a provider can take seconds to
+      // answer); Settings shows the result.
+      ingestion
+        .checkKeys()
+        .then((k) => client.setQueryData(["keys"], k))
+        .catch(() => undefined);
     } catch (e) {
       setError(errorText(e));
     } finally {
