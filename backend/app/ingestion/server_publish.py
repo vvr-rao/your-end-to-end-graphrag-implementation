@@ -279,6 +279,7 @@ async def inspect(t: Target, opts: Options, *, local: Target | None = None) -> R
         mine = await graph_facts(lc)
         mine_ext = await extension_schemas(lc)
         local_major = int(await lc.fetchval("SHOW server_version_num")) // 10000
+        code = await schema_code(lc, SCHEMA)
     finally:
         await lc.close()
     sc = await connect(t)
@@ -329,6 +330,10 @@ async def inspect(t: Target, opts: Options, *, local: Target | None = None) -> R
         for table, (side, _) in (facts or {}).get("tables", {}).items() if facts else ():
             if side is None:
                 r.refuse(f"{where} has a table graphrag.{table} whose side is unknown; update YEGI first")
+    if code:
+        r.refuse(f"this computer's graphrag schema has {', '.join(code)}: the load renames the schema in SQL, and "
+                 "inside a function or trigger body that would leave it pointing at graphrag_incoming after the "
+                 "switch. YEGI makes none there; move it to another schema or drop it first")
     if busy:
         r.refuse("another publish or roll back is running on the server")
     if pooled_tx:
@@ -570,6 +575,21 @@ async def _check_incoming(con: asyncpg.Connection, mine: dict[str, Any], ext_sch
         except Exception as exc:
             problems.append(f"a vector search failed: {type(exc).__name__}")
     return problems
+
+
+async def schema_code(con: asyncpg.Connection, schema: str) -> list[str]:
+    """Functions, procedures and triggers in the schema (a trigger's function may
+    live elsewhere; its definition names the table). Constraint triggers that
+    Postgres makes for foreign keys are not counted."""
+    routines = await con.fetch(
+        "SELECT p.proname, p.prokind::text AS kind FROM pg_proc p WHERE p.pronamespace = to_regnamespace($1) "
+        "ORDER BY 1", schema)
+    triggers = await con.fetch(
+        "SELECT t.tgname, c.relname FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid "
+        "WHERE c.relnamespace = to_regnamespace($1) AND NOT t.tgisinternal ORDER BY 1", schema)
+    kinds = {"f": "function", "p": "procedure", "a": "aggregate", "w": "window function"}
+    return ([f"{kinds.get(r['kind'], 'function')} {r['proname']}" for r in routines]
+            + [f"trigger {r['tgname']} on {r['relname']}" for r in triggers])
 
 
 async def _privileges(con: asyncpg.Connection, schema: str) -> dict[str, Any]:

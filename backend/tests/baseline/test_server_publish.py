@@ -394,3 +394,30 @@ async def _reset_server(world: dict[str, Any]) -> None:
             await con.execute("DROP SCHEMA graphrag_previous CASCADE")
     finally:
         await con.close()
+
+
+def test_a_function_or_trigger_in_the_graph_schema_is_refused(world: dict[str, Any]) -> None:
+    """The load renames the schema in SQL, which would also rewrite a function or
+    trigger body to point at graphrag_incoming after the switch."""
+    async def add(sql: str) -> None:
+        con = await asyncpg.connect(_url(LOCAL))
+        try:
+            await con.execute(sql)
+        finally:
+            await con.close()
+    opts = sp.Options(quota_mb=10_000)
+    assert not run(sp.inspect(world["server"], opts, local=world["local"])).refusals
+    run(add("CREATE FUNCTION graphrag.touch() RETURNS trigger LANGUAGE plpgsql AS "
+            "$$ BEGIN PERFORM 1 FROM graphrag.documents; RETURN NEW; END $$"))
+    refused = run(sp.inspect(world["server"], opts, local=world["local"])).refusals
+    assert any("function touch" in r and "graphrag_incoming" in r for r in refused)
+    run(add("ALTER FUNCTION graphrag.touch() SET SCHEMA public"))
+    run(add("CREATE TRIGGER documents_touch BEFORE UPDATE ON graphrag.documents "
+            "FOR EACH ROW EXECUTE FUNCTION public.touch()"))
+    refused = run(sp.inspect(world["server"], opts, local=world["local"])).refusals
+    assert any("trigger documents_touch on documents" in r for r in refused)
+    before = run(_counts(SERVER))
+    with pytest.raises(IngestError, match="trigger documents_touch"):
+        _publish(world, [])
+    assert run(_counts(SERVER)) == before
+    run(add("DROP TRIGGER documents_touch ON graphrag.documents; DROP FUNCTION public.touch()"))
