@@ -28,6 +28,7 @@ export interface RunOptions {
   ontology_folder?: string | null;
   ontology_mode?: "keep" | "expand-only" | "prune-expand" | null;
   corpus?: "full" | "subset" | null;
+  where?: "local" | "server" | null;
   confirm_prune_from_subset?: boolean;
   outlier_sigma?: number | null;
   pdf_tables?: boolean | null;
@@ -372,4 +373,21 @@ export interface KeysAnswer {
   preset: string | null;
   checks: KeyCheck[];
   fix: string;
+}
+
+/** Publish to a server: the dry run's report, or that it started. Never the address. */
+export interface PublishAnswer {
+  text: string;
+  refusals: string[];
+  started: boolean;
+  ocre_classes?: number;
+}
+
+export interface ServerState {
+  configured: boolean;
+  error?: string;
+  documents?: number | null;
+  previous?: boolean;
+  previous_note?: string | null;
+  publishing?: boolean;
 }

@@ -18,6 +18,7 @@ import yaml
 from backend.app.ingestion import inputs
 from backend.app.ingestion.cli import add_parser
 from backend.app.ingestion.control import IngestError
+from backend.app.ingestion import rules
 from backend.app.ingestion.rules import Choices, Facts, decide, large_ontology
 from backend.app.ingestion.stages import stage_names
 from backend.app.services import supervised
@@ -59,13 +60,26 @@ def test_this_run_comes_before_the_settings_and_those_before_the_rules() -> None
 
 
 def test_guided_asks_both_questions_and_decides_neither() -> None:
+    here = rules.LOCAL
     d = choose(ASK)
-    assert d.questions == ["ontology_mode", "corpus"] and "corpus" not in d.values
-    assert choose(ASK, Choices(ontology_mode="keep")).questions == []
-    d = choose(ASK, Choices(ontology_mode="prune-expand", corpus="subset"))
+    assert d.questions == ["ontology_mode", "corpus", "where"] and "corpus" not in d.values
+    assert choose(ASK, Choices(ontology_mode="keep", where=here)).questions == []
+    d = choose(ASK, Choices(ontology_mode="prune-expand", corpus="subset", where=here))
     assert d.questions == ["confirm_prune_from_subset"]
-    assert not choose(ASK, Choices("prune-expand", "subset", subset_with_prune_confirmed=True)).questions
+    assert not choose(ASK, Choices("prune-expand", "subset", subset_with_prune_confirmed=True, where=here)).questions
     assert choose(told=Choices("prune-expand", "subset")).questions == ["confirm_prune_from_subset"]
+
+
+def test_step_11_where_the_graph_is_used() -> None:
+    """GUIDED asks; CHOOSE FOR ME says this computer only (publishing is the user's decision)."""
+    assert "where" in choose(ASK).questions
+    d = choose()
+    assert d.values["where"] == rules.LOCAL and d.record[-1]["source"] == "rule"
+    d = choose(ASK, Choices(ontology_mode="keep", where=rules.SERVER))
+    assert d.values["where"] == rules.SERVER and not d.questions
+    assert choose(ASK, Choices(where=rules.SERVER), documents=0).values["where"] == rules.SERVER  # no documents too
+    with pytest.raises(ValueError):
+        choose(told=Choices(where="the moon"))
 
 
 def test_pdf_tables_are_off_and_mined_only_for_financial_documents() -> None:

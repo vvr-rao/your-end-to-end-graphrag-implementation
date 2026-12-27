@@ -12,6 +12,7 @@ from typing import Any
 KEEP, EXPAND, PRUNE = "keep", "expand-only", "prune-expand"
 FULL, SUBSET = "full", "subset"
 GUIDED, CHOOSE_FOR_ME = "guided", "choose-for-me"
+LOCAL, SERVER = "this computer", "this computer and a server"  # where the graph will be used
 
 
 @dataclass
@@ -32,6 +33,7 @@ class Choices:
     corpus: str | None = None
     pdf_tables: bool | None = None
     subset_with_prune_confirmed: bool = False
+    where: str | None = None
 
 
 @dataclass
@@ -62,6 +64,7 @@ def decide(mode: str, facts: Facts, told: Choices, settings: dict[str, Any]) -> 
         d.set("classes_from_tables", not keep, "rule", "Keep was chosen" if keep else "classes the tables need are added")
         d.set("pdf_tables", False, "rule", "there are no PDFs")
         d.set("table_mining", False, "rule", "there are no PDFs")
+        _where(d, mode, told, settings)
         return d
 
     if (value := told.ontology_mode) or (value := saved.get("ontology_mode")):
@@ -101,7 +104,21 @@ def decide(mode: str, facts: Facts, told: Choices, settings: dict[str, Any]) -> 
 
     if chosen == EXPAND:
         d.warnings += large_ontology(facts, limits)
+    _where(d, mode, told, settings)
     return d
+
+
+def _where(d: Decisions, mode: str, told: Choices, settings: dict[str, Any]) -> None:
+    """GUIDED step 11. A graph also used on a server must fit that server's
+    database: its quota then counts (server.quota_mb), not this computer's."""
+    if told.where:
+        if told.where not in (LOCAL, SERVER):
+            raise ValueError(f"unknown place {told.where!r}")
+        d.set("where", told.where, "this run", "chosen by the user")
+    elif mode == CHOOSE_FOR_ME:
+        d.set("where", LOCAL, "rule", "publishing to a server is your decision, after the run")
+    else:
+        d.questions.append("where")
 
 
 # Measured on two local databases: 15 KB per class with its indexes.

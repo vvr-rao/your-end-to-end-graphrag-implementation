@@ -207,6 +207,10 @@ export const ingestion = {
   start: (o: import("./ingestTypes").StartRequest) => ingest<{ run: string }>("/runs", post(o)),
   runs: () => ingest<import("./ingestTypes").RunRow[]>("/runs"),
   run: (id: string) => ingest<import("./ingestTypes").RunDetail>(`/runs/${id}`),
+  server: () => ingest<import("./ingestTypes").ServerState>("/server"),
+  publish: (id: string, body: { dry_run: boolean; replace_in_place: boolean; private_confirmed: boolean }) =>
+    ingest<import("./ingestTypes").PublishAnswer>(`/runs/${id}/publish`, post(body)),
+  serverRollback: () => ingest<{ output: string }>("/server/rollback", post({})),
   act: (id: string, action: string, body?: Record<string, unknown>) =>
     ingest<{ output?: string; started?: boolean }>(`/runs/${id}/${action}`, post(body)),
   ontology: (id: string, q: string, newOnly: boolean, offset = 0, limit = 200) =>

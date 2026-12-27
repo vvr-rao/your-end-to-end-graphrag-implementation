@@ -137,6 +137,8 @@ class World:
 
     def start(self, *args: Any, ontology: bool = True) -> int:
         source = ["--ontology", DATA / "trials_ontology.zip"] if ontology else []
+        if "--choose-for-me" not in args and "--where" not in args:
+            args = (*args, "--where", "local")  # GUIDED step 11
         return self.ingest("start", *(["--documents", self.documents] if self.documents else []), *source, "--output-dir", self.tmp / "out", *args)
 
     def alone(self, *args: Any) -> int:
@@ -367,7 +369,7 @@ class Short(World):
         self.fresh()
         asyncio.run(migrated())
         self.patch.setattr("backend.app.ingestion.cli.stage_names", lambda plan: steps)
-        choices = ["--ontology-mode", "expand-only", "--corpus", "full", "--no-cost-limit"] if guided else [
+        choices = ["--ontology-mode", "expand-only", "--corpus", "full", "--where", "local", "--no-cost-limit"] if guided else [
             "--choose-for-me", "--max-cost-usd", 1, "--accept-ontologies"]
         return self.start("--ontology-folder", self.merged, *choices, *args, ontology=False)
 

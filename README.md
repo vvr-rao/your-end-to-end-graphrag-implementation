@@ -1306,6 +1306,24 @@ The judges run on the `judge_*` models in `config/models.yaml` (`gpt-6.1-terra` 
 
 ### 11. Deploy to Render
 
+#### Publish a local graph to the server (`ingest publish-to-server`)
+
+Build and check a graph on this computer, then send it to the server's database (the Supabase behind Render). In `.env`, set `YEGI_SERVER_DATABASE_URL` to the server's **session pooler** address (port 5432), then `docker compose up -d`. Only the ingestion service reads it; it is never shown, logged or saved. Then use the **Publish to a server** panel on a finished run's page, or:
+
+```bash
+docker compose run --rm ingestion ingest publish-to-server --dry-run   # what would be sent, its size, every check
+docker compose run --rm ingestion ingest publish-to-server             # asks you to type "publish"
+docker compose run --rm ingestion ingest server-rollback               # the graph from before the last publish
+```
+
+- **Checks first**, nothing written if one fails: an encrypted connection, the same migration version and embedding model on both sides, pgvector and pg_trgm on the server, every table's side known, the size within `server.quota_mb` (Settings → Server, 500 MB by default) with `server.room_share` free, and the OCRe confirmation when the graph has OCRe classes.
+- **A backup first**: the server's whole `graphrag` schema, into `backups/` (gitignored). It holds the server's conversations and saved answers: personal data. Keep it private.
+- **Graph tables only**: the graph is loaded beside the live one (schema `graphrag_incoming`), counted and checked there, given the old schema's owner and grants, then one short transaction switches the schemas and moves CHAT's tables (conversations, saved answers, CHAT settings) into the new one. They are never copied or rewritten. The switch waits at most `server.lock_timeout_seconds` for a query, `server.lock_attempts` times, then gives up with nothing changed.
+- **CHAT on the server** keeps answering while the copy loads, notices the new graph on its next question and renews its connections. The replaced graph is kept for Roll back (`server-rollback`, or the button), until the next publish.
+- **When two copies do not fit**, the publish is refused unless you choose **replace in place** (`--replace-in-place`): CHAT pauses, the old graph tables are dropped and the new ones loaded. The way back is then `ingest restore-server-backup backups/<file>.dump`.
+- The yes is yours: there is no `--yes`. Without a terminal (a script, a skill) the write is refused; type the command yourself, or use the button.
+- GUIDED step 11, **Where will this graph be used** (this computer only / this computer and a server), makes a run respect the server's quota; CHOOSE FOR ME uses this computer only.
+
 Two services on Render: a Docker web service (FastAPI + MCP at `/mcp`) and a static site (the React UI). Postgres stays external at Supabase. One CLI command, plus a one-time GitHub App install.
 
 #### One-time GitHub App install

@@ -999,3 +999,76 @@ test("the test set list says which JSON files were skipped and why", async ({ pa
   await page.getByText("1 JSON file was not listed: see why").click();
   await expect(page.getByText("not a test set: no questions list")).toBeVisible();
 });
+
+// --- M8: where the graph is used, and publishing it to a server -------------------------
+
+test("GUIDED step 11 asks where the graph will be used", async ({ page }) => {
+  const m = await mock(page);
+  m.ingest["POST /plan"] = (_r, _u, body) => {
+    const b = body as Record<string, unknown>;
+    if (!b.where) {
+      return { questions: [{ key: "where", flag: "--where", options: ["local", "server"],
+        text: "Where will this graph be used?\n  local   this computer only\n  server  this computer and a server" }] };
+    }
+    return { plan: { files_count: 3 }, stages: ["x"], estimate_lines: [], saved_limit: null,
+      decisions: [{ choice: "where", value: "this computer and a server", source: "this run", why: "chosen by the user" }] };
+  };
+  await withToken(page);
+  await page.goto("/ingest/new");
+  await page.getByRole("radio", { name: "GUIDED" }).click();
+  await page.getByRole("button", { name: "Make the plan" }).click();
+  const questions = page.getByRole("region", { name: "Questions" });
+  await questions.getByLabel("Where will this graph be used?").selectOption("server");
+  await page.getByRole("button", { name: /Make the plan/ }).click();
+  const plan = page.getByRole("region", { name: "Plan" });
+  await expect(plan.getByText("Where the graph will be used")).toBeVisible();
+  expect(m.calls.filter((c) => c.path === "/plan").at(-1)!.body).toMatchObject({ where: "server" });
+});
+
+test("a finished run is published only after its checks and the user's yes", async ({ page }) => {
+  const m = await mock(page);
+  const done = { ...RUN, status: "completed", problem: null, plan: {}, stages: [] };
+  m.ingest["GET /runs/{id}"] = () => done;
+  m.ingest["GET /server"] = () => ({ configured: true, documents: 4, previous: false, publishing: false });
+  const sent: Record<string, unknown>[] = [];
+  m.ingest["POST /runs/{id}/publish"] = (_r, _u, body) => {
+    const b = body as Record<string, unknown>;
+    sent.push(b);
+    if (b.dry_run) {
+      return { text: "Publish to the server: what would be sent\n  From: this computer's graph (13 graph tables, 9.1 MB)\n"
+        + "  1. A backup of the server's whole graphrag schema is saved to /backups ... personal data.\n\nAll checks passed.",
+        refusals: [], started: false, ocre_classes: 0 };
+    }
+    return { text: "", refusals: [], started: true };
+  };
+  await withToken(page);
+  await page.goto(`/ingest/runs/${RUN.id}`);
+  const panel = page.getByRole("region", { name: "Publish to a server" });
+  await expect(panel.getByText("The server now has 4 documents in its graph")).toBeVisible();
+  await expect(panel.getByRole("button", { name: "Publish to the server" })).toHaveCount(0); // checks first
+  await panel.getByRole("button", { name: "Check what would be sent" }).click();
+  await expect(panel.getByLabel("What would be sent")).toContainText("personal data");
+  page.once("dialog", (d) => d.accept());
+  await panel.getByRole("button", { name: "Publish to the server" }).click();
+  await expect(panel.getByText(/Publishing: its steps appear/)).toBeVisible();
+  expect(sent.map((b) => b.dry_run)).toEqual([true, false]);
+  expect(JSON.stringify(m.calls)).not.toMatch(/postgres(ql)?:\/\//); // the address never reaches the browser
+});
+
+test("a refused check offers no Publish button, and no server says how to set one", async ({ page }) => {
+  const m = await mock(page);
+  m.ingest["GET /runs/{id}"] = () => ({ ...RUN, status: "completed", problem: null, plan: {}, stages: [] });
+  m.ingest["GET /server"] = () => ({ configured: true, documents: 4, previous: true, publishing: false });
+  m.ingest["POST /runs/{id}/publish"] = () => ({ text: "Refused, nothing will be written to the server:\n  - two copies do not fit",
+    refusals: ["two copies do not fit"], started: false, ocre_classes: 0 });
+  await withToken(page);
+  await page.goto(`/ingest/runs/${RUN.id}`);
+  const panel = page.getByRole("region", { name: "Publish to a server" });
+  await expect(panel.getByRole("button", { name: "Roll back the server" })).toBeVisible();
+  await panel.getByRole("button", { name: "Check what would be sent" }).click();
+  await expect(panel.getByLabel("What would be sent")).toContainText("two copies do not fit");
+  await expect(panel.getByRole("button", { name: "Publish to the server" })).toHaveCount(0);
+  m.ingest["GET /server"] = () => ({ configured: false });
+  await page.reload();
+  await expect(panel.getByText("YEGI_SERVER_DATABASE_URL")).toBeVisible();
+});

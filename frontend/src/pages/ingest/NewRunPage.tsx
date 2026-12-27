@@ -17,6 +17,7 @@ const LABEL: Record<string, string> = {
   pdf_tables: "Tables inside PDFs",
   table_mining: "Table mining (financial documents)",
   classes_from_tables: "Classes for the data tables",
+  where: "Where the graph will be used",
 };
 
 /** A new run. CHOOSE FOR ME decides what it can and stops where it must ask;
