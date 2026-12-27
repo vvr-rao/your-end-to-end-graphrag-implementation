@@ -577,7 +577,7 @@ async def _privileges(con: asyncpg.Connection, schema: str) -> dict[str, Any]:
     ns = await con.fetchrow("SELECT nspowner::regrole::text AS owner, nspacl::text[] AS acl FROM pg_namespace "
                             "WHERE nspname = $1", schema)
     tables = await con.fetch(
-        "SELECT relname, relowner::regrole::text AS owner, relacl::text[] AS acl, relkind FROM pg_class "
+        "SELECT relname, relowner::regrole::text AS owner, relacl::text[] AS acl, relkind::text AS relkind FROM pg_class "
         "WHERE relnamespace = to_regnamespace($1) AND relkind IN ('r', 'p', 'S')", schema)
     defaults = await con.fetch(
         "SELECT defaclrole::regrole::text AS role, defaclobjtype AS kind, defaclacl::text[] AS acl FROM pg_default_acl "
@@ -621,7 +621,7 @@ async def _apply_privileges(con: asyncpg.Connection, old: dict[str, Any], schema
     graph_acls = [v["acl"] for k, v in old["tables"].items() if k not in CHAT_TABLES and v["kind"] != "S"]
     if graph_acls:
         common = max(graph_acls, key=graph_acls.count)
-    for r in await con.fetch("SELECT relname, relkind FROM pg_class WHERE relnamespace = to_regnamespace($1) "
+    for r in await con.fetch("SELECT relname, relkind::text AS relkind FROM pg_class WHERE relnamespace = to_regnamespace($1) "
                              "AND relkind IN ('r', 'p', 'S')", schema):
         name, kind = r["relname"], r["relkind"]
         before = old["tables"].get(name, {})

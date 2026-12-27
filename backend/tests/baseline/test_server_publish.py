@@ -295,6 +295,17 @@ def test_the_new_graph_has_the_old_owner_and_grants(world: dict[str, Any]) -> No
     n, same_owner = run(as_reader())
     assert n == 3 and same_owner
 
+    async def kinds() -> dict[str, Any]:
+        con = await asyncpg.connect(_url(SERVER))
+        try:
+            return (await sp._privileges(con, "graphrag"))["tables"]
+        finally:
+            await con.close()
+    # The driver returns pg_class.relkind as bytes; a sequence read as a table was
+    # given ALTER TABLE ... OWNER, refused when listed before its table.
+    seen = run(kinds())
+    assert seen["graph_version_state_id_seq"]["kind"] == "S" and seen["documents"]["kind"] == "r"
+
 
 async def _conversation_by_reader(con: asyncpg.Connection) -> None:
     await con.execute("INSERT INTO graphrag.conversations (id, conversation_identifier) VALUES ($1, $2)",
