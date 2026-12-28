@@ -22,14 +22,14 @@ from fastapi.responses import JSONResponse
 from starlette.middleware.base import BaseHTTPMiddleware
 
 from backend.app.api.middleware.auth import guarded
+from backend.app.core import token_check
 from backend.app.core.config import get_settings
-from backend.app.core.token_check import refuse_weak_token
 from backend.app.ingestion.api import clean_upload_parts, router
 
 
 @asynccontextmanager
 async def _lifespan(_app: FastAPI):
-    refuse_weak_token(get_settings().bearer_token, "INGESTION")
+    token_check.stop_if_weak(get_settings().bearer_token, "INGESTION")
     clean_upload_parts()  # what uploads cut off by a stop or a crash left
     yield
 

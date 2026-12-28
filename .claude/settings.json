@@ -79,7 +79,9 @@
       "Bash(docker compose exec * bash)",
       "Bash(docker compose exec * bash -c*)",
       "Bash(docker compose exec * /bin/*)",
-      "Bash(*new_token.py*)"
+      "Bash(*new_token.py*)",
+      "Bash(* ingest delete-document *--hard*)",
+      "Bash(* ingest delete-table*)"
     ],
     "allow": [
       "Bash(docker compose exec ingestion ingest *)",
@@ -94,8 +96,6 @@
       "Bash(* ingest start*)",
       "Bash(* ingest resume*)",
       "Bash(* ingest approve*)",
-      "Bash(* ingest delete-document * --hard*)",
-      "Bash(* ingest delete-table *)",
       "Bash(* ingest cancel*)",
       "Bash(* ingest rollback*)"
     ]

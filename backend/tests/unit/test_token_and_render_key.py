@@ -55,6 +55,13 @@ def test_chat_and_ingestion_refuse_to_start(module, monkeypatch):
     from backend.app.core.config import get_settings
 
     app = importlib.import_module(module).app
+    said = []
+
+    def stop(message):  # in place of os._exit, which would end pytest
+        said.append(message)
+        raise tc.WeakTokenError(message)
+
+    monkeypatch.setattr(tc, "_exit", stop)
     monkeypatch.setenv("BEARER_TOKEN", "replace-me-with-a-strong-random-token")
     get_settings.cache_clear()
     try:
@@ -62,6 +69,21 @@ def test_chat_and_ingestion_refuse_to_start(module, monkeypatch):
             pass
     finally:
         get_settings.cache_clear()
+    assert len(said) == 1 and "will not start" in said[0] and "placeholder" in said[0]
+
+
+def test_the_refusal_is_one_message_without_a_traceback(tmp_path):
+    """The real server process: the message alone on stderr, exit code 78."""
+    import os
+    import subprocess
+    import sys
+
+    env = os.environ | {"BEARER_TOKEN": "short", "PYTHONPATH": str(ROOT) + os.pathsep + os.environ.get("PYTHONPATH", "")}
+    done = subprocess.run([sys.executable, "-m", "uvicorn", "backend.app.main:app", "--port", "0"], cwd=ROOT, env=env,
+                          capture_output=True, text=True, timeout=120)
+    assert done.returncode == tc.EXIT_CONFIG, done.stderr[-2000:]
+    assert "CHAT will not start: BEARER_TOKEN in .env is 5 characters long" in done.stderr
+    assert "Traceback" not in done.stderr and "WeakTokenError" not in done.stderr
 
 
 def _new_token():
@@ -307,3 +329,13 @@ def test_two_clients_behind_one_proxy_are_told_apart(monkeypatch):
         assert ok.status_code == 200  # the guesser is blocked, not everyone behind the proxy
     finally:
         get_settings.cache_clear()
+
+
+@pytest.mark.parametrize(("path", "ignored"), [
+    (".env", True), (".env.old", True), (".env.bak", True), (".env-backup", True), ("prod.env", True),
+    ("sub/.env.local", True), (".env.example", False)])
+def test_every_env_file_but_the_example_is_ignored(path, ignored):
+    import subprocess
+
+    done = subprocess.run(["git", "check-ignore", "-q", "--no-index", path], cwd=ROOT)
+    assert (done.returncode == 0) is ignored, path

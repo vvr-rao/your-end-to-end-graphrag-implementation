@@ -55,12 +55,15 @@ Restore it later (no model calls):
 ## Delete a document for good
 
 Irreversible: what only this document supports is removed and it cannot be
-restored. Show the effects first, with `--hard`:
+restored. **Only the user deletes for good**, in the browser or their own
+terminal: this project's settings deny it to Claude Code. Show the effects first
+(free, allowed):
 `docker compose exec ingestion ingest document-impact <iri> --hard`
-Relay them, say plainly that this cannot be undone, and only after the user's yes:
+Relay them, say plainly that this cannot be undone, then hand it over: the
+browser's Documents page → the document → **Delete for good** (tick the box), or
+in their own terminal (not here):
 `docker compose exec ingestion ingest delete-document <iri> --hard`
-(Claude Code asks the user to allow this command: it is set to ask in this
-project's settings.)
+Never try to run it from here, in any form.
 
 ## Replace a document with a new version
 
@@ -69,10 +72,12 @@ run (Add documents).
 
 ## Data tables
 
-Effects first: `docker compose exec ingestion ingest table-impact <name>`; after the
-user's yes: `docker compose exec ingestion ingest delete-table <name>` (its
-metadata and links go too; the file is never touched). Loading it again is a new
-run with the tables folder.
+Effects first (free, allowed): `docker compose exec ingestion ingest table-impact <name>`.
+Deleting a table is permanent, so **only the user does it**, in the browser (Data
+tables → the table → Delete) or in their own terminal (not here; denied to Claude
+Code): `docker compose exec ingestion ingest delete-table <name>` (its metadata and
+links go too; the file is never touched). Loading it again is a new run with the
+tables folder.
 
 ## On the server
 

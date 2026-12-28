@@ -253,7 +253,7 @@ def test_claude_code_permissions():
     assert "Bash(docker compose run --rm ingestion ingest *)" in rules["allow"]
     for denied in ("Bash(docker compose down -v*)", "Bash(docker volume rm *)", "Bash(*--yes*)", "Read(.env)"):
         assert denied in rules["deny"], denied
-    assert any("--hard" in r for r in rules["ask"])
+    assert not any("--hard" in r or "delete-table" in r for r in rules["ask"] + rules["allow"])
     for name in ("setup", "run-ingestion", "manage-documents"):  # the skills that drive the engine
         text = (ROOT / ".claude" / "skills" / name / "SKILL.md").read_text(encoding="utf-8")
         assert "--yes" not in text.replace("Never add `--yes`", ""), name
@@ -306,6 +306,18 @@ def test_paid_ingest_commands_ask_first_and_the_plan_does_not():
                  "ontology-file r1"):
         assert _decision(rules, base + free) == "allow", free
     assert _decision(rules, "uv run python -m backend.app.cli ingest start --documents d --core-only") == "ask"
+
+
+def test_permanent_deletions_are_only_the_users():
+    rules = json.loads((ROOT / ".claude" / "settings.json").read_text(encoding="utf-8"))["permissions"]
+    base = "docker compose exec ingestion ingest "
+    for command in (base + "delete-document https://x#doc --hard", base + "delete-document --hard https://x#doc",
+                    base + "delete-table prices", "docker compose run --rm ingestion ingest delete-table prices",
+                    "uv run python -m backend.app.cli ingest delete-document https://x#doc --hard"):
+        assert _decision(rules, command) == "deny", command
+    assert _decision(rules, base + "delete-document https://x#doc") == "allow"  # removing (soft) can be undone
+    for free in ("document-impact https://x#doc --hard", "table-impact prices"):
+        assert _decision(rules, base + free) == "allow", free
 
 
 def test_plan_is_start_dry_run(monkeypatch):

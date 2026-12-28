@@ -26,15 +26,15 @@ from backend.app.api import conversations as conv_routes
 from backend.app.api import settings as settings_routes
 from backend.app.api.middleware.auth import BearerAuthMiddleware
 from backend.app.api.middleware.updating import GraphUpdatingMiddleware
+from backend.app.core import token_check
 from backend.app.core.config import get_settings
-from backend.app.core.token_check import refuse_weak_token
 from backend.app.services.saved_sources import finish_deletions
 from backend.app.services.schema_check import check_schema, last_status
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    refuse_weak_token(get_settings().bearer_token, "CHAT")
+    token_check.stop_if_weak(get_settings().bearer_token, "CHAT")
     await check_schema()
     # A hard delete that stopped halfway must not leave text in saved answers.
     try:

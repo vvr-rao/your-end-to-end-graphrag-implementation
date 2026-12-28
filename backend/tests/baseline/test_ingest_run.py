@@ -142,7 +142,14 @@ class World:
         return self.ingest("start", *(["--documents", self.documents] if self.documents else []), *source, "--output-dir", self.tmp / "out", *args)
 
     def alone(self, *args: Any) -> int:
-        return self.start("--choose-for-me", "--max-cost-usd", 1, "--accept-ontologies", *args)
+        return self.approving(self.start("--choose-for-me", "--max-cost-usd", 1, "--accept-ontologies", *args))
+
+    def approving(self, code: int) -> int:
+        """A person approves each review the run stops at: with CHOOSE FOR ME too,
+        only the ontology reviews pass alone (--accept-ontologies)."""
+        while code == 3 and (r := self.run())["status"] == "awaiting user" and (r["problem"] or {}).get("kind") == "review":
+            code = self.ingest("approve", r["id"])
+        return code
 
     def control(self, sql: str, **args: Any) -> list[dict[str, Any]]:
         from backend.app.ingestion.control import Control
@@ -355,7 +362,8 @@ class Short(World):
     """A run that has only the given steps, on an ontology made before, in a
     database that is migrated. Steps take seconds instead of minutes."""
 
-    def begin(self, steps: list[str], *args: Any, guided: bool = False) -> int:
+    def begin(self, steps: list[str], *args: Any, guided: bool = False, approve: bool = True,
+              accept: bool = True) -> int:
         from sqlalchemy import text
 
         from backend.app.ingestion.databases import admin
@@ -370,8 +378,9 @@ class Short(World):
         asyncio.run(migrated())
         self.patch.setattr("backend.app.ingestion.cli.stage_names", lambda plan: steps)
         choices = ["--ontology-mode", "expand-only", "--corpus", "full", "--where", "local", "--no-cost-limit"] if guided else [
-            "--choose-for-me", "--max-cost-usd", 1, "--accept-ontologies"]
-        return self.start("--ontology-folder", self.merged, *choices, *args, ontology=False)
+            "--choose-for-me", "--max-cost-usd", 1, *(["--accept-ontologies"] if accept else [])]
+        code = self.start("--ontology-folder", self.merged, *choices, *args, ontology=False)
+        return code if guided or not approve else self.approving(code)
 
     @property
     def merged(self) -> Path:
@@ -820,6 +829,34 @@ def test_a_rejected_test_is_discarded_and_run_again(short: Short) -> None:
     assert short.ingest("approve") == 0
     _finished_once(short)
     assert short.ingest("reject-test") == 1  # only while its review is waiting
+
+
+def test_choose_for_me_waits_at_the_test_review_and_the_log_says_who_approved(short: Short,
+                                                                             monkeypatch: pytest.MonkeyPatch) -> None:
+    """Every review waits for a person, also with CHOOSE FOR ME (only the ontology
+    reviews pass alone, with --accept-ontologies). The run log names who approved."""
+    assert short.begin(["review-merged-ontology", *TESTED], approve=False) == 3
+    run = short.run()
+    assert run["problem"]["stage"] == "review-test"
+    events = [e["message"] for e in short.control("SELECT message, stage FROM events WHERE run_id = :r", r=run["id"])]
+    assert any(m.startswith("passed without a person: --accept-ontologies") for m in events)
+    monkeypatch.setenv("YEGI_ACTION_FROM", "browser")  # as the ingestion service marks the browser's commands
+    assert short.ingest("approve", run["id"]) == 0
+    said = {s["name"]: (s["result"] or {}) for s in short.control(
+        "SELECT name, result FROM stages WHERE run_id = :r", r=run["id"])}
+    assert "approved by the user, in the browser" in json.dumps(said["review-test"])
+    assert "passed without a person" in json.dumps(said["review-merged-ontology"])
+    assert any(e["message"] == "approved by the user, in the browser" for e in short.control(
+        "SELECT message FROM events WHERE run_id = :r AND stage = 'review-test'", r=run["id"]))
+
+
+def test_without_accept_ontologies_choose_for_me_waits_at_every_review(short: Short) -> None:
+    assert short.begin(["review-merged-ontology"], approve=False, accept=False) == 3
+    assert short.run()["problem"]["stage"] == "review-merged-ontology"
+    assert short.ingest("approve") == 0
+    said = short.control("SELECT result FROM stages WHERE run_id = :r AND name = 'review-merged-ontology'",
+                         r=short.run()["id"])[0]["result"]
+    assert "with `ingest` (a terminal or Claude Code)" in json.dumps(said)
 
 
 def test_a_test_made_with_other_settings_is_never_continued_from(short: Short) -> None:

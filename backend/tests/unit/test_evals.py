@@ -187,6 +187,25 @@ def test_a_row_scores_gold_and_keeps_round_one():
     assert "test set demo" in text
 
 
+def test_an_answer_in_a_data_table_result_counts_as_recalled():
+    """Answer recall reads the data-table results that returned rows too (a
+    correct table answer used to count 0); an empty lookup does not count."""
+    c = uuid.uuid4()
+    res = SimpleNamespace(answer="Norvane had 128 sites.", retrieval_run_id=None, parsed={}, evidence=[
+        {"kind": "chunk", "node_id": c, "rank": 1},
+        {"kind": "sql_result", "rank": 2, "row_count": 1, "text": "sites_by_sponsor: Norvane | 128"},
+        {"kind": "sql_result", "rank": 3, "row_count": 0, "text": "value check: 999 not in the table"}])
+    t = trace_from_result("Q?", res)
+    assert t["table_texts"] == ["sites_by_sponsor: Norvane | 128"]
+    tq = TestQuestion(id="q1", question="Q?", answer_strings=["128"])
+    row = _row(t, tq, {}, {}, {}, {}, 10, {str(c): "a passage about something else"})
+    assert row["answers"]["answer_recall"] == 1.0 and row["answers"]["answer_rank"] == 2
+    missing = _row(t | {"table_texts": []}, tq, {}, {}, {}, {}, 10, {str(c): "a passage about something else"})
+    assert missing["answers"]["answer_recall"] == 0.0
+    nothing = TestQuestion(id="q2", question="Q?", answer_strings=["999"])
+    assert _row(t, nothing, {}, {}, {}, {}, 10, {str(c): ""})["answers"]["answer_recall"] == 0.0
+
+
 def test_a_question_without_gold_is_left_out_of_the_means():
     row = _row({"question": "Q?"}, None, {}, {}, {}, {}, 10)
     s = _summary([row], 10, None)

@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import logging
 import os
+import sys
 import threading
 import time
 
@@ -44,12 +45,27 @@ class WeakTokenError(RuntimeError):
 
 
 def refuse_weak_token(token: str | None, who: str) -> None:
-    """Stop `who` (CHAT or INGESTION, at startup) with what to do: one plain line
-    in the container's log, then the error that stops the server."""
+    """Raise WeakTokenError, saying what to do, when `who` must not use this token."""
     if problem := token_problem(token):
-        message = f"{who} will not start: {problem} {MAKE_ONE}"
-        log.error(message)
-        raise WeakTokenError(message)
+        raise WeakTokenError(f"{who} will not start: {problem} {MAKE_ONE}")
+
+
+EXIT_CONFIG = 78  # sysexits EX_CONFIG: a setting is wrong
+
+
+def stop_if_weak(token: str | None, who: str) -> None:
+    """At startup (CHAT and INGESTION): with a weak token, one plain line on
+    stderr and the process ends, with no traceback from the server around it."""
+    try:
+        refuse_weak_token(token, who)
+    except WeakTokenError as exc:
+        _exit(str(exc))
+
+
+def _exit(message: str) -> None:
+    sys.stderr.write(message + "\n")
+    sys.stderr.flush()
+    os._exit(EXIT_CONFIG)
 
 
 # --- wrong tokens on a server --------------------------------------------------

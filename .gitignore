@@ -2,13 +2,12 @@
 CLAUDE.local.md
 
 # Environment + real config (use .example versions as templates)
+# Every .env file anywhere (they hold keys), except the shipped example.
 .env
-.env.local
-.env.*.local
-.env.bak*
-.env-bak*
-.env-backup
-.env.backup
+.env.*
+.env-*
+*.env
+!.env.example
 config/config.yaml
 config/models.yaml
 config/*.bak

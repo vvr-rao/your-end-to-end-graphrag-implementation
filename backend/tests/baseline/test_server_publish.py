@@ -16,6 +16,7 @@ import asyncio
 import os
 import re
 import shutil
+import subprocess
 import uuid
 from pathlib import Path
 from typing import Any
@@ -173,6 +174,23 @@ def test_publish_replaces_the_graph_only(world: dict[str, Any]) -> None:
     assert kept["documents"] == 1 and kept["conversations"] is None  # CHAT's tables moved, not copied
     assert result.backup and result.backup.exists() and result.backup.parent == world["backups"]
     assert {"pre-data", "data", "post-data", "switch"} <= set(result.seconds)
+
+
+def test_a_second_publish_backs_up_the_older_roll_back_copy_first(world: dict[str, Any]) -> None:
+    """The backup of graphrag does not hold graphrag_previous: the dry run says so,
+    and the publish saves it to a file of its own before deleting it."""
+    _publish(world, [])  # now graphrag_previous holds the server's first graph (1 document)
+    report = run(sp.inspect(world["server"], sp.Options(quota_mb=10_000), local=world["local"]))
+    text = "\n".join(report.lines)
+    assert "is deleted first. It is NOT in the backup of step 1" in text
+    lines: list[str] = []
+    _publish(world, lines)
+    saved = sorted(world["backups"].glob("server-graphrag_previous-*.dump"))
+    assert len(saved) == 1 and saved[0].stat().st_size > 0
+    said = "\n".join(lines)
+    assert said.index("Backup of the graph kept for Roll back saved") < said.index("The graph kept for Roll back was deleted")
+    listed = subprocess.run(["pg_restore", "--list", str(saved[0])], capture_output=True, text=True, check=True).stdout
+    assert "graphrag_previous" in listed and "documents" in listed
 
 
 async def _deleted(name: str) -> list[str]:

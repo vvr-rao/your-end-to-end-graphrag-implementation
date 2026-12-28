@@ -423,6 +423,13 @@ export function NewRunPage() {
               ))}
             </ul>
           )}
+          {!!plan.review_lines?.length && (
+            <ul className="text-sm text-stone-700 list-disc pl-5" aria-label="Reviews">
+              {plan.review_lines.map((w) => (
+                <li key={w}>{w}</li>
+              ))}
+            </ul>
+          )}
           {!!plan.warnings?.length && (
             <ul className="text-sm text-amber-800 list-disc pl-5">
               {plan.warnings.map((w) => (

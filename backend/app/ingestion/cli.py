@@ -28,7 +28,7 @@ from backend.app.core.config import (
 )
 from backend.app.ingestion import cli_skill, concurrency, databases, estimates, inputs, keys, readiness, rules
 from backend.app.ingestion.control import Control, IngestError, LeaseLost, cost_figures, cost_text, new_run_id
-from backend.app.ingestion.engine import Engine, cancel, roll_back, settings_for_runs
+from backend.app.ingestion.engine import ONTOLOGY_REVIEWS, Engine, cancel, roll_back, settings_for_runs
 from backend.app.ingestion.gpu_steps import gpu_plan
 from backend.app.ingestion.stages import classes_in, stage_names, statistics_lines
 from backend.app.services.prices import is_rented, without_price
@@ -163,6 +163,9 @@ def _start_args(s: Any, *, plan: bool) -> None:
     s.add_argument("--run-id", help=argparse.SUPPRESS)  # the ingestion service names the run it starts
     s.add_argument("--yes", action="store_true", help="Do not ask before starting.")
     cli_skill.add_detach(s)
+
+ACTION_FROM = "YEGI_ACTION_FROM"  # set to "browser" by the ingestion service
+
 
 def _dollars(value: str) -> float:
     if not 0 < (usd := float(value)) < float("inf"):
@@ -318,6 +321,7 @@ async def _start(args: argparse.Namespace) -> int:
             args.result = {"plan": {k: v for k, v in plan.items() if k not in ("files", "sources")} | {
                                "files_count": len(plan["files"])},
                            "stages": names, "warnings": decisions.warnings, "no_copy": reason,
+                           "review_lines": _review_lines(plan, names),
                            "decisions": decisions.record,
                            "estimate_lines": estimates.lines(plan["estimate"], plan["max_cost_usd"], _stage_limits())
                            if plan.get("estimate") else [],
@@ -705,6 +709,19 @@ def _stage_limits() -> dict[str, float]:
     return {k: float(v) for k, v in (settings_for_runs().get("stage_limits_usd") or {}).items()}
 
 
+def _review_lines(plan: dict[str, Any], names: list[str]) -> list[str]:
+    """Which reviews the run stops at: the engine's rule (Engine._passes_alone)."""
+    reviews = [n for n in names if n.startswith("review-")]
+    alone = [n for n in reviews if plan.get("accept_ontologies") and plan["mode"] == rules.CHOOSE_FOR_ME
+             and n in ONTOLOGY_REVIEWS]
+    out = []
+    if waits := [n for n in reviews if n not in alone]:
+        out.append("Reviews: the run stops and waits for you at " + ", ".join(waits) + " (also with CHOOSE FOR ME).")
+    if alone:
+        out.append("Passed without you (--accept-ontologies; the run log says so): " + ", ".join(alone) + ".")
+    return out
+
+
 def _show_plan(plan: dict[str, Any], decisions: rules.Decisions, names: list[str], no_copy: str | None) -> None:
     print("\nChoices:")
     for d in decisions.record:
@@ -712,6 +729,8 @@ def _show_plan(plan: dict[str, Any], decisions: rules.Decisions, names: list[str
     if plan["data_tables"]:
         print(f"  data tables: {plan['data_tables']}")
     print("Steps: " + ", ".join(n for n in names if not n.startswith("test: ")))
+    for line in _review_lines(plan, names):
+        print(line)
     if no_copy:
         print(f"CHAT will be stopped while the graph is written: {no_copy}, so there can be no working copy, "
               "no separate test and no rollback.")
@@ -875,6 +894,14 @@ async def _preview_again(args: argparse.Namespace) -> int:
     return await _with_run(args, use)
 
 
+def _who() -> str:
+    """Who gave an approval, as the run log says it: the ingestion service marks
+    the commands it starts for the browser; anything else was typed (by the user,
+    or by Claude Code after the user's yes)."""
+    return ("the user, in the browser" if os.environ.get(ACTION_FROM) == "browser"
+            else "the user, with `ingest` (a terminal or Claude Code)")
+
+
 async def _approve(args: argparse.Namespace) -> int:
     async def use(control: Control, run: dict[str, Any]) -> int:
         problem = run["problem"] or {}
@@ -886,11 +913,11 @@ async def _approve(args: argparse.Namespace) -> int:
         if problem["kind"] == "gpu":
             return await _approve_gpu(control, run, args)
         if problem["kind"] == "pause":
-            await control.approve(run["id"], stage, "pause", by="the user")
+            await control.approve(run["id"], stage, "pause", by=_who())
             return await _work(control, run["id"])
         await _review_edits(control, run, stage, args.apply_edits)
         engine = Engine(control, await control.run(run["id"]))
-        await control.approve(run["id"], stage, engine.subject_of(stage)[0], by="the user")
+        await control.approve(run["id"], stage, engine.subject_of(stage)[0], by=_who())
         return await _work(control, run["id"])
 
     return await _with_run(args, use)
@@ -901,7 +928,7 @@ async def _reject_test(args: argparse.Namespace) -> int:
         problem = run["problem"] or {}
         if run["status"] != "awaiting user" or problem.get("stage") != "review-test" or run["leased"]:
             raise IngestError(f"Run {run['id']} is not waiting for the review of its test ({run['status']}).")
-        await control.approve(run["id"], "review-test", "test", by="the user", decision="rejected")
+        await control.approve(run["id"], "review-test", "test", by=_who(), decision="rejected")
         await control.update(run["id"], state={"retest": "you rejected its results"})
         return await _work(control, run["id"])
 
@@ -915,7 +942,7 @@ async def _approve_while_waiting(control: Control, run: dict[str, Any], args: ar
     # The waiting session claims the same row when its time is up: one of the two wins.
     won = await control.one("UPDATE runs SET problem = problem - 'gpu_wait_until' WHERE id = :r "
                             "AND problem ? 'gpu_wait_until' RETURNING id", r=run["id"])
-    await control.approve(run["id"], stage, subject, by="the user")
+    await control.approve(run["id"], stage, subject, by=_who())
     print("Approved. The running session continues with the GPU." if won else
           f"Approved, but the GPU was just released. Continue with `ingest resume {run['id']}` when that session ends.")
     return 0
@@ -942,7 +969,7 @@ async def _approve_gpu(control: Control, run: dict[str, Any], args: argparse.Nam
     print("\n".join(terms_lines(t)))
     if sys.stdin.isatty() and not _yes("\nRent this GPU?"):
         return NEEDS_USER
-    await Rentals(control, {}).approve(run["id"], t, by="the user")
+    await Rentals(control, {}).approve(run["id"], t, by=_who())
     return await _work(control, run["id"])
 
 

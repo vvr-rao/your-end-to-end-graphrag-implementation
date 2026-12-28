@@ -1020,7 +1020,7 @@ async def act(run_id: str, action: str, body: ActionRequest | None = None) -> di
     if action in LONG:
         await _keys_ready(await _run_models(run_id), resuming=action == "resume")
         log = _runs_dir() / "ui" / run_id / "actions.log"
-        process = _spawn(_cli(*args), log)
+        process = _spawn(_cli(*args), log, {"YEGI_ACTION_FROM": "browser"})  # the run log names who approved
         for _ in range(6):  # most refusals come at once: show them
             await asyncio.sleep(0.5)
             if process.poll() is not None:

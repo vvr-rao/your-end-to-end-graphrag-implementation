@@ -420,7 +420,11 @@ async def inspect(t: Target, opts: Options, *, local: Target | None = None) -> R
           "personal data. Keep it private, delete it when you no longer need it.")
     step = iter(range(2, 10))
     if previous:
-        r.say(f"  {next(step)}. The graph kept for Roll back ({prev_when or 'an earlier publish'}) is deleted first.")
+        r.say(f"  {next(step)}. The graph kept for Roll back ({prev_when or 'an earlier publish'}, "
+              f"{_mb(prev_bytes)}) is deleted first. It is NOT in the backup of step 1 (that holds {SCHEMA} only), so "
+              f"it is first saved to a file of its own in {backups_dir()} (server-{PREVIOUS}-<time>.dump). After "
+              "that, Roll back gives back only the graph CHAT uses now; the older one is in that file "
+              "(pg_restore puts it back as its own schema).")
     if keep_old:
         r.say(f"  {next(step)}. The graph tables are loaded beside the current graph and checked; CHAT keeps answering.")
         r.say(f"  {next(step)}. One short switch: the new graph is used, the current one is kept for Roll back. "
@@ -812,6 +816,25 @@ async def backup(t: Target, say: Callable[[str], None]) -> Path:
     return path
 
 
+async def backup_previous(t: Target, say: Callable[[str], None]) -> Path:
+    """The graph kept for Roll back (graphrag_previous), in a file of its own,
+    before a publish deletes it: the backup of graphrag does not hold it."""
+    folder = backups_dir()
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / f"server-{PREVIOUS}-{datetime.now(UTC).strftime('%Y%m%dT%H%M%SZ')}.dump"
+    began = time.monotonic()
+    await _tool(["pg_dump", "-Fc", "-n", PREVIOUS, "-f", str(path)], t)
+    with contextlib.suppress(OSError):
+        path.chmod(0o600)
+    listed = await _tool(["pg_restore", "--list", str(path)], t)
+    if b"TABLE" not in listed:
+        raise IngestError(f"The backup {path.name} of the graph kept for Roll back could not be read back; "
+                          "nothing was changed on the server.")
+    say(f"Backup of the graph kept for Roll back saved: {path} ({_mb(path.stat().st_size)}, "
+        f"{time.monotonic() - began:.0f} s).")
+    return path
+
+
 async def _dump_local(local: Target, folder: Path) -> Path:
     path = folder / "graph.dump"
     args = ["pg_dump", "-Fc", "-n", SCHEMA, "-f", str(path)] + [f"--exclude-table={SCHEMA}.{t}" for t in CHAT_TABLES]
@@ -882,8 +905,10 @@ async def publish(opts: Options, *, say: Callable[[str], None], source: Path | N
                 dump = await _dump_local(local, work) if source is None else source
                 note(f"Graph to send: {_mb(dump.stat().st_size)} compressed.")
                 if report.facts["previous"]:
+                    doing = "backing up the graph kept for Roll back"
+                    await backup_previous(t, note)
                     await con.execute(f"DROP SCHEMA {PREVIOUS} CASCADE")
-                    note("The graph kept for Roll back was deleted.")
+                    note("The graph kept for Roll back was deleted (its backup is above).")
                 paused = False
                 try:
                     if opts.replace_in_place:

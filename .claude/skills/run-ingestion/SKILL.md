@@ -76,7 +76,10 @@ Then run the plan (Step 3) with `--choose-for-me --core-only` (or their ontology
 file) and relay its **Choices** lines as they are: each choice with its value and
 its reason ("rule: ..."), as the browser shows them. The user may change any of
 them (add that choice's flag and plan again). The reviews and the publish still
-wait for the user's yes: CHOOSE FOR ME decides settings, never an approval.
+wait for the user's yes: CHOOSE FOR ME decides settings, never an approval. The
+run stops at every review, the test review included; the plan's "Reviews:" line
+lists them. Only `--accept-ontologies`, if the user asks for it in so many words,
+lets the ontology reviews pass without them (the plan and the run log say so).
 
 **GUIDED**: ask the questions below in this order, one or two at a time, with the
 trade-off of each choice. Each answer becomes a flag of `ingest start`.
@@ -181,7 +184,11 @@ what it waits for. Relay it and wait for the user's decision:
 | Billed or not (a reply never came) | Whether the provider billed it | `ingest resolve <run> --charged` or `--not-charged` |
 
 A review can also be done in the browser at any time; then `ingest status` shows
-the run going on. Stopped or failed runs: relay the reason; continue with
+the run going on. **Who approved a review is in the run, not a guess:** each
+review step in `ingest status <run>` says "approved by the user, in the browser",
+"approved by the user, with `ingest` (a terminal or Claude Code)" or "passed
+without a person: <why>". Relay those words; never say how a review was approved
+from anything else. Stopped or failed runs: relay the reason; continue with
 `ingest resume <run> --detach` once the user agrees (a key or folder problem is
 fixed first). To stop: `ingest pause <run>` (after the replies being written) or
 `ingest cancel <run>` (ends it; the graph CHAT uses stays as it was).
