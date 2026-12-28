@@ -20,7 +20,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from backend.app.core.config import get_settings
-from backend.app.db.engine import get_conversation_engine
+from backend.app.db.engine import get_conversation_engine, get_engine
 
 log = logging.getLogger(__name__)
 
@@ -38,10 +38,60 @@ class GraphUpdating(Exception):
         super().__init__(reason or "The knowledge graph is being updated.")
 
 
+# The graph schema CHAT's connections last read. A publish to a server switches
+# schemas, not databases (ingestion/server_publish.py): the new `graphrag` is
+# another schema with the same name, so open connections and their prepared
+# statements are dropped when it changes.
+_graph_schema: int | None = None
+_IDENTITY = text("SELECT CAST(to_regnamespace('graphrag') AS oid), to_regclass('graphrag.chat_status') IS NOT NULL")
+
+
+async def check_graph_identity() -> None:
+    """On a server (no separate conversations database): a new graph since the
+    last request resets CHAT's connections; a paused one (replace in place) is
+    told to retry."""
+    global _graph_schema
+    engine = get_engine()
+    async with engine.connect() as con:
+        schema, has_status = (await con.execute(_IDENTITY)).one()
+        status = (await con.execute(_STATUS)).one() if has_status else None
+        await con.rollback()
+    if _graph_schema is not None and schema != _graph_schema:
+        log.warning("the graph was replaced on the server: CHAT's database connections are renewed")
+        await engine.dispose()
+        from backend.app.db import embedding_guard
+        embedding_guard._verified.clear()  # checked again against the new graph
+        for reset in _ON_NEW_GRAPH:
+            reset()
+    _graph_schema = schema
+    if status and status[0]:
+        raise GraphUpdating(status[1], status[2])
+
+
+_ON_NEW_GRAPH: list = []  # cache resets run when the graph changes under CHAT
+
+
+def on_new_graph(reset) -> None:  # type: ignore[no-untyped-def]
+    _ON_NEW_GRAPH.append(reset)
+
+
+def shares_graph_database() -> bool:
+    """Conversations in the graph's own database (Render + Supabase): a publish
+    switches the graph under CHAT, so each question checks the graph's identity."""
+    s = get_settings()
+    return not s.conversations_database_url or s.conversations_database_url == s.database_url
+
+
 @asynccontextmanager
 async def answering() -> AsyncIterator[None]:
     """Hold off a replacement of the graph while a request reads it."""
-    if not get_settings().conversations_database_url:
+    if shares_graph_database():
+        try:
+            await check_graph_identity()
+        except GraphUpdating:
+            raise
+        except Exception as exc:  # unreachable database: the request reports it itself
+            log.error("the graph database did not answer: %s", type(exc).__name__)
         yield
         return
     con, got = None, False

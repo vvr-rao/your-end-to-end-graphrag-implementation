@@ -57,7 +57,7 @@ from pydantic import BaseModel, Field
 from backend.app.core.config import REPO_ROOT, app_config_path, config_file, get_settings, models_config_path
 from backend.app.core.files import atomic_write_json, atomic_write_text
 from backend.app.ingestion import ui_words
-from backend.app.ingestion.control import Control, new_run_id
+from backend.app.ingestion.control import Control, IngestError, new_run_id
 from backend.app.services import ui_settings
 
 router = APIRouter()
@@ -234,6 +234,8 @@ class RunOptions(BaseModel):
     ontology_folder: str | None = Field(None, description="A version folder in output_ontologies (its name).")
     ontology_mode: Literal["keep", "expand-only", "prune-expand"] | None = None
     corpus: Literal["full", "subset"] | None = None
+    where: Literal["local", "server"] | None = Field(
+        None, description="GUIDED step 11: this computer only, or this computer and a server.")
     confirm_prune_from_subset: bool = False
     outlier_sigma: float | None = Field(None, gt=0, le=10)
     pdf_tables: bool | None = None
@@ -303,7 +305,8 @@ def _start_args(o: RunOptions) -> list[str]:
         args += ["--ontology-folder", str(_ontology_folder(o.ontology_folder))]
     if o.mode == "choose-for-me":
         args.append("--choose-for-me")
-    for flag, value in (("--ontology-mode", o.ontology_mode), ("--corpus", o.corpus), ("--outlier-sigma", o.outlier_sigma)):
+    for flag, value in (("--ontology-mode", o.ontology_mode), ("--corpus", o.corpus), ("--outlier-sigma", o.outlier_sigma),
+                        ("--where", o.where)):
         if value is not None:
             args += [flag, str(value)]
     if o.pdf_tables is not None:
@@ -871,6 +874,120 @@ async def _run_models(run_id: str) -> dict[str, Any]:
         raise HTTPException(status.HTTP_404_NOT_FOUND, f"There is no run {run_id}.")
     path = Path(row["folder"]) / "models.yaml"
     return (yaml.safe_load(path.read_text(encoding="utf-8")) or {}) if path.exists() else get_settings().models_config
+
+
+# --- routes: publish to a server ------------------------------------------------------
+#
+# The address is in .env (YEGI_SERVER_DATABASE_URL), read by this service only,
+# and never returned. A publish runs here, in the background: its lines go to
+# the run's events and log. The button is the user's yes.
+
+class PublishRequest(BaseModel):
+    dry_run: bool = True
+    replace_in_place: bool = False
+    private_confirmed: bool = False
+
+
+_publishing: set[asyncio.Task] = set()
+
+
+def _publish_refused(exc: Exception) -> HTTPException:
+    from backend.app.ingestion.server_publish import scrub
+    return HTTPException(status.HTTP_409_CONFLICT, ui_words.for_ui(scrub(str(exc))))
+
+
+@router.get("/server")
+async def server_state() -> dict[str, Any]:
+    from backend.app.ingestion import server_publish as sp
+    try:
+        out = await sp.status()
+    except IngestError as exc:
+        return {"configured": True, "error": sp.scrub(str(exc))}
+    out["publishing"] = any(not t.done() for t in _publishing)
+    return out
+
+
+@router.post("/runs/{run_id}/publish")
+async def publish_run(run_id: str, body: PublishRequest) -> dict[str, Any]:
+    from backend.app.ingestion import publishing
+    from backend.app.ingestion import server_publish as sp
+
+    if any(not t.done() for t in _publishing):
+        raise HTTPException(status.HTTP_409_CONFLICT, "A publish is already running.")
+    control = await Control.open()
+    try:
+        run = await publishing.graph_run(control, run_id)
+        config = ui_settings.effective_config(_base_config(), await _stored(control))
+        opts = sp.options_for(run["plan"] if run else None, config, replace_in_place=body.replace_in_place,
+                              private_confirmed=body.private_confirmed)
+        report = await publishing.dry_run(control, run, opts)
+    except IngestError as exc:
+        await control.close()
+        raise _publish_refused(exc) from None
+    if body.dry_run or report.refusals:
+        await control.close()
+        return {"text": report.text(), "refusals": report.refusals, "started": False,
+                "ocre_classes": (report.facts.get("local") or {}).get("ocre_classes", 0)}
+
+    async def work() -> None:
+        try:
+            await publishing.publish(control, run, opts)
+        except BaseException:  # recorded in the run's events by publishing.publish
+            pass
+        finally:
+            await control.close()
+
+    task = asyncio.create_task(work())
+    _publishing.add(task)
+    task.add_done_callback(_publishing.discard)
+    return {"text": report.text(), "refusals": [], "started": True}
+
+
+@router.post("/server/rollback")
+async def server_rollback() -> dict[str, Any]:
+    from backend.app.ingestion import publishing
+
+    if any(not t.done() for t in _publishing):
+        raise HTTPException(status.HTTP_409_CONFLICT, "A publish is running.")
+    control = await Control.open()
+    lines: list[str] = []
+    try:
+        run = await publishing.graph_run(control, None)
+        await publishing.roll_back(control, run, echo=lines.append)
+    except IngestError as exc:
+        raise _publish_refused(exc) from None
+    finally:
+        await control.close()
+    return {"output": "\n".join(lines)}
+
+
+@router.get("/server/check")
+async def server_check() -> dict[str, Any]:
+    """The server's state and what to do (Settings -> Ingestion -> Server). Never the address."""
+    from backend.app.ingestion import server_publish as sp
+
+    return await sp.check_server()
+
+
+class PrepareRequest(BaseModel):
+    confirmed: bool = False
+
+
+@router.post("/server/prepare")
+async def server_prepare(body: PrepareRequest) -> dict[str, Any]:
+    """Create or migrate YEGI's tables on the server: only with the user's yes."""
+    from backend.app.ingestion import server_publish as sp
+
+    if not body.confirmed:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Preparing the server needs your yes.")
+    if any(not t.done() for t in _publishing):
+        raise HTTPException(status.HTTP_409_CONFLICT, "A publish is running.")
+    lines: list[str] = []
+    try:
+        state = await sp.prepare_server(say=lines.append)
+    except IngestError as exc:
+        raise _publish_refused(exc) from None
+    return state | {"output": "\n".join(lines)}
 
 
 @router.post("/runs/{run_id}/{action}")

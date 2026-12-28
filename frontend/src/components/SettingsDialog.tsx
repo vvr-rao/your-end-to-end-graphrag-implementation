@@ -16,6 +16,7 @@ import {
 } from "../api/client";
 import { CONNECTION_CHANGED, useDeployment } from "../lib/deployment";
 import { KeysPanel } from "./PresetKeys";
+import { ServerPanel } from "./ServerPanel";
 
 type Tab = "connection" | "chat" | "ingestion";
 
@@ -171,6 +172,7 @@ function IngestionSettings() {
   return (
     <div className="space-y-5">
       <KeysPanel />
+      <ServerPanel />
       <SettingsForm
         query={q}
         save={ingestion.saveSettings}

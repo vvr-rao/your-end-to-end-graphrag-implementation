@@ -35,6 +35,8 @@ jobs:
           --health-interval 5s --health-timeout 5s --health-retries 20
     env:
       ONTOLOGY_BUILD_TEST_DSN: postgresql://yegi:yegi@localhost:5432/yegi_ci_test
+      YEGI_TEST_POOLER_SESSION_DSN: postgresql://yegi:yegi@127.0.0.1:6432/yegi_publish_server_test
+      YEGI_TEST_POOLER_TX_DSN: postgresql://yegi:yegi@127.0.0.1:6433/yegi_publish_server_test
     steps:
       - uses: actions/checkout@v4
 
@@ -53,6 +55,21 @@ jobs:
       # tokenizer files are fetched first.
       - name: Download tokenizer files
         run: uv run --python ${{ matrix.python-version }} python -m backend.tests.prepare
+
+      # Publish to a server (backend/tests/baseline/test_server_publish.py): the
+      # Postgres 17 client tools, and PgBouncer in session and transaction mode in
+      # front of the service database, as Supabase's pooler is.
+      - name: Postgres 17 client tools and two PgBouncers
+        run: |
+          sudo apt-get install -y -q postgresql-common
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -y -q postgresql-client-17
+          echo "/usr/lib/postgresql/17/bin" >> "$GITHUB_PATH"
+          for m in session:6432 transaction:6433; do
+            docker run -d --name "pgbouncer-${m%%:*}" --network host -e DB_HOST=127.0.0.1 -e DB_USER=yegi \
+              -e DB_PASSWORD=yegi -e AUTH_TYPE=scram-sha-256 -e POOL_MODE="${m%%:*}" -e LISTEN_PORT="${m##*:}" \
+              -e LISTEN_ADDR=127.0.0.1 -e MAX_PREPARED_STATEMENTS=200 edoburu/pgbouncer:v1.24.1-p1
+          done
 
       - name: Migrate the test database
         env:
@@ -231,6 +248,7 @@ jobs:
           backend/tests/unit/test_key_check.py
           backend/tests/unit/test_ui_words.py
           backend/tests/unit/test_tables_and_limits.py
+          backend/tests/unit/test_server_publish_unit.py
           backend/tests/unit/test_nothing_left_after_the_test_run.py
           backend/tests/unit/test_alias_mining.py
           backend/tests/unit/test_alias_judge.py

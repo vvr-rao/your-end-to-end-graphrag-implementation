@@ -73,7 +73,23 @@ COPY docker/licenses /licenses
 RUN python /licenses/third_party_notices.py --image chat --out /THIRD_PARTY_NOTICES \
       --site-packages /opt/venv/lib/python3.12/site-packages --dpkg /var/lib/dpkg/status --yegi-code /app
 
-FROM app AS ingestion-notices
+# The Postgres 17 client tools (pg_dump, pg_restore, psql), from the PostgreSQL
+# project's Debian repository: `ingest publish-to-server` dumps the local graph and
+# loads it into a server, and backs the server up first. Debian's own client (15)
+# cannot dump a Postgres 17 database.
+FROM app AS ingestion-base
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ca-certificates curl \
+ && install -d /usr/share/postgresql-common/pgdg \
+ && curl -fsSL -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc \
+ && echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt bookworm-pgdg main" \
+      > /etc/apt/sources.list.d/pgdg.list \
+ && apt-get update \
+ && apt-get install -y --no-install-recommends postgresql-client-17 \
+ && apt-get purge -y curl && apt-get autoremove -y \
+ && rm -rf /var/lib/apt/lists/*
+
+FROM ingestion-base AS ingestion-notices
 COPY --from=ingestion-packages /opt/venv /opt/venv
 COPY scripts ./scripts
 COPY docker/licenses /licenses
@@ -81,7 +97,7 @@ RUN python /licenses/third_party_notices.py --image ingestion --out /THIRD_PARTY
       --site-packages /opt/venv/lib/python3.12/site-packages --dpkg /var/lib/dpkg/status --yegi-code /app
 
 # --- INGESTION ----------------------------------------------------------------
-FROM app AS ingestion
+FROM ingestion-base AS ingestion
 COPY --from=ingestion-packages /opt/venv /opt/venv
 COPY --from=ingestion-notices /THIRD_PARTY_NOTICES ./
 COPY scripts ./scripts

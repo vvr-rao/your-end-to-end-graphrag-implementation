@@ -3,7 +3,7 @@ import { useParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, CheckCircle2, Circle, Loader2, PauseCircle, XCircle } from "lucide-react";
 import { errorText, ingestion } from "../../api/client";
-import type { RunDetail } from "../../api/ingestTypes";
+import type { PublishAnswer, RunDetail } from "../../api/ingestTypes";
 import { OntologyReview } from "./OntologyReview";
 
 const FINAL = new Set(["completed", "completed with warnings", "cancelled", "not started"]);
@@ -165,6 +165,7 @@ export function RunPage() {
       {!!r.plan.testset && r.stages.some((s) => s.name === "eval-questions" && s.status.startsWith("completed")) && (
         <EvaluationResults run={r} />
       )}
+      {r.status.startsWith("completed") && <PublishToServer run={r} />}
       <section className="card" aria-label="Events">
         <h2 className="font-semibold mb-2">What happened</h2>
         <ul className="text-sm space-y-1 max-h-80 overflow-y-auto">
@@ -688,6 +689,112 @@ function ProblemPanel({ run }: { run: RunDetail }) {
         </div>
       )}
       <Said said={said} />
+    </section>
+  );
+}
+
+/** Publish this run's graph to the server in YEGI_SERVER_DATABASE_URL (.env):
+ * first what would be sent and the checks, then the user's own yes. */
+function PublishToServer({ run }: { run: RunDetail }) {
+  const client = useQueryClient();
+  const server = useQuery({ queryKey: ["server"], queryFn: ingestion.server, retry: false, refetchInterval: 15_000 });
+  const [report, setReport] = useState<PublishAnswer | null>(null);
+  const [inPlace, setInPlace] = useState(false);
+  const [privateOk, setPrivateOk] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [said, setSaid] = useState<{ ok: boolean; text: string } | null>(null);
+  if (!server.data) return null;
+  if (!server.data.configured) {
+    return (
+      <section className="card space-y-1" aria-label="Publish to a server">
+        <h2 className="font-semibold">Publish to a server</h2>
+        <p className="text-sm text-stone-600">
+          To use this graph on a server (such as Render with Supabase), put the server's database address in .env as{" "}
+          <code>YEGI_SERVER_DATABASE_URL</code>, run <code>docker compose up -d</code>, then reload this page.
+          Settings → Ingestion → Server checks the server and says exactly what to do.
+        </p>
+      </section>
+    );
+  }
+  const ask = async (dryRun: boolean) => {
+    setBusy(true);
+    setSaid(null);
+    try {
+      const r = await ingestion.publish(run.id, { dry_run: dryRun, replace_in_place: inPlace, private_confirmed: privateOk });
+      setReport(r);
+      if (r.started) setSaid({ ok: true, text: "Publishing: its steps appear under What happened." });
+    } catch (e) {
+      setSaid({ ok: false, text: errorText(e) });
+    } finally {
+      setBusy(false);
+      client.invalidateQueries({ queryKey: ["run", run.id] });
+      client.invalidateQueries({ queryKey: ["server"] });
+    }
+  };
+  const rollBack = async () => {
+    if (!window.confirm("Switch CHAT on the server back to its earlier graph? The newer one is kept.")) return;
+    setBusy(true);
+    try {
+      const r = await ingestion.serverRollback();
+      setSaid({ ok: true, text: r.output });
+    } catch (e) {
+      setSaid({ ok: false, text: errorText(e) });
+    } finally {
+      setBusy(false);
+      client.invalidateQueries({ queryKey: ["server"] });
+    }
+  };
+  const checked = !!report && !report.started;
+  const ready = checked && report.refusals.length === 0;
+  const ocre = (report?.ocre_classes ?? 0) > 0;
+  return (
+    <section className="card space-y-3" aria-label="Publish to a server">
+      <h2 className="font-semibold">Publish to a server</h2>
+      {server.data.error ? (
+        <p className="text-sm text-rose-700">{server.data.error}</p>
+      ) : (
+        <p className="text-sm text-stone-600">
+          The server now has {server.data.documents ?? "no"} documents in its graph
+          {server.data.previous ? "; an earlier graph is kept for Roll back" : ""}.
+        </p>
+      )}
+      <label className="flex items-center gap-2 text-sm">
+        <input type="checkbox" checked={inPlace} onChange={(e) => { setInPlace(e.target.checked); setReport(null); }} />
+        Replace in place (only when two copies do not fit: CHAT pauses, and Roll back is a restore of the backup)
+      </label>
+      <div className="flex flex-wrap items-center gap-2">
+        <button className="btn" disabled={busy || server.data.publishing} onClick={() => ask(true)}>
+          Check what would be sent
+        </button>
+        {server.data.previous && (
+          <button className="btn" disabled={busy || server.data.publishing} onClick={rollBack}>
+            Roll back the server
+          </button>
+        )}
+      </div>
+      {report && <pre className="text-xs whitespace-pre-wrap bg-stone-50 rounded p-2" aria-label="What would be sent">{report.text}</pre>}
+      {checked && ocre && (
+        <label className="flex items-start gap-2 text-sm text-rose-800">
+          <input type="checkbox" checked={privateOk} onChange={(e) => { setPrivateOk(e.target.checked); setReport(null); }} />
+          Only I and people I trust with a private copy can use this deployment, and its token is not shared publicly.
+        </label>
+      )}
+      {ready && (
+        <div className="space-y-2 rounded border border-amber-300 bg-amber-50 p-3">
+          <p className="text-sm">
+            Publishing writes to the server: it backs the server up first (the backup holds its conversations), then
+            replaces its graph. Its conversations, saved answers and CHAT settings stay.
+          </p>
+          <button
+            className="btn-primary"
+            disabled={busy}
+            onClick={() => window.confirm("Publish this graph to the server now?") && ask(false)}
+          >
+            Publish to the server
+          </button>
+        </div>
+      )}
+      {said && <pre className={`text-xs whitespace-pre-wrap ${said.ok ? "text-emerald-800" : "text-rose-700"}`}>{said.text}</pre>}
     </section>
   );
 }

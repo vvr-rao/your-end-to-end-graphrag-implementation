@@ -149,6 +149,14 @@ CONTROL: list[str] = [
       not_offered jsonb NOT NULL DEFAULT '[]', fingerprint text NOT NULL DEFAULT '',
       checked_at timestamptz NOT NULL DEFAULT now());
     """,
+    # Each publish to a server, roll back and restore of a server backup
+    # (ingestion/server_publish.py). Never the server's address.
+    """
+    CREATE TABLE publishes (
+      id bigserial PRIMARY KEY, run_id text, action text NOT NULL, status text NOT NULL,
+      dry_run boolean NOT NULL DEFAULT false, report text, backup text, seconds jsonb NOT NULL DEFAULT '{}',
+      started_at timestamptz NOT NULL DEFAULT now(), finished_at timestamptz);
+    """,
 ]
 
 

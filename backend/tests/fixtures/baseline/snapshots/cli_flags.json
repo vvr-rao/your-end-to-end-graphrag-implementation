@@ -1716,6 +1716,7 @@
       "required": false
      }
     },
+    "prepare-server": {},
     "preview-again": {
      "--outlier-sigma": {
       "action": "StoreAction",
@@ -1723,6 +1724,29 @@
       "default": "None",
       "nargs": "None",
       "required": true
+     },
+     "run": {
+      "action": "StoreAction",
+      "choices": null,
+      "default": "None",
+      "nargs": "?",
+      "required": false
+     }
+    },
+    "publish-to-server": {
+     "--dry-run": {
+      "action": "StoreTrueAction",
+      "choices": null,
+      "default": "False",
+      "nargs": "0",
+      "required": false
+     },
+     "--replace-in-place": {
+      "action": "StoreTrueAction",
+      "choices": null,
+      "default": "False",
+      "nargs": "0",
+      "required": false
      },
      "run": {
       "action": "StoreAction",
@@ -1755,6 +1779,36 @@
       "default": "False",
       "nargs": "0",
       "required": false
+     },
+     "run": {
+      "action": "StoreAction",
+      "choices": null,
+      "default": "None",
+      "nargs": "?",
+      "required": false
+     }
+    },
+    "restore-server-backup": {
+     "--dry-run": {
+      "action": "StoreTrueAction",
+      "choices": null,
+      "default": "False",
+      "nargs": "0",
+      "required": false
+     },
+     "--replace-in-place": {
+      "action": "StoreTrueAction",
+      "choices": null,
+      "default": "False",
+      "nargs": "0",
+      "required": false
+     },
+     "backup": {
+      "action": "StoreAction",
+      "choices": null,
+      "default": "None",
+      "nargs": "None",
+      "required": true
      },
      "run": {
       "action": "StoreAction",
@@ -1808,6 +1862,16 @@
       "default": "None",
       "nargs": "None",
       "required": true
+     }
+    },
+    "server-check": {},
+    "server-rollback": {
+     "run": {
+      "action": "StoreAction",
+      "choices": null,
+      "default": "None",
+      "nargs": "?",
+      "required": false
      }
     },
     "start": {
@@ -1982,6 +2046,16 @@
      "--testset": {
       "action": "StoreAction",
       "choices": null,
+      "default": "None",
+      "nargs": "None",
+      "required": false
+     },
+     "--where": {
+      "action": "StoreAction",
+      "choices": [
+       "local",
+       "server"
+      ],
       "default": "None",
       "nargs": "None",
       "required": false

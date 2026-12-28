@@ -1243,3 +1243,16 @@ embedding_profiles:
     qa.relationship_similarity: 0.77        # base 0.55 = top 2.3% of pairs
     qa.relation_class_seed_similarity: 0.68 # base 0.40 = top 11% of pairs
     qa.rerank_after_fusion: true            # base false; see lever test above
+
+# Publish to a server (`ingest publish-to-server`, the Publish button on a finished
+# run): the server's graph database, such as Supabase behind Render. Its address
+# is YEGI_SERVER_DATABASE_URL in .env. GUIDED step 11 ("this computer and a
+# server") makes a run respect quota_mb. The publish uses one session-pooler
+# connection plus one for the Postgres tools; CHAT on the server keeps its own
+# pin (database.pool_size + max_overflow above): Supabase free allows 15 in all.
+server:
+  quota_mb: 500            # the server database's size limit (Supabase free: 500 MB)
+  room_share: 0.2          # share of the quota kept free after a publish
+  lock_timeout_seconds: 3  # the switch waits this long for a query, then tries again...
+  lock_attempts: 5         # ...this many times, then gives up with the server unchanged
+  maintenance_work_mem: 64MB  # for building the vector index on the server

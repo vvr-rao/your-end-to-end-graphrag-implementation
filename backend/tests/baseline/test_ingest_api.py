@@ -79,7 +79,7 @@ def test_the_plan_lists_guided_questions_and_stores_nothing(short: Short, api: T
     asked = api.post("/plan", headers=AUTH, json=body).json()
     assert {q["flag"] for q in asked["questions"]} >= {"--ontology-mode"}, asked
     assert all(q["options"] for q in asked["questions"])
-    planned = api.post("/plan", headers=AUTH, json=body | {"ontology_mode": "expand-only", "corpus": "full"}).json()
+    planned = api.post("/plan", headers=AUTH, json=body | {"ontology_mode": "expand-only", "corpus": "full", "where": "local"}).json()
     assert "questions" not in planned, planned
     assert planned["plan"]["files_count"] == 3 and "review-expanded-ontology" in planned["stages"]
     assert planned["plan"]["ontology_mode"] == "expand-only"
@@ -166,7 +166,7 @@ def test_a_run_started_here_runs_on_its_own(short: Short, api: TestClient,  # no
 
     monkeypatch.setattr("backend.app.ingestion.api._output_dir", lambda: short.merged.parent.resolve())
     body = {"mode": "guided", "documents": "documents", "ontology": "folder", "ontology_folder": short.merged.name,
-            "ontology_mode": "expand-only", "corpus": "full", "max_cost_usd": 1}
+            "ontology_mode": "expand-only", "corpus": "full", "where": "local", "max_cost_usd": 1}
     _preset(api)
     r = api.post("/runs", headers=AUTH, json=body)
     assert r.status_code == 202, r.text
@@ -189,7 +189,7 @@ def test_plan_start_and_check_again_refuse_on_a_refused_key(short: Short, api: T
     names a key refused twice unchanged as the container's old value."""
     monkeypatch.setattr("backend.app.ingestion.api._output_dir", lambda: short.merged.parent.resolve())
     body = {"mode": "guided", "documents": "documents", "ontology": "folder", "ontology_folder": short.merged.name,
-            "ontology_mode": "expand-only", "corpus": "full"}
+            "ontology_mode": "expand-only", "corpus": "full", "where": "local"}
     _preset(api)
     short.fake.refuse_key = True
     refused = api.post("/plan", headers=AUTH, json=body)

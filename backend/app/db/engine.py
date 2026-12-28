@@ -164,8 +164,9 @@ def make_admin_engine(raw_dsn: str) -> AsyncEngine:
 @lru_cache(maxsize=1)
 def get_conversation_engine() -> AsyncEngine:
     """Where conversations are saved: their own database when one is set."""
-    dsn = get_settings().conversations_database_url
-    return make_small_engine(dsn) if dsn else get_engine()
+    settings = get_settings()
+    dsn = settings.conversations_database_url
+    return make_small_engine(dsn) if dsn and dsn != settings.database_url else get_engine()
 
 
 @lru_cache(maxsize=1)

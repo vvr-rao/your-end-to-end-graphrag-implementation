@@ -288,6 +288,10 @@ def _ingestion_settings(config: dict[str, Any], models: dict[str, Any] | None = 
         Setting("ingestion.gpu.review_idle_seconds", INGESTION, "integer", "GPU wait during a review (seconds)",
                 "While a review waits for you, a rented GPU waits this long, then is released (0: at once).",
                 low=0, high=3600, section="GPU"),
+        Setting("server.quota_mb", INGESTION, "number", "Server database size limit (MB)",
+                "For publishing to a server (YEGI_SERVER_DATABASE_URL in .env), such as Supabase: 500 on its free "
+                "tier. A publish keeps room_share of it free, and keeps the replaced graph for Roll back only when "
+                "both fit.", low=10, high=10**7, section="Server"),
         Setting("ingestion.log_level", INGESTION, "choice", "Log level of the steps",
                 "How much the steps' programs log. Empty: as today (warnings and errors only).",
                 options=LOG_LEVELS, section="Logs"),

@@ -64,6 +64,9 @@ def add_parser(sub: Any) -> None:
     s.add_argument("--tables", action=argparse.BooleanOptionalAction, default=None, help="Also read the tables in PDFs (paid).")
     s.add_argument("--financial", action="store_true", help="These are financial documents: with --tables, take classes from their tables too.")
     s.add_argument("--testset", type=Path, help="Questions to evaluate the finished graph with (paid).")
+    s.add_argument("--where", choices=["local", "server"],
+                   help="Where the graph will be used. local: this computer only. server: this computer and a server "
+                        "(its quota, server.quota_mb, then limits the graph; publish it with publish-to-server).")
     _add_limit(s, "The run pauses before it can cost more than this. Without it you are asked.")
     s.add_argument("--accept-ontologies", action="store_true",
                    help="With --choose-for-me: continue without your review of the ontology.")
@@ -111,6 +114,31 @@ def add_parser(sub: Any) -> None:
                                 "failure can then leave it billing past its limit.")
         if name == "preview-again":
             a.add_argument("--outlier-sigma", type=float, required=True)
+    pub = actions.add_parser(
+        "publish-to-server",
+        help="Send this computer's graph to the server in YEGI_SERVER_DATABASE_URL (such as the Supabase behind "
+             "Render). Checks first, backs the server up, loads beside its graph, then switches; its conversations "
+             "stay. Asks for your typed yes.")
+    pub.add_argument("run", nargs="?", help="A finished run; without it, the newest one.")
+    pub.add_argument("--dry-run", action="store_true", help="Show what would be sent, its size and the checks; "
+                                                            "nothing is written.")
+    pub.add_argument("--replace-in-place", action="store_true",
+                     help="When two copies do not fit: pause CHAT on the server and replace its graph in place. "
+                          "Roll back is then only a restore of the backup.")
+    back = actions.add_parser("server-rollback", help="Give CHAT on the server the graph from before the last publish. "
+                                                      "Asks for your typed yes.")
+    back.add_argument("run", nargs="?", help=argparse.SUPPRESS)
+    restore = actions.add_parser("restore-server-backup",
+                                 help="Put a server backup's graph back on the server (its conversations stay as they "
+                                      "are now). Asks for your typed yes.")
+    restore.add_argument("backup", type=Path, help="A file in backups/ made before a publish.")
+    restore.add_argument("--dry-run", action="store_true", help="Only the checks.")
+    restore.add_argument("--replace-in-place", action="store_true", help="As for publish-to-server.")
+    restore.add_argument("run", nargs="?", help=argparse.SUPPRESS)
+    actions.add_parser("server-check", help="Check the server set in .env (YEGI_SERVER_DATABASE_URL): its address, "
+                                            "password, extensions and migration, and say what to do. Writes nothing.")
+    actions.add_parser("prepare-server", help="Create or migrate YEGI's tables on the server (an older server is backed "
+                                              "up first). Asks for your typed yes.")
     p.set_defaults(func=run_command)
 
 
@@ -131,7 +159,10 @@ def run_command(args: argparse.Namespace) -> int:
         return _as_json(args)
     action = {"start": _start, "status": _status, "resume": _resume, "approve": _approve, "pause": _pause,
               "reject-test": _reject_test,
-              "preview-again": _preview_again, "cancel": _cancel, "resolve": _resolve, "rollback": _rollback}[args.action]
+              "preview-again": _preview_again, "cancel": _cancel, "resolve": _resolve, "rollback": _rollback,
+              "publish-to-server": _publish, "server-rollback": _server_rollback,
+              "restore-server-backup": _restore_backup, "server-check": _server_check,
+              "prepare-server": _prepare_server}[args.action]
     try:
         return asyncio.run(action(args))
     except IngestError as exc:
@@ -199,11 +230,15 @@ async def _start(args: argparse.Namespace) -> int:
     tables, table_files, tables_skipped = _tables(args.structured_data, not_tables, args.tables_txt)
     ontology, classes = _ontology(args)
     quota = settings_for_runs().get("database_quota_gb")
+    if getattr(args, "where", None) == "server":  # the server's database must hold it
+        server_quota_mb = float((config.get("server") or {}).get("quota_mb") or 500)
+        quota = min(quota or float("inf"), server_quota_mb / 1000)
     facts = rules.Facts(documents=figures["documents"], tokens_high=figures["tokens_high"], pdfs=figures["pdfs"],
                         tables=tables, source_classes=classes, quota_bytes=int(quota * 10**9) if quota else None,
                         financial=args.financial)
     told = rules.Choices(ontology_mode=rules.KEEP if args.current_ontology else args.ontology_mode, corpus=args.corpus,
-                         pdf_tables=args.tables, subset_with_prune_confirmed=args.confirm_prune_from_subset)
+                         pdf_tables=args.tables, subset_with_prune_confirmed=args.confirm_prune_from_subset,
+                         where={"local": rules.LOCAL, "server": rules.SERVER}.get(getattr(args, "where", None) or ""))
     decisions = _answered(mode, facts, told, config, listed=getattr(args, "json", False))
     if decisions.questions:  # --json: listed instead of asked
         args.result = {"questions": [{"key": q, "flag": _QUESTIONS[q][0], "text": _QUESTIONS[q][1],
@@ -237,7 +272,8 @@ async def _start(args: argparse.Namespace) -> int:
         "copy_database": reason is None, "test_run": test_run, "test_in_working_copy": in_work,
         "test_documents": few, "batch_size": int(settings_for_runs().get("batch_size", 100)),
         "testset": str(args.testset.resolve()) if args.testset else None, "max_cost_usd": cap,
-        "accept_ontologies": args.accept_ontologies, "output": str((args.output_dir / f"run-{run_id}").resolve())}
+        "accept_ontologies": args.accept_ontologies, "output": str((args.output_dir / f"run-{run_id}").resolve()),
+        "server": _server_limits(config) if decisions.values.get("where") == rules.SERVER else None}
     names = stage_names(plan)
     try:
         plan["estimate"] = estimates.estimate(plan, items, settings.models_config, await _past_costs(args.dry_run))
@@ -441,7 +477,24 @@ def _tables(folder: Path | None, not_tables: set[str], txt: bool) -> tuple[int, 
     return len(found.tables), files, [{"path": n, "reason": w} for n, w in found.skipped][:200]
 
 
+def _server_limits(config: dict[str, Any]) -> dict[str, Any]:
+    """What a graph also used on a server must respect: its quota, and the
+    connection pin CHAT there uses (database.pool_size + max_overflow, applied to
+    pooled servers such as Supabase)."""
+    server, db = config.get("server") or {}, config.get("database") or {}
+    return {"quota_mb": float(server.get("quota_mb") or 500), "room_share": float(server.get("room_share", 0.2)),
+            "chat_connections": int(db.get("pool_size") or 10) + int(db.get("max_overflow") or 2)}
+
+
 _QUESTIONS = {
+    "where": (
+        "--where",
+        "Where will this graph be used?\n"
+        "  local   this computer only\n"
+        "  server  this computer and a server (such as Render with Supabase): the server's quota then limits the "
+        "graph, and you publish it there after the run. Set the server up first: Settings -> Ingestion -> "
+        "Server (or `ingest server-check`) says what to do and can prepare it",
+        ["local", "server"]),
     "ontology_mode": (
         "--ontology-mode",
         "What should happen to the ontology?\n"
@@ -478,12 +531,111 @@ def _answered(mode: str, facts: rules.Facts, told: rules.Choices, config: dict[s
         answer = ""
         while answer not in options:
             answer = input(f"\n{text}\n[{' / '.join(options)}] ").strip().lower()
-        if question != "confirm_prune_from_subset":
+        if question == "where":
+            told.where = {"local": rules.LOCAL, "server": rules.SERVER}[answer]
+        elif question != "confirm_prune_from_subset":
             setattr(told, question, answer)
         elif answer == "yes":
             told.subset_with_prune_confirmed = True
         else:
             told.corpus = None
+
+
+def _typed(word: str, what: str) -> None:
+    """A write to the server needs the user's own yes: typed in a terminal, never a flag."""
+    if not sys.stdin.isatty():
+        raise IngestError(f"To {what}, this command needs your own yes, typed in a terminal: run the same command yourself "
+                          "(in Claude Code, type it with `!` in front), or use the button on the run page. Nothing was "
+                          "written to the server.")
+    if input(f"\nType {word} to {what}: ").strip().lower() != word:
+        raise IngestError("Not confirmed: nothing was written to the server.")
+
+
+async def _publish(args: argparse.Namespace, *, source: Path | None = None) -> int:
+    from backend.app.ingestion import publishing
+    from backend.app.ingestion import server_publish as sp
+
+    control = await Control.open()
+    try:
+        run = await publishing.graph_run(control, getattr(args, "run", None))
+        opts = sp.options_for(run["plan"] if run else None, replace_in_place=args.replace_in_place)
+        report = await publishing.dry_run(control, run, opts)
+        print(report.text())
+        ocre = (report.facts.get("local") or {}).get("ocre_classes", 0)
+        others = [r for r in report.refusals if "OCRe" not in r]
+        if args.dry_run or others:
+            if not args.dry_run:
+                print("\nNothing was written to the server.")
+            return 0 if args.dry_run else FAILED
+        if ocre:
+            print(f"\nThis graph has {ocre} OCRe classes, which may not be redistributed. Publish only if this is true: "
+                  "\"Only I and people I trust with a private copy can use this deployment, and its token is not shared "
+                  "publicly.\"")
+            _typed("private", "confirm that")
+            opts.private_confirmed = True
+        if source:
+            _typed("restore", "put the backup's graph back on the server")
+        else:
+            _typed("publish", "write to the server")
+        await publishing.publish(control, run, opts, echo=print, source=source)
+        return 0
+    finally:
+        await control.close()
+
+
+async def _restore_backup(args: argparse.Namespace) -> int:
+    path = args.backup
+    if not path.is_file():
+        raise IngestError(f"There is no backup file {path}.")
+    return await _publish(args, source=path.resolve())
+
+
+SERVER_STATE = {"no_address": "no address", "bad_address": "address not usable", "transaction_pooler":
+                "transaction pooler", "cannot_connect": "can't connect", "password_refused": "password refused",
+                "not_encrypted": "not encrypted", "missing_extensions": "missing extensions",
+                "not_migrated": "not prepared", "older": "older migration", "newer": "newer migration", "ok": "OK"}
+
+
+def _print_server(state: dict[str, Any]) -> None:
+    print(f"Server: {SERVER_STATE[state['state']]}")
+    if state.get("documents") is not None:
+        print(f"  {state['documents']:,} documents in its graph")
+    if state.get("extensions"):
+        print("  extensions: " + ", ".join(f"{k} in schema {v}" for k, v in state["extensions"].items()))
+    print(f"  {state['fix']}")
+
+
+async def _server_check(args: argparse.Namespace) -> int:
+    from backend.app.ingestion import server_publish as sp
+
+    state = await sp.check_server()
+    _print_server(state)
+    return 0 if state["state"] == "ok" else FAILED
+
+
+async def _prepare_server(args: argparse.Namespace) -> int:
+    from backend.app.ingestion import server_publish as sp
+
+    state = await sp.check_server()
+    _print_server(state)
+    if state["state"] not in ("not_migrated", "older"):
+        return 0 if state["state"] == "ok" else FAILED
+    _typed("prepare", "create or migrate YEGI's tables on the server")
+    _print_server(await sp.prepare_server(say=print))
+    return 0
+
+
+async def _server_rollback(args: argparse.Namespace) -> int:
+    from backend.app.ingestion import publishing
+
+    control = await Control.open()
+    try:
+        run = await publishing.graph_run(control, None)
+        _typed("rollback", "switch CHAT on the server back to its earlier graph")
+        await publishing.roll_back(control, run, echo=print)
+        return 0
+    finally:
+        await control.close()
 
 
 def _yes(question: str) -> bool:

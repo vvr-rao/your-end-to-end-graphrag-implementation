@@ -18,7 +18,7 @@ from typing import Any
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 import yaml
-from pydantic import Field, field_validator
+from pydantic import SecretStr, Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -122,6 +122,9 @@ class Settings(BaseSettings):
     # Runs, approvals and costs of `cli ingest`. Unset: `<graph database>_control`
     # on the same server.
     control_database_url: str | None = None
+    # The server's graph database that `ingest publish-to-server` sends a graph
+    # to (such as Supabase behind Render). Secret: never shown, logged or saved.
+    yegi_server_database_url: SecretStr | None = None
 
     @field_validator("database_url", "conversations_database_url", "control_database_url", mode="after")
     @classmethod

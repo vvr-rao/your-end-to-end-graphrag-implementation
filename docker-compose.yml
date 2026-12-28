@@ -130,6 +130,10 @@ services:
       YEGI_DOCUMENTS_DIR: /data/documents
       YEGI_TABLES_DIR: /data/tables
       YEGI_UPLOADS_DIR: /data/staging
+      # Publish to a server (ingest publish-to-server): that server's database
+      # address. Only this service gets it; it is never shown or logged.
+      YEGI_SERVER_DATABASE_URL: ${YEGI_SERVER_DATABASE_URL:-}
+      YEGI_BACKUPS_DIR: /backups
     ports:
       - "127.0.0.1:${YEGI_INGESTION_PORT:-8100}:8100"
     volumes:
@@ -148,6 +152,8 @@ services:
       # Files uploaded in the browser (New run → Upload): the only copy of them, so
       # backed up with the other volumes.
       - ${YEGI_STAGING:-yegi_staging}:/data/staging
+      # Backups of a server taken before a publish (they hold its conversations).
+      - ${YEGI_BACKUPS:-./backups}:/backups
     depends_on:
       migrate:
         condition: service_completed_successfully
