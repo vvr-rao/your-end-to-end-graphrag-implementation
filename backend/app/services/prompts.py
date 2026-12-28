@@ -2923,7 +2923,8 @@ def answer_listing_analysis(
         ) +
         "  - A question about CHANGE, TREND, COMPARISON or RANKING:\n"
         "      1. ANSWER: 2-4 sentences with the overall picture -- how many items "
-        "rose and fell, the median change, the period span.\n"
+        "rose and fell, the median change (only when the CHANGE SUMMARY gives one; "
+        "never for one or two items -- name each item's change instead), the period span.\n"
         "      2. NOTABLE MOVES: the largest rises and falls with their numbers, and "
         "any groups of related items that moved together (group by what the item "
         "names show; do not invent categories the data does not support).\n"

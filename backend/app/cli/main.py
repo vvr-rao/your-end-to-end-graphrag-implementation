@@ -4036,13 +4036,34 @@ def _tracked_llm_mode(repo_root) -> str | None:
     return mode
 
 
+# The server's database: the same address publish-to-server writes to. Never
+# .env's DATABASE_URL, which in the containers may be unset or this computer's.
+SERVER_DB_KEY = "YEGI_SERVER_DATABASE_URL"
+
+
+async def _render_apply_env(client, service_id: str, env: list[dict]) -> list[str]:
+    """Set each variable render-init owns (DATABASE_URL, BEARER_TOKEN,
+    FRONTEND_ORIGIN, LOG_LEVEL, ENV, the mode's provider keys, MODELS_CONFIG_PATH)
+    on its own: Render's bulk PUT would replace the whole set, and any other
+    variable on the service (set in the dashboard) must stay. MODELS_CONFIG_PATH
+    is removed when the mode has no preset file.
+    Returns the keys changed, never their values."""
+    keys = [e["key"] for e in env]
+    for e in env:
+        await client.set_env_var(service_id, e["key"], e["value"])
+    if "MODELS_CONFIG_PATH" not in keys:
+        await client.delete_env_var(service_id, "MODELS_CONFIG_PATH")
+        keys.append("MODELS_CONFIG_PATH (removed)")
+    return keys
+
+
 def _render_backend_env(env_file: dict[str, str], mode: str, frontend_origin: str) -> list[dict]:
     """The backend's COMPLETE env-var set for `mode` (Render's PUT replaces the
     whole set, so a mode switch must send everything). Only the mode's own
     provider keys are sent."""
     preset, needed, optional = _RENDER_MODES[mode]
     env = [
-        {"key": "DATABASE_URL",    "value": env_file["DATABASE_URL"]},
+        {"key": "DATABASE_URL",    "value": env_file[SERVER_DB_KEY]},
         {"key": "BEARER_TOKEN",    "value": env_file["BEARER_TOKEN"]},
         {"key": "FRONTEND_ORIGIN", "value": frontend_origin},
         {"key": "LOG_LEVEL",       "value": "INFO"},
@@ -4097,10 +4118,13 @@ def _cmd_render_init(args: argparse.Namespace) -> int:
     if mode not in _RENDER_MODES:
         print(f"ERROR: unknown LLM mode {mode!r}; pass --llm-mode {{{','.join(_RENDER_MODES)}}}")
         return 1
-    required_secrets = ["DATABASE_URL", "BEARER_TOKEN", *_RENDER_MODES[mode][1]]
+    required_secrets = [SERVER_DB_KEY, "BEARER_TOKEN", *_RENDER_MODES[mode][1]]
     missing = [k for k in required_secrets if not env_file.get(k)]
     if missing:
         print(f"ERROR: missing required env vars in .env for LLM mode {mode!r}: {missing}")
+        if SERVER_DB_KEY in missing:
+            print(f"  {SERVER_DB_KEY} is the server's database (Supabase: Connect -> Session pooler, port 5432); "
+                  "render-init gives it to the backend as its DATABASE_URL. Settings -> Ingestion -> Server checks it.")
         return 1
     print(f"→ LLM mode: {mode}" + (f" (MODELS_CONFIG_PATH={_RENDER_MODES[mode][0]})"
                                     if _RENDER_MODES[mode][0] else ""))
@@ -4226,13 +4250,13 @@ def _cmd_render_init(args: argparse.Namespace) -> int:
         print(f"→ frontend URL: {frontend_url}")
 
         # --- 3. backend env: FRONTEND_ORIGIN cross-link + the LLM mode's keys ---
-        # Always pushed in full: an existing service may be switching modes
-        # (e.g. to deepinfra), and Render's PUT replaces the whole set.
+        # One variable at a time: only the ones render-init owns change; the
+        # rest of the service's variables stay as they are.
         new_frontend_origin = f"http://localhost:5173,{frontend_url}"
-        print(f"→ setting backend env (FRONTEND_ORIGIN -> {new_frontend_origin}; "
-              f"LLM mode {mode}; values not shown)")
-        await client.update_env_vars(
-            backend["id"], _render_backend_env(env_file, mode, new_frontend_origin))
+        changed = await _render_apply_env(
+            client, backend["id"], _render_backend_env(env_file, mode, new_frontend_origin))
+        print(f"→ backend env set (values not shown): {', '.join(changed)}; LLM mode {mode}; "
+              "every other variable on the service is unchanged")
 
         # --- 4. optionally trigger first deploys ---
         if not args.no_deploy:
@@ -4245,7 +4269,7 @@ def _cmd_render_init(args: argparse.Namespace) -> int:
 
         print("\nDONE. Next steps:")
         print(f"  open {frontend_url} in a browser")
-        print(f"  paste BEARER_TOKEN={env_file['BEARER_TOKEN'][:8]}... into /settings")
+        print("  paste the BEARER_TOKEN from .env into Settings -> Connection (it is not shown here)")
         print("  monitor build progress:")
         print("    uv run python -m backend.app.cli render-status")
         print("    uv run python -m backend.app.cli render-logs --service backend --since 10m")

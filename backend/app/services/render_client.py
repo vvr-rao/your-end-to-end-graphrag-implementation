@@ -204,6 +204,19 @@ class RenderClient:
         )
         return data or []
 
+    async def set_env_var(self, service_id: str, key: str, value: str) -> None:
+        """PUT /v1/services/{id}/env-vars/{key}: adds or changes ONE variable;
+        the service's other variables stay as they are."""
+        await self._request("PUT", f"/services/{service_id}/env-vars/{key}", json={"value": value})
+
+    async def delete_env_var(self, service_id: str, key: str) -> None:
+        """DELETE /v1/services/{id}/env-vars/{key}; a missing variable is not an error."""
+        try:
+            await self._request("DELETE", f"/services/{service_id}/env-vars/{key}")
+        except RenderApiError as exc:
+            if exc.status_code != 404:
+                raise
+
     # --- Logs ---------------------------------------------------------------
 
     async def fetch_logs(

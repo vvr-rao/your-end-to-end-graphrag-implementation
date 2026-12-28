@@ -1362,7 +1362,7 @@ Render needs read access to your repo before its API can fetch from it. If `rend
 uv run python -m backend.app.cli render-init
 ```
 
-One command. Reads `render.yaml` + `.env` + your git origin/branch, creates both services on Render, sets env vars (including pushing your `OPENAI_API_KEY`, `DATABASE_URL`, `BEARER_TOKEN` from `.env`), cross-links `FRONTEND_ORIGIN` ↔ `VITE_API_BASE_URL`, and triggers the first deploys. Idempotent — safe to re-run.
+One command. Reads `render.yaml` + `.env` + your git origin/branch, creates both services on Render, sets the backend's env vars one at a time (its `DATABASE_URL` from `YEGI_SERVER_DATABASE_URL` in `.env`, the server's database, never `.env`'s own `DATABASE_URL`; `BEARER_TOKEN`, `FRONTEND_ORIGIN`, the preset's provider keys and `MODELS_CONFIG_PATH`; every other variable on the service is left as it is), cross-links `FRONTEND_ORIGIN` ↔ `VITE_API_BASE_URL`, and triggers the first deploys. Idempotent — safe to re-run.
 
 Add `--no-deploy` to create the services without auto-triggering builds.
 
