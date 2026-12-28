@@ -711,6 +711,7 @@ function PublishToServer({ run }: { run: RunDetail }) {
         <p className="text-sm text-stone-600">
           To use this graph on a server (such as Render with Supabase), put the server's database address in .env as{" "}
           <code>YEGI_SERVER_DATABASE_URL</code>, run <code>docker compose up -d</code>, then reload this page.
+          Settings → Ingestion → Server checks the server and says exactly what to do.
         </p>
       </section>
     );

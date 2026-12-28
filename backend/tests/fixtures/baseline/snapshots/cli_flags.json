@@ -1716,6 +1716,7 @@
       "required": false
      }
     },
+    "prepare-server": {},
     "preview-again": {
      "--outlier-sigma": {
       "action": "StoreAction",
@@ -1863,6 +1864,7 @@
       "required": true
      }
     },
+    "server-check": {},
     "server-rollback": {
      "run": {
       "action": "StoreAction",

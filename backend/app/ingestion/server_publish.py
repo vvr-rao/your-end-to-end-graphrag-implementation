@@ -9,7 +9,7 @@ saved answers, settings), so the switch is between schemas, never databases:
 3. The local graph tables (never CHAT's) are dumped and restored into
    `graphrag_incoming` on the server, then counted and checked there, and given
    the owner and grants of the schema they replace.
-4. One short transaction renames `graphrag` to `graphrag_previous` and
+4. One short transaction (about a second through Supabase's pooler) renames `graphrag` to `graphrag_previous` and
    `graphrag_incoming` to `graphrag`, and moves CHAT's tables into the new
    `graphrag`. CHAT's rows are never copied or rewritten. The locks it needs are
    tried a few times with a short `lock_timeout`; if they cannot be had, the
@@ -32,6 +32,7 @@ import os
 import re
 import shutil
 import ssl
+import sys
 import tempfile
 import time
 from collections.abc import AsyncIterator, Callable
@@ -164,7 +165,7 @@ async def connect(t: Target, *, timeout: float = 20) -> asyncpg.Connection:
                                      ssl=ctx if t.tls else False, timeout=timeout, statement_cache_size=0,
                                      server_settings={"application_name": APP})
     except Exception as exc:
-        raise IngestError(f"The server could not be reached: {scrub(exc, t)}") from None
+        raise IngestError(f"The server could not be reached: {scrub(exc, t)}") from exc
 
 
 def encrypted(con: asyncpg.Connection) -> bool:
@@ -392,7 +393,13 @@ async def inspect(t: Target, opts: Options, *, local: Target | None = None) -> R
     if keep_old:
         r.say(f"  With the new graph loaded beside the current one: about {_mb(after)} "
               f"(room kept: {_mb(room)}).")
-        if after + room > quota:
+        current = theirs["bytes"] if theirs else 0
+        inplace = db_bytes - prev_bytes - leftover - current + incoming
+        if after + room > quota and inplace + room > quota:
+            r.refuse(f"the new graph does not fit, either beside the current one or in its place: in place it would "
+                     f"still be about {_mb(inplace)} plus {_mb(room)} of room, above the {_mb(quota)} quota. Make the "
+                     "graph smaller, or raise the quota (Settings -> Ingestion -> Server) if the server's plan allows")
+        elif after + room > quota:
             r.refuse(f"two copies do not fit: about {_mb(after)} plus {_mb(room)} of room is above the {_mb(quota)} "
                      "quota. Choose \"replace in place\" (CHAT pauses, the current graph is dropped, Roll back is only "
                      "a restore of the backup), or make the graph smaller")
@@ -416,7 +423,9 @@ async def inspect(t: Target, opts: Options, *, local: Target | None = None) -> R
         r.say(f"  {next(step)}. The graph kept for Roll back ({prev_when or 'an earlier publish'}) is deleted first.")
     if keep_old:
         r.say(f"  {next(step)}. The graph tables are loaded beside the current graph and checked; CHAT keeps answering.")
-        r.say(f"  {next(step)}. One short switch: the new graph is used, the current one is kept for Roll back.")
+        r.say(f"  {next(step)}. One short switch: the new graph is used, the current one is kept for Roll back. "
+              "CHAT waits about a second (measured through Supabase's pooler); questions already running finish "
+              "first.")
     else:
         r.say(f"  {next(step)}. CHAT on the server pauses (questions are told to retry), the current graph tables are "
               "dropped, the new ones loaded and checked, then CHAT resumes. Roll back is then only a restore of the "
@@ -744,11 +753,12 @@ def _swap_statements(*, drop_old: bool) -> Callable[[asyncpg.Connection], Any]:
         chat = [t for t in await schema_tables(con, SCHEMA) if t in CHAT_TABLES]
         out = [f"ALTER SCHEMA {SCHEMA} RENAME TO {PREVIOUS}", f"ALTER SCHEMA {INCOMING} RENAME TO {SCHEMA}"]
         out += [f'ALTER TABLE {PREVIOUS}."{t}" SET SCHEMA {SCHEMA}' for t in chat]
+        stamp = datetime.now(UTC).strftime("%Y-%m-%d %H:%M UTC")
         if drop_old:
             out.append(f"DROP SCHEMA {PREVIOUS} CASCADE")
         else:
-            stamp = datetime.now(UTC).strftime("%Y-%m-%d %H:%M UTC")
             out.append(f"COMMENT ON SCHEMA {PREVIOUS} IS 'replaced by a publish on {stamp}'")
+        out.append(f"COMMENT ON SCHEMA {SCHEMA} IS 'published on {stamp}'")
         return out
     return build
 
@@ -761,7 +771,8 @@ def _rollback_statements() -> Callable[[asyncpg.Connection], Any]:
         return [f"ALTER SCHEMA {SCHEMA} RENAME TO {SWAP}", f"ALTER SCHEMA {PREVIOUS} RENAME TO {SCHEMA}",
                 *[f'ALTER TABLE {SWAP}."{t}" SET SCHEMA {SCHEMA}' for t in chat],
                 f"ALTER SCHEMA {SWAP} RENAME TO {PREVIOUS}",
-                f"COMMENT ON SCHEMA {PREVIOUS} IS 'given back by Roll back on {stamp}'"]
+                f"COMMENT ON SCHEMA {PREVIOUS} IS 'given back by Roll back on {stamp}'",
+                f"COMMENT ON SCHEMA {SCHEMA} IS 'in use again after Roll back on {stamp}'"]
     return build
 
 
@@ -1002,6 +1013,128 @@ async def status() -> dict[str, Any]:
         return {"configured": True, "documents": docs, "previous": bool(has_prev), "previous_note": prev}
     finally:
         await con.close()
+
+
+# --- setting the server up (Settings -> Ingestion -> Server) -------------------------------
+
+SUPABASE_ADDRESS = ("In Supabase: your project -> Connect (top of the page) -> Session pooler (port 5432) -> copy the "
+                    "URI, put your database password in place of [YOUR-PASSWORD], and set it in .env as "
+                    f"{ENV}=... Then run `docker compose up -d` (the address is read when the container is "
+                    "created) and press Check again.")
+EXTENSIONS_HOW = ("In Supabase: Database -> Extensions, search for each one and turn it on (Supabase puts them in "
+                  "the schema `extensions`; that is fine). Then press Check again.")
+FIX = {
+    "no_address": "No server is set. " + SUPABASE_ADDRESS,
+    "bad_address": "The address in .env is not a Postgres address. " + SUPABASE_ADDRESS,
+    "transaction_pooler": ("The address uses Supabase's transaction pooler (port 6543), which cannot hold a publish's "
+                           "lock. Copy the Session pooler address instead (port 5432). " + SUPABASE_ADDRESS),
+    "cannot_connect": ("The server did not answer. Check the address (host and port 5432) and that the Supabase "
+                       "project is not paused (a free project pauses after a week without use: Restore it from the "
+                       "dashboard). " + SUPABASE_ADDRESS),
+    "password_refused": ("The server refused the user or password. On the Session pooler the user is "
+                         "postgres.<project-ref>, not postgres. To set a new password: Project Settings -> Database "
+                         "-> Reset database password. Edit .env, run `docker compose up -d`, then press Check again. "
+                         "If you changed .env and it is still refused, the container may still have the old value: "
+                         "run `docker compose up -d` again."),
+    "not_encrypted": "The server did not accept an encrypted connection. Add ?sslmode=require to the address in .env.",
+    "missing_extensions": "The server needs the extensions {missing}. " + EXTENSIONS_HOW,
+    "not_migrated": ("The server has no YEGI tables yet. Press Prepare the server: it creates them (YEGI's "
+                     "migrations, about a minute). Nothing else on the server is changed."),
+    "older": ("The server's tables are at migration {theirs}; this YEGI is at {ours}. Press Prepare the server: it "
+              "backs the server's graph up first (into backups/; it holds CHAT's conversations), then migrates."),
+    "newer": ("The server's tables are at migration {theirs}, newer than this YEGI ({ours}). Update YEGI here "
+              "(git pull, docker compose up -d --build), then Check again. Do not prepare the server from here."),
+    "ok": "Ready: a finished run can be published to this server from its page.",
+}
+
+
+def _head() -> str | None:
+    known = _revisions()
+    return known[-1] if known else None
+
+
+async def check_server() -> dict[str, Any]:
+    """The server's state and exactly what to do. Never the address."""
+    out: dict[str, Any] = {"checked_at": datetime.now(UTC).isoformat()}
+
+    def done(state: str, **extra: Any) -> dict[str, Any]:
+        fmt = {k: (", ".join(v) if isinstance(v, list) else v) for k, v in extra.items()}
+        return out | extra | {"state": state, "fix": FIX[state].format(**fmt) if fmt else FIX[state]}
+
+    if not configured():
+        return done("no_address")
+    try:
+        t = target()
+    except IngestError:
+        return done("bad_address")
+    if t.port == 6543:
+        return done("transaction_pooler")
+    try:
+        con = await connect(t, timeout=15)
+    except IngestError as exc:
+        cause = exc.__cause__
+        refused = (asyncpg.exceptions.InvalidPasswordError, asyncpg.exceptions.InvalidAuthorizationSpecificationError)
+        if isinstance(cause, refused) or "tenant or user not found" in str(cause).lower():
+            return done("password_refused")
+        if isinstance(cause, ConnectionError) and "ssl" in str(cause).lower():
+            return done("not_encrypted")
+        return done("cannot_connect", detail=plain_error(cause) if cause else "")
+    try:
+        if t.tls is False and not _local_host(t.host):
+            return done("not_encrypted")
+        ext = await extension_schemas(con)
+        missing = [e for e in ("vector", "pg_trgm") if e not in ext]
+        if missing:
+            return done("missing_extensions", missing=missing)
+        out["extensions"] = {k: v[0] for k, v in ext.items()}
+        theirs = None
+        if await con.fetchval("SELECT to_regclass($1) IS NOT NULL", f"{SCHEMA}.alembic_version"):
+            theirs = await con.fetchval(f"SELECT version_num FROM {SCHEMA}.alembic_version")
+        ours = _head()
+        out["migration"] = {"server": theirs, "yegi": ours}
+        if not theirs:
+            return done("not_migrated")
+        if ours and theirs != ours:
+            known = _revisions()
+            if theirs in known and ours in known and known.index(theirs) < known.index(ours):
+                return done("older", theirs=theirs, ours=ours)
+            return done("newer", theirs=theirs, ours=ours)
+        if await con.fetchval("SELECT to_regclass($1) IS NOT NULL", f"{SCHEMA}.documents"):
+            out["documents"] = await con.fetchval(f"SELECT count(*) FROM {SCHEMA}.documents")
+        return done("ok")
+    finally:
+        await con.close()
+
+
+def _revisions() -> list[str]:
+    from backend.app.services.schema_check import _revisions as walk
+
+    return walk()
+
+
+async def prepare_server(*, say: Callable[[str], None]) -> dict[str, Any]:
+    """Creates or migrates YEGI's tables on the server, after the user's yes.
+    An older server's graph schema is backed up first."""
+    state = await check_server()
+    if state["state"] not in ("not_migrated", "older"):
+        raise IngestError("Nothing to prepare: " + state["fix"])
+    t = target()
+    if state["state"] == "older":
+        await backup(t, lambda line: say(scrub(line, t)))
+    say("Migrating the server's tables (YEGI's migrations)...")
+    env = {k: v for k, v in os.environ.items() if k != "CONVERSATIONS_DATABASE_URL"}
+    env |= {"DATABASE_URL": get_settings().yegi_server_database_url.get_secret_value(),  # type: ignore[union-attr]
+            "PYTHONUTF8": "1"}
+    proc = await asyncio.create_subprocess_exec(
+        sys.executable, "-m", "backend.app.cli", "db-migrate", cwd=REPO_ROOT, env=env,
+        stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT)
+    out, _ = await proc.communicate()
+    if proc.returncode:
+        tail = scrub(out.decode(errors="replace").strip()[-800:], t)
+        raise IngestError(f"Preparing the server failed: the migrations stopped. Nothing else was changed.\n{tail}")
+    after = await check_server()
+    say("The server is ready." if after["state"] == "ok" else after["fix"])
+    return after
 
 
 def options_for(plan: dict[str, Any] | None, config: dict[str, Any] | None = None, **told: Any) -> Options:

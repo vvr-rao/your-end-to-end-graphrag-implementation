@@ -226,6 +226,7 @@ def test_replace_in_place_when_two_copies_do_not_fit(world: dict[str, Any]) -> N
     _publish(world, lines, quota_mb=(big + 300_000) / 1e6, room_share=0, replace_in_place=True)
     now = run(_counts(SERVER))
     assert now["documents"] == 3 and now["conversations"] == 1 and not now["previous"]
+    assert run(_comment(SERVER, "graphrag")).startswith("published on ")
     assert any("paused" in line for line in lines) and any("answers again" in line for line in lines)
 
     async def paused() -> bool:
@@ -499,3 +500,77 @@ def test_a_failed_load_leaves_nothing_and_says_what_failed(world: dict[str, Any]
     _publish(world, lines)
     assert any("Removed graphrag_incoming, left on the server by an earlier publish that failed" in x for x in lines)
     assert run(_counts(SERVER))["documents"] == 3
+
+
+async def _comment(name: str, schema: str) -> str | None:
+    con = await asyncpg.connect(_url(name))
+    try:
+        return await con.fetchval("SELECT obj_description(to_regnamespace($1), 'pg_namespace')", schema)
+    finally:
+        await con.close()
+
+
+def test_the_live_schema_says_where_it_came_from(world: dict[str, Any]) -> None:
+    _publish(world, [])
+    assert run(_comment(SERVER, "graphrag")).startswith("published on ")
+    assert run(_comment(SERVER, "graphrag_previous")).startswith("replaced by a publish on ")
+    run(sp.roll_back(say=lambda _: None, server=world["server"]))
+    assert run(_comment(SERVER, "graphrag")).startswith("in use again after Roll back on ")
+    assert run(_comment(SERVER, "graphrag_previous")).startswith("given back by Roll back on ")
+
+
+def test_too_big_either_way_does_not_suggest_replace_in_place(world: dict[str, Any]) -> None:
+    refused = run(sp.inspect(world["server"], sp.Options(quota_mb=1), local=world["local"])).refusals
+    said = " ".join(refused)
+    assert "does not fit, either beside the current one or in its place" in said
+    assert "replace in place" not in said.lower()
+
+
+EMPTY = "yegi_publish_empty_test"
+
+
+def test_prepare_an_empty_server_then_an_older_one(world: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> None:
+    """Settings -> Server: an empty database with the extensions is prepared by
+    YEGI's migrations; an older one is backed up, then migrated."""
+    from pydantic import SecretStr
+
+    from backend.app.core.config import get_settings
+
+    async def empty() -> None:
+        admin = await asyncpg.connect(_url("postgres"))
+        try:
+            await admin.execute(f'DROP DATABASE IF EXISTS "{EMPTY}" WITH (FORCE)')
+            await admin.execute(f'CREATE DATABASE "{EMPTY}" TEMPLATE template0')
+        finally:
+            await admin.close()
+    run(empty())
+    monkeypatch.setattr(get_settings(), "yegi_server_database_url", SecretStr(_url(EMPTY)))
+    assert run(sp.check_server())["state"] == "missing_extensions"
+
+    async def extensions() -> None:
+        con = await asyncpg.connect(_url(EMPTY))
+        try:
+            await con.execute("CREATE EXTENSION vector; CREATE EXTENSION pg_trgm")
+        finally:
+            await con.close()
+    run(extensions())
+    assert run(sp.check_server())["state"] == "not_migrated"
+    lines: list[str] = []
+    after = run(sp.prepare_server(say=lines.append))
+    assert after["state"] == "ok" and lines[-1] == "The server is ready."
+    assert not list(world["backups"].glob("*.dump"))  # nothing to back up on an empty server
+
+    async def older() -> None:
+        con = await asyncpg.connect(_url(EMPTY))
+        try:
+            await con.execute("DROP TABLE graphrag.chat_settings")
+            await con.execute("UPDATE graphrag.alembic_version SET version_num = $1", sp._revisions()[-2])
+        finally:
+            await con.close()
+    run(older())  # as if 0019 had not run yet
+    assert run(sp.check_server())["state"] == "older"
+    lines.clear()
+    assert run(sp.prepare_server(say=lines.append))["state"] == "ok"
+    assert list(world["backups"].glob("server-graphrag-*.dump"))  # backed up first
+    with pytest.raises(IngestError, match="Nothing to prepare"):
+        run(sp.prepare_server(say=lines.append))

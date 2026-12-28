@@ -391,3 +391,16 @@ export interface ServerState {
   previous_note?: string | null;
   publishing?: boolean;
 }
+
+/** Settings -> Ingestion -> Server: the server's state and exactly what to do. Never the address. */
+export interface ServerCheck {
+  state:
+    | "no_address" | "bad_address" | "transaction_pooler" | "cannot_connect" | "password_refused" | "not_encrypted"
+    | "missing_extensions" | "not_migrated" | "older" | "newer" | "ok";
+  fix: string;
+  checked_at: string;
+  documents?: number | null;
+  extensions?: Record<string, string>;
+  migration?: { server: string | null; yegi: string | null };
+  missing?: string[];
+}

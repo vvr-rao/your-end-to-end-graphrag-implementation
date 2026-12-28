@@ -120,6 +120,8 @@ async function mock(page: Page, over: Partial<Mock> = {}): Promise<Mock> {
     "GET /presets": () => ({ chosen: "openai", recommended: "openai", measured_on: MEASURED_ON, presets: PRESETS }),
     "GET /keys": () => ({ preset: "openai", checks: [OK_KEY], fix: KEY_FIX }),
     "POST /keys/check": () => ({ preset: "openai", checks: [OK_KEY], fix: KEY_FIX }),
+    "GET /server/check": () => ({ state: "no_address", checked_at: "2026-12-28T00:00:00Z",
+      fix: "No server is set. In Supabase: your project -> Connect (top of the page) -> Session pooler (port 5432) -> copy the URI" }),
   });
   return m;
 }
@@ -1071,4 +1073,38 @@ test("a refused check offers no Publish button, and no server says how to set on
   m.ingest["GET /server"] = () => ({ configured: false });
   await page.reload();
   await expect(panel.getByText("YEGI_SERVER_DATABASE_URL")).toBeVisible();
+});
+
+test("Settings -> Server says what to do, and prepares the server only after a confirm", async ({ page }) => {
+  const m = await mock(page);
+  await withToken(page);
+  await page.goto("/ingest");
+  await page.getByRole("button", { name: /Settings/ }).click();
+  const dialog = page.getByRole("dialog", { name: "Settings" });
+  await dialog.getByRole("button", { name: "Ingestion" }).click();
+  const panel = dialog.getByRole("region", { name: "Server" });
+  await expect(panel.getByText("No server address")).toBeVisible();
+  await expect(panel.getByText(/Connect \(top of the page\) -> Session pooler \(port 5432\)/)).toBeVisible();
+  await expect(panel.getByRole("button", { name: "Prepare the server" })).toHaveCount(0);
+
+  m.ingest["GET /server/check"] = () => ({ state: "not_migrated", checked_at: "2026-12-28T00:01:00Z",
+    fix: "The server has no YEGI tables yet. Press Prepare the server.", extensions: { vector: "extensions", pg_trgm: "extensions" } });
+  let prepared = 0;
+  m.ingest["POST /server/prepare"] = (_r, _u, body) => {
+    prepared += 1;
+    expect(body).toEqual({ confirmed: true });
+    return { state: "ok", checked_at: "2026-12-28T00:02:00Z", fix: "Ready.", documents: 0, output: "The server is ready." };
+  };
+  await panel.getByRole("button", { name: "Check again" }).click();
+  await expect(panel.getByText("Not prepared yet")).toBeVisible();
+  await expect(panel.getByText("vector in schema extensions, pg_trgm in schema extensions")).toBeVisible();
+  page.once("dialog", (d) => d.dismiss());
+  await panel.getByRole("button", { name: "Prepare the server" }).click();
+  expect(prepared).toBe(0); // no confirm, nothing done
+  page.once("dialog", (d) => d.accept());
+  await panel.getByRole("button", { name: "Prepare the server" }).click();
+  await expect(panel.getByLabel("Server status").getByText("OK")).toBeVisible();
+  await expect(panel.getByLabel("Prepare output")).toHaveText("The server is ready.");
+  expect(prepared).toBe(1);
+  expect(JSON.stringify(m.calls)).not.toMatch(/postgres(ql)?:\/\//);
 });

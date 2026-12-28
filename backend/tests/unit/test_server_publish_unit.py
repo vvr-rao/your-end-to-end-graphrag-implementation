@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 
+import asyncpg
 import pytest
 
 from backend.app.ingestion import server_publish as sp
@@ -179,3 +180,92 @@ def test_the_typed_prompt_reads_well(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("builtins.input", lambda q: asked.append(q) or "publish")
     cli._typed("publish", "write to the server")
     assert asked == ["\nType publish to write to the server: "]
+
+
+class _FakeServer:
+    """A connection to a server in a given state."""
+
+    def __init__(self, extensions: dict[str, str], version: str | None, documents: int = 0) -> None:
+        self.extensions, self.version, self.documents = extensions, version, documents
+
+    async def fetch(self, sql: str, *args: object) -> list[dict[str, str]]:
+        return [{"extname": k, "nspname": v, "extversion": "1"} for k, v in self.extensions.items()]
+
+    async def fetchval(self, sql: str, *args: object) -> object:
+        if "to_regclass" in sql:
+            return self.version is not None
+        if "alembic_version" in sql:
+            return self.version
+        return self.documents
+
+    async def close(self) -> None:
+        pass
+
+
+def _server_state(monkeypatch: pytest.MonkeyPatch, url: str | None, connect: object = None) -> dict[str, object]:
+    from pydantic import SecretStr
+
+    from backend.app.core.config import get_settings
+
+    monkeypatch.setattr(get_settings(), "yegi_server_database_url", SecretStr(url) if url else None)
+    if connect is not None:
+        monkeypatch.setattr(sp, "connect", connect)
+    return asyncio.run(sp.check_server())
+
+
+SUPA = "postgresql://postgres.abcdefghijkl:pw@aws-1-eu-west-1.pooler.supabase.com:{port}/postgres"
+
+
+def test_the_server_check_says_what_to_do_in_each_state(monkeypatch: pytest.MonkeyPatch) -> None:
+    head = sp._head()
+
+    def server(con: object = None, exc: BaseException | None = None) -> object:
+        async def fake(t: sp.Target, *, timeout: float = 20) -> object:
+            if exc is not None:
+                raise IngestError("The server could not be reached") from exc
+            return con
+        return fake
+
+    states = {
+        "no_address": _server_state(monkeypatch, None),
+        "transaction_pooler": _server_state(monkeypatch, SUPA.format(port=6543)),
+        "password_refused": _server_state(monkeypatch, SUPA.format(port=5432),
+                                          server(exc=asyncpg.exceptions.InvalidPasswordError("no"))),
+        "cannot_connect": _server_state(monkeypatch, SUPA.format(port=5432), server(exc=OSError("timed out"))),
+        "missing_extensions": _server_state(monkeypatch, SUPA.format(port=5432),
+                                            server(_FakeServer({"vector": "extensions"}, None))),
+        "not_migrated": _server_state(monkeypatch, SUPA.format(port=5432),
+                                      server(_FakeServer({"vector": "extensions", "pg_trgm": "extensions"}, None))),
+        "older": _server_state(monkeypatch, SUPA.format(port=5432),
+                               server(_FakeServer({"vector": "extensions", "pg_trgm": "extensions"},
+                                                  sp._revisions()[-2]))),
+        "newer": _server_state(monkeypatch, SUPA.format(port=5432),
+                               server(_FakeServer({"vector": "extensions", "pg_trgm": "extensions"}, "0099_future"))),
+        "ok": _server_state(monkeypatch, SUPA.format(port=5432),
+                            server(_FakeServer({"vector": "extensions", "pg_trgm": "extensions"}, head, 4))),
+    }
+    for want, got in states.items():
+        assert got["state"] == want, (want, got)
+        assert "abcdefghijkl" not in str(got) and "pw@" not in str(got)  # never the address
+    assert "Connect" in states["no_address"]["fix"] and "Session pooler" in states["no_address"]["fix"]
+    assert "port 5432" in states["transaction_pooler"]["fix"]
+    assert "postgres.<project-ref>" in states["password_refused"]["fix"]
+    assert "docker compose up -d" in states["password_refused"]["fix"]
+    assert "pg_trgm" in states["missing_extensions"]["fix"] and "Database -> Extensions" in states["missing_extensions"]["fix"]
+    assert "Prepare the server" in states["not_migrated"]["fix"] and "backs the server's graph up" in states["older"]["fix"]
+    assert "Update YEGI" in states["newer"]["fix"] and states["ok"]["documents"] == 4
+
+
+def test_prepare_server_needs_a_typed_yes_and_has_no_flag(monkeypatch: pytest.MonkeyPatch) -> None:
+    from backend.app.ingestion import cli
+
+    async def needs_prepare() -> dict[str, object]:
+        return {"state": "not_migrated", "fix": "press Prepare the server"}
+    monkeypatch.setattr(sp, "check_server", needs_prepare)
+    monkeypatch.setattr("sys.stdin.isatty", lambda: False)
+    with pytest.raises(IngestError, match="your own yes"):
+        asyncio.run(cli._prepare_server(argparse.Namespace()))
+    parser = argparse.ArgumentParser()
+    cli.add_parser(parser.add_subparsers())
+    with pytest.raises(SystemExit):
+        parser.parse_args(["ingest", "prepare-server", "--yes"])

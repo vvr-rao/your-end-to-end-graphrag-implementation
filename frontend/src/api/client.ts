@@ -211,6 +211,9 @@ export const ingestion = {
   publish: (id: string, body: { dry_run: boolean; replace_in_place: boolean; private_confirmed: boolean }) =>
     ingest<import("./ingestTypes").PublishAnswer>(`/runs/${id}/publish`, post(body)),
   serverRollback: () => ingest<{ output: string }>("/server/rollback", post({})),
+  serverCheck: () => ingest<import("./ingestTypes").ServerCheck>("/server/check"),
+  prepareServer: () =>
+    ingest<import("./ingestTypes").ServerCheck & { output: string }>("/server/prepare", post({ confirmed: true })),
   act: (id: string, action: string, body?: Record<string, unknown>) =>
     ingest<{ output?: string; started?: boolean }>(`/runs/${id}/${action}`, post(body)),
   ontology: (id: string, q: string, newOnly: boolean, offset = 0, limit = 200) =>

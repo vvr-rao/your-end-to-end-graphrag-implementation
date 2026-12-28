@@ -135,6 +135,10 @@ def add_parser(sub: Any) -> None:
     restore.add_argument("--dry-run", action="store_true", help="Only the checks.")
     restore.add_argument("--replace-in-place", action="store_true", help="As for publish-to-server.")
     restore.add_argument("run", nargs="?", help=argparse.SUPPRESS)
+    actions.add_parser("server-check", help="Check the server set in .env (YEGI_SERVER_DATABASE_URL): its address, "
+                                            "password, extensions and migration, and say what to do. Writes nothing.")
+    actions.add_parser("prepare-server", help="Create or migrate YEGI's tables on the server (an older server is backed "
+                                              "up first). Asks for your typed yes.")
     p.set_defaults(func=run_command)
 
 
@@ -157,7 +161,8 @@ def run_command(args: argparse.Namespace) -> int:
               "reject-test": _reject_test,
               "preview-again": _preview_again, "cancel": _cancel, "resolve": _resolve, "rollback": _rollback,
               "publish-to-server": _publish, "server-rollback": _server_rollback,
-              "restore-server-backup": _restore_backup}[args.action]
+              "restore-server-backup": _restore_backup, "server-check": _server_check,
+              "prepare-server": _prepare_server}[args.action]
     try:
         return asyncio.run(action(args))
     except IngestError as exc:
@@ -487,7 +492,8 @@ _QUESTIONS = {
         "Where will this graph be used?\n"
         "  local   this computer only\n"
         "  server  this computer and a server (such as Render with Supabase): the server's quota then limits the "
-        "graph, and you publish it there after the run",
+        "graph, and you publish it there after the run. Set the server up first: Settings -> Ingestion -> "
+        "Server (or `ingest server-check`) says what to do and can prepare it",
         ["local", "server"]),
     "ontology_mode": (
         "--ontology-mode",
@@ -582,6 +588,41 @@ async def _restore_backup(args: argparse.Namespace) -> int:
     if not path.is_file():
         raise IngestError(f"There is no backup file {path}.")
     return await _publish(args, source=path.resolve())
+
+
+SERVER_STATE = {"no_address": "no address", "bad_address": "address not usable", "transaction_pooler":
+                "transaction pooler", "cannot_connect": "can't connect", "password_refused": "password refused",
+                "not_encrypted": "not encrypted", "missing_extensions": "missing extensions",
+                "not_migrated": "not prepared", "older": "older migration", "newer": "newer migration", "ok": "OK"}
+
+
+def _print_server(state: dict[str, Any]) -> None:
+    print(f"Server: {SERVER_STATE[state['state']]}")
+    if state.get("documents") is not None:
+        print(f"  {state['documents']:,} documents in its graph")
+    if state.get("extensions"):
+        print("  extensions: " + ", ".join(f"{k} in schema {v}" for k, v in state["extensions"].items()))
+    print(f"  {state['fix']}")
+
+
+async def _server_check(args: argparse.Namespace) -> int:
+    from backend.app.ingestion import server_publish as sp
+
+    state = await sp.check_server()
+    _print_server(state)
+    return 0 if state["state"] == "ok" else FAILED
+
+
+async def _prepare_server(args: argparse.Namespace) -> int:
+    from backend.app.ingestion import server_publish as sp
+
+    state = await sp.check_server()
+    _print_server(state)
+    if state["state"] not in ("not_migrated", "older"):
+        return 0 if state["state"] == "ok" else FAILED
+    _typed("prepare", "create or migrate YEGI's tables on the server")
+    _print_server(await sp.prepare_server(say=print))
+    return 0
 
 
 async def _server_rollback(args: argparse.Namespace) -> int:

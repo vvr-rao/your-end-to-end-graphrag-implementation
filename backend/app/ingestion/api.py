@@ -961,6 +961,35 @@ async def server_rollback() -> dict[str, Any]:
     return {"output": "\n".join(lines)}
 
 
+@router.get("/server/check")
+async def server_check() -> dict[str, Any]:
+    """The server's state and what to do (Settings -> Ingestion -> Server). Never the address."""
+    from backend.app.ingestion import server_publish as sp
+
+    return await sp.check_server()
+
+
+class PrepareRequest(BaseModel):
+    confirmed: bool = False
+
+
+@router.post("/server/prepare")
+async def server_prepare(body: PrepareRequest) -> dict[str, Any]:
+    """Create or migrate YEGI's tables on the server: only with the user's yes."""
+    from backend.app.ingestion import server_publish as sp
+
+    if not body.confirmed:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Preparing the server needs your yes.")
+    if any(not t.done() for t in _publishing):
+        raise HTTPException(status.HTTP_409_CONFLICT, "A publish is running.")
+    lines: list[str] = []
+    try:
+        state = await sp.prepare_server(say=lines.append)
+    except IngestError as exc:
+        raise _publish_refused(exc) from None
+    return state | {"output": "\n".join(lines)}
+
+
 @router.post("/runs/{run_id}/{action}")
 async def act(run_id: str, action: str, body: ActionRequest | None = None) -> dict[str, Any]:
     b = body or ActionRequest()
