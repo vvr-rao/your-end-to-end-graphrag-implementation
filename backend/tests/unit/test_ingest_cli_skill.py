@@ -257,3 +257,87 @@ def test_claude_code_permissions():
     for name in ("setup", "run-ingestion", "manage-documents"):  # the skills that drive the engine
         text = (ROOT / ".claude" / "skills" / name / "SKILL.md").read_text(encoding="utf-8")
         assert "--yes" not in text.replace("Never add `--yes`", ""), name
+
+
+def _decision(rules: dict, command: str) -> str:
+    """Claude Code's order for Bash rules: deny, then ask, then allow; `*`
+    matches any text. Anything else is asked (a prompt)."""
+    import fnmatch
+
+    for kind in ("deny", "ask", "allow"):
+        for rule in rules.get(kind, []):
+            if rule.startswith("Bash(") and fnmatch.fnmatchcase(command, rule[5:-1].replace("[", "[[]")):
+                return kind
+    return "prompt"
+
+
+def test_container_copies_cannot_read_the_keys():
+    """The ingestion container holds every API key in its environment: no copy
+    out of /proc (or of an .env), no path that climbs out with `..`, and only the
+    two Protégé copies go without a prompt."""
+    rules = json.loads((ROOT / ".claude" / "settings.json").read_text(encoding="utf-8"))["permissions"]
+    assert "Bash(docker compose cp *)" not in rules["allow"]
+    for command in ("docker compose cp ingestion:/proc/1/environ .",
+                    "docker compose cp ingestion:/proc/self/environ protege/merged.owl",
+                    "docker compose cp ingestion:/app/output_ontologies/../../proc/1/environ protege/merged.owl",
+                    "docker cp yegi-ingestion-1:/proc/1/environ x",
+                    "docker compose cp ingestion:/app/.env x",
+                    "docker compose exec ingestion printenv",
+                    "docker compose exec ingestion env",
+                    "docker compose exec ingestion cat /proc/1/environ",
+                    "docker compose exec ingestion sh -c 'cat /proc/1/environ'",
+                    "docker compose exec ingestion /bin/sh"):
+        assert _decision(rules, command) == "deny", command
+    assert _decision(rules, "docker compose cp ingestion:/app/output_ontologies/v20261228T101010Z-expand-only/merged.owl "
+                            "protege/merged.owl") == "allow"
+    assert _decision(rules, "docker compose cp protege/merged.owl ingestion:/tmp/edited.owl") == "allow"
+    assert _decision(rules, "docker compose cp ingestion:/etc/passwd protege/x") == "prompt"
+
+
+def test_paid_ingest_commands_ask_first_and_the_plan_does_not():
+    """Claude Code's own prompt is a second yes for every paid step; the free plan
+    goes without one."""
+    rules = json.loads((ROOT / ".claude" / "settings.json").read_text(encoding="utf-8"))["permissions"]
+    base = "docker compose exec ingestion ingest "
+    for paid in ("start --documents /data/documents --core-only --max-cost-usd 2 --detach",
+                 "resume r1 --detach", "approve r1 --apply-edits --detach"):
+        assert _decision(rules, base + paid) == "ask", paid
+    for free in ("plan --documents /data/documents/shipping --core-only --max-cost-usd 2", "status", "status r1", "keys",
+                 "ontology-file r1"):
+        assert _decision(rules, base + free) == "allow", free
+    assert _decision(rules, "uv run python -m backend.app.cli ingest start --documents d --core-only") == "ask"
+
+
+def test_plan_is_start_dry_run(monkeypatch):
+    from backend.app.cli.main import build_parser
+    from backend.app.ingestion import cli as ingest_cli
+
+    args = build_parser().parse_args(["ingest", "plan", "--documents", "d", "--core-only", "--max-cost-usd", "2"])
+    assert args.dry_run and not args.yes and not args.detach and args.run_id is None
+    seen = []
+
+    async def fake_start(a):
+        seen.append(a.dry_run)
+        return 0
+
+    monkeypatch.setattr(ingest_cli, "_start", fake_start)
+    assert ingest_cli.run_command(args) == 0 and seen == [True]
+    with pytest.raises(SystemExit):  # no way to turn the plan into a start
+        build_parser().parse_args(["ingest", "plan", "--documents", "d", "--core-only", "--yes"])
+
+
+def test_no_session_hook_needs_uv():
+    settings = json.loads((ROOT / ".claude" / "settings.json").read_text(encoding="utf-8"))
+    assert "uv run" not in json.dumps(settings.get("hooks", {}))
+
+
+def test_run_ingestion_skill_plans_with_plan_and_offers_choose_for_me_first():
+    text = (ROOT / ".claude" / "skills" / "run-ingestion" / "SKILL.md").read_text(encoding="utf-8")
+    paid = next(line for line in text.splitlines() if line.startswith("- **Paid commands:**"))
+    assert "ingest keys" not in paid
+    assert "ingest start --" not in text.split("## Step 3")[1].split("## Step 4")[0]  # the plan is `ingest plan`
+    assert "start --dry-run" not in text and "ingest plan --" in text
+    step2 = text.split("## Step 2")[1].split("1. **Documents**")[0]
+    assert step2.index("CHOOSE FOR ME") < step2.index("GUIDED")
+    assert "Shall I choose the settings for you (CHOOSE FOR ME), or go through the" in step2
+    assert "recommended for most users" in step2

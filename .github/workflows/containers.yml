@@ -31,7 +31,7 @@ jobs:
     timeout-minutes: 75
     env:
       COMPOSE: docker compose -f docker-compose.yml -f docker/compose.ci.yml
-      TOKEN: ci-container-token
+      TOKEN: ci-container-token-long-enough-for-the-check-42
     steps:
       - uses: actions/checkout@v4
 
@@ -199,7 +199,7 @@ jobs:
       - name: Settings for compose (no real keys)
         run: |
           mkdir -p backups
-          printf 'BEARER_TOKEN=ci-container-token\n' > .env
+          printf 'BEARER_TOKEN=ci-container-token-long-enough-for-the-check-42\n' > .env
 
       - name: Helpers
         run: |

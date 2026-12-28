@@ -264,6 +264,7 @@ jobs:
           backend/tests/unit/test_bracket_links.py
           backend/tests/unit/test_deploy_smoke.py
           backend/tests/unit/test_render_branch_sync.py
+          backend/tests/unit/test_token_and_render_key.py
           backend/tests/unit/test_notice_and_licenses.py
           backend/tests/unit/test_fetch_ontology.py
           backend/tests/unit/test_csv_problems.py

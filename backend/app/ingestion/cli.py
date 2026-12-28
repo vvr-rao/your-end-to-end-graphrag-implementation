@@ -41,46 +41,9 @@ def add_parser(sub: Any) -> None:
                                       "resuming, and CHAT on the old graph until the new one is ready.")
     actions = p.add_subparsers(dest="action", required=True)
 
-    s = actions.add_parser("start", help="Plan and start a run.")
-    s.add_argument("--documents", type=Path, help="Folder with .pdf and .txt files (subfolders included).")
-    s.add_argument("--structured-data", type=Path, help="Folder with data tables (CSV, TSV, JSON, Parquet).")
-    s.add_argument("--tables-txt", action="store_true",
-                   help="Also read .txt files in the tables folder as tables (they are documents otherwise).")
-    o = s.add_mutually_exclusive_group(required=True)
-    o.add_argument("--ontology", action="append", type=Path, help="Your ontology file, merged with the core ontologies. Repeatable.")
-    o.add_argument("--core-only", action="store_true", help="Only the core ontologies.")
-    o.add_argument("--ontology-folder", type=Path, help="An ontology folder you have already reviewed.")
-    o.add_argument("--current-ontology", action="store_true", help="The ontology already in the graph, unchanged.")
-    s.add_argument("--choose-for-me", action="store_true",
-                   help="Let the rules decide everything you do not say, except the spending limit. Without it every choice is asked.")
-    s.add_argument("--ontology-mode", choices=[rules.KEEP, rules.EXPAND, rules.PRUNE],
-                   help="keep: use the ontology unchanged. expand-only: add classes from the documents, remove none. "
-                        "prune-expand: also remove classes the documents do not use.")
-    s.add_argument("--corpus", choices=[rules.FULL, rules.SUBSET],
-                   help="Documents used for new classes: all, or a chosen subset. Every document is loaded either way.")
-    s.add_argument("--confirm-prune-from-subset", action="store_true",
-                   help="Accept that pruning from a subset removes classes that only the other documents need.")
-    s.add_argument("--outlier-sigma", type=float, help="For a subset: lower keeps more unusual documents.")
-    s.add_argument("--tables", action=argparse.BooleanOptionalAction, default=None, help="Also read the tables in PDFs (paid).")
-    s.add_argument("--financial", action="store_true", help="These are financial documents: with --tables, take classes from their tables too.")
-    s.add_argument("--testset", type=Path, help="Questions to evaluate the finished graph with (paid).")
-    s.add_argument("--where", choices=["local", "server"],
-                   help="Where the graph will be used. local: this computer only. server: this computer and a server "
-                        "(its quota, server.quota_mb, then limits the graph; publish it with publish-to-server).")
-    _add_limit(s, "The run pauses before it can cost more than this. Without it you are asked.")
-    s.add_argument("--accept-ontologies", action="store_true",
-                   help="With --choose-for-me: continue without your review of the ontology.")
-    s.add_argument("--skip-unreadable", action="store_true", help="Start although many files cannot be read.")
-    s.add_argument("--start-anyway", action="store_true",
-                   help="Start although the readiness check says this machine lacks memory or disk space.")
-    s.add_argument("--output-dir", type=Path, default=Path("output_ontologies"))
-    s.add_argument("--dry-run", action="store_true", help="Show the plan and stop. Nothing is paid for or stored.")
-    s.add_argument("--json", action="store_true",
-                   help="With --dry-run: print the plan as JSON (for the UI); questions GUIDED still needs answered "
-                        "are listed instead of refused.")
-    s.add_argument("--run-id", help=argparse.SUPPRESS)  # the ingestion service names the run it starts
-    s.add_argument("--yes", action="store_true", help="Do not ask before starting.")
-    cli_skill.add_detach(s)
+    _start_args(actions.add_parser("start", help="Plan and start a run."), plan=False)
+    _start_args(actions.add_parser("plan", help="Show the plan of a run and stop (the same as start --dry-run). "
+                                                "Nothing is paid for or stored."), plan=True)
 
     for name, text in (("status", "List the runs, or show one."), ("resume", "Continue a paused, stopped or failed run."),
                        ("approve", "Approve what a run is waiting for, and continue it."),
@@ -152,6 +115,55 @@ def _add_limit(p: argparse.ArgumentParser, text: str) -> None:
     limit.add_argument("--no-cost-limit", action="store_true", help="No spending limit.")
 
 
+
+def _start_args(s: Any, *, plan: bool) -> None:
+    """The options of `start`; `plan` takes the same ones and only shows the plan."""
+    s.add_argument("--documents", type=Path, help="Folder with .pdf and .txt files (subfolders included).")
+    s.add_argument("--structured-data", type=Path, help="Folder with data tables (CSV, TSV, JSON, Parquet).")
+    s.add_argument("--tables-txt", action="store_true",
+                   help="Also read .txt files in the tables folder as tables (they are documents otherwise).")
+    o = s.add_mutually_exclusive_group(required=True)
+    o.add_argument("--ontology", action="append", type=Path, help="Your ontology file, merged with the core ontologies. Repeatable.")
+    o.add_argument("--core-only", action="store_true", help="Only the core ontologies.")
+    o.add_argument("--ontology-folder", type=Path, help="An ontology folder you have already reviewed.")
+    o.add_argument("--current-ontology", action="store_true", help="The ontology already in the graph, unchanged.")
+    s.add_argument("--choose-for-me", action="store_true",
+                   help="Let the rules decide everything you do not say, except the spending limit. Without it every choice is asked.")
+    s.add_argument("--ontology-mode", choices=[rules.KEEP, rules.EXPAND, rules.PRUNE],
+                   help="keep: use the ontology unchanged. expand-only: add classes from the documents, remove none. "
+                        "prune-expand: also remove classes the documents do not use.")
+    s.add_argument("--corpus", choices=[rules.FULL, rules.SUBSET],
+                   help="Documents used for new classes: all, or a chosen subset. Every document is loaded either way.")
+    s.add_argument("--confirm-prune-from-subset", action="store_true",
+                   help="Accept that pruning from a subset removes classes that only the other documents need.")
+    s.add_argument("--outlier-sigma", type=float, help="For a subset: lower keeps more unusual documents.")
+    s.add_argument("--tables", action=argparse.BooleanOptionalAction, default=None, help="Also read the tables in PDFs (paid).")
+    s.add_argument("--financial", action="store_true", help="These are financial documents: with --tables, take classes from their tables too.")
+    s.add_argument("--testset", type=Path, help="Questions to evaluate the finished graph with (paid).")
+    s.add_argument("--where", choices=["local", "server"],
+                   help="Where the graph will be used. local: this computer only. server: this computer and a server "
+                        "(its quota, server.quota_mb, then limits the graph; publish it with publish-to-server).")
+    _add_limit(s, "The run pauses before it can cost more than this. Without it you are asked.")
+    s.add_argument("--accept-ontologies", action="store_true",
+                   help="With --choose-for-me: continue without your review of the ontology.")
+    s.add_argument("--skip-unreadable", action="store_true", help="Start although many files cannot be read.")
+    s.add_argument("--start-anyway", action="store_true",
+                   help="Start although the readiness check says this machine lacks memory or disk space.")
+    s.add_argument("--output-dir", type=Path, default=Path("output_ontologies"))
+    if plan:
+        s.set_defaults(dry_run=True)
+    else:
+        s.add_argument("--dry-run", action="store_true", help="Show the plan and stop. Nothing is paid for or stored.")
+    s.add_argument("--json", action="store_true",
+                   help="With --dry-run (or plan): print the plan as JSON (for the UI); questions GUIDED still needs answered "
+                        "are listed instead of refused.")
+    if plan:
+        s.set_defaults(run_id=None, yes=False, detach=False)
+        return
+    s.add_argument("--run-id", help=argparse.SUPPRESS)  # the ingestion service names the run it starts
+    s.add_argument("--yes", action="store_true", help="Do not ask before starting.")
+    cli_skill.add_detach(s)
+
 def _dollars(value: str) -> float:
     if not 0 < (usd := float(value)) < float("inf"):
         raise argparse.ArgumentTypeError("give an amount above 0")
@@ -167,7 +179,7 @@ def run_command(args: argparse.Namespace) -> int:
         except IngestError as exc:
             print(f"\n{exc}", file=sys.stderr)
             return FAILED
-    action = cli_skill.COMMANDS.get(args.action) or {"start": _start, "status": _status, "resume": _resume, "approve": _approve, "pause": _pause,
+    action = cli_skill.COMMANDS.get(args.action) or {"start": _start, "plan": _start, "status": _status, "resume": _resume, "approve": _approve, "pause": _pause,
               "reject-test": _reject_test,
               "preview-again": _preview_again, "cancel": _cancel, "resolve": _resolve, "rollback": _rollback,
               "publish-to-server": _publish, "server-rollback": _server_rollback,

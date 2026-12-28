@@ -4126,6 +4126,11 @@ def _cmd_render_init(args: argparse.Namespace) -> int:
             print(f"  {SERVER_DB_KEY} is the server's database (Supabase: Connect -> Session pooler, port 5432); "
                   "render-init gives it to the backend as its DATABASE_URL. Settings -> Ingestion -> Server checks it.")
         return 1
+    from backend.app.core.token_check import MAKE_ONE, token_problem
+
+    if problem := token_problem(env_file.get("BEARER_TOKEN")):
+        print(f"ERROR: {problem} A public app on Render would be guarded by it. {MAKE_ONE}")
+        return 1
     print(f"→ LLM mode: {mode}" + (f" (MODELS_CONFIG_PATH={_RENDER_MODES[mode][0]})"
                                     if _RENDER_MODES[mode][0] else ""))
 
@@ -4140,12 +4145,13 @@ def _cmd_render_init(args: argparse.Namespace) -> int:
 
     async def _run() -> int:
         client = RenderClient()
-        # Auto-discover owner if not set.
+        # The key first, with one free call; nothing is changed before it is OK.
+        state, fix, owners = await client.check_key()
+        print(f"→ RENDER_API_KEY: {state}")
+        if state != "ok":
+            print(f"ERROR: {fix}")
+            return 1
         if not client._owner_id:
-            owners = await client.list_owners()
-            if not owners:
-                print("ERROR: no Render owners visible from this API key.")
-                return 1
             if len(owners) > 1:
                 print(
                     "Multiple Render owners visible. Set RENDER_OWNER_ID in "

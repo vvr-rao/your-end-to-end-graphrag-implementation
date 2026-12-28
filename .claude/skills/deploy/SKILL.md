@@ -79,8 +79,7 @@ one built in DeepInfra mode (Qwen vectors) — the embedding guard refuses an
 OpenAI-embedded database, so every query fails loudly until they match.
 
 **(e) Structured data tables (only if the build loaded them).** If
-`uv run python scripts/build_state.py show` lists `structured-data` /
-`structured-tables`, the tables are already in the database the app uses (they
+`docker compose exec ingestion ingest tables` lists data tables, the tables are already in the database the app uses (they
 live in its `graphrag` schema). Each question chooses whether to read them:
 - **UI:** the **Use data tables** checkbox next to the mode selector (Ask page and
   conversation page). It is remembered per browser and sent with every question.
@@ -94,18 +93,28 @@ live in its `graphrag` schema). Each question chooses whether to read them:
   more (the table step makes extra model calls).
 
 ## Step 1 — BEARER_TOKEN (the app's own API auth)
-This token protects the deployed REST/MCP API and is later pasted into the UI. If
-it's missing, ask the **user** to generate one and add it to `.env` themselves —
-do not run this yourself:
-> In your terminal, run this and paste the result into `.env` as
-> `BEARER_TOKEN=...`:
-> `python -c "import secrets; print(secrets.token_urlsafe(32))"`
+This token protects the deployed REST/MCP API (a public app that spends the
+user's provider keys) and is later pasted into the UI. `render-init` and
+`deploy_smoke.py` refuse an empty token, the example's placeholder and any token
+under 32 characters. If it is missing or weak, ask the **user** to write a fresh
+one into `.env` themselves — do not run this yourself (it is denied here):
+> In your terminal, in the clone: `python3 scripts/new_token.py`
+> (without Python: `docker run --rm -v "${PWD}:/w" -w /w python:3.12-slim python scripts/new_token.py`).
+> It changes only the BEARER_TOKEN line and does not show the token; open `.env`
+> in your editor to copy it into the browser.
+
+On Render (`ENV=production`), an address that sends 10 wrong tokens within a
+minute is refused for 5 minutes (HTTP 429); the backend log shows the count and
+the address, never the token.
 
 ## Step 2 — RENDER_API_KEY (auth to Render)
 If missing, point the user to
 https://dashboard.render.com/u/settings#api-keys → create a key → add
 `RENDER_API_KEY=...` to `.env`. If they belong to more than one Render team/owner,
 `render-init` will ask for `RENDER_OWNER_ID` — have them add that too.
+Before it changes anything, `render-init` checks the key with one free Render call
+and prints `RENDER_API_KEY: ok`, `refused` (create a new key) or `no access to the
+owner` (the key's workspace is not `RENDER_OWNER_ID`); the key is never shown.
 
 ## Step 3 — Create the services with render-init
 ```bash
@@ -140,26 +149,21 @@ do themselves — you cannot. Tell them to:
    There is no INGESTION tab on Render. Profile and CHAT settings need the
    deployed database at the newest migration (Step 0, b1).
 
-## Step 6 — Record + confirm
-Once both services are live, read the URLs from `render-status` and record the
-step for the cross-session tracker:
-```bash
-uv run python scripts/build_state.py record deploy backend=<backend-url> frontend=<frontend-url>
-```
-Report both URLs and note the backend serves REST at `/`, MCP at `/mcp`, and a
+## Step 6 — Confirm
+Once both services are live, read the URLs from `render-status`. Report both URLs and note the backend serves REST at `/`, MCP at `/mcp`, and a
 health check at `/health`, and that the UI needs the bearer token pasted (Step 5).
 
 ## Step 7 — Check the live app (REST + MCP)
 Once the backend is live, run the smoke check against it. The bearer token is
 read from `.env` and never printed. The free part first (health + MCP tools):
 ```bash
-uv run python scripts/deploy_smoke.py --backend <backend-url> --list-only
+docker compose run --rm --no-deps --entrypoint python ingestion scripts/deploy_smoke.py --backend <backend-url> --list-only
 ```
 Then, with the user's OK (a few cents to under a dollar per question, depending
 on the mode), one question the documents answer and one the data tables answer
 -- take them from the corpus's test set if there is one:
 ```bash
-uv run python scripts/deploy_smoke.py --backend <backend-url> --doc-question "<document question>" --table-question "<table question>"
+docker compose run --rm --no-deps --entrypoint python ingestion scripts/deploy_smoke.py --backend <backend-url> --doc-question "<document question>" --table-question "<table question>"
 ```
 It checks the document answer cites document passages, and that the table
 question returns table rows (`sql_result` evidence) over REST and over MCP

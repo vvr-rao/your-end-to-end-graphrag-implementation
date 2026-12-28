@@ -21,13 +21,15 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from starlette.middleware.base import BaseHTTPMiddleware
 
-from backend.app.api.middleware.auth import _extract_bearer, token_ok
+from backend.app.api.middleware.auth import guarded
 from backend.app.core.config import get_settings
+from backend.app.core.token_check import refuse_weak_token
 from backend.app.ingestion.api import clean_upload_parts, router
 
 
 @asynccontextmanager
 async def _lifespan(_app: FastAPI):
+    refuse_weak_token(get_settings().bearer_token, "INGESTION")
     clean_upload_parts()  # what uploads cut off by a stop or a crash left
     yield
 
@@ -39,10 +41,7 @@ class _Token(BaseHTTPMiddleware):
     async def dispatch(self, request, call_next):
         if request.method == "OPTIONS" or request.url.path == "/health":
             return await call_next(request)
-        if not token_ok(_extract_bearer(request)):
-            return JSONResponse({"detail": "Missing or invalid bearer token."}, status_code=401,
-                                headers={"WWW-Authenticate": 'Bearer realm="ingestion"'})
-        return await call_next(request)
+        return await guarded(request, call_next, "ingestion")
 
 
 app.add_middleware(_Token)

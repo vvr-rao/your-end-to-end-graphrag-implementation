@@ -63,7 +63,23 @@
       "Bash(docker compose down * --volumes*)",
       "Bash(docker volume rm *)",
       "Bash(docker volume prune*)",
-      "Bash(*--yes*)"
+      "Bash(*--yes*)",
+      "Bash(docker compose cp *proc*)",
+      "Bash(docker cp *proc*)",
+      "Bash(docker compose cp *environ*)",
+      "Bash(docker cp *environ*)",
+      "Bash(docker compose cp *..*)",
+      "Bash(docker compose cp *.env*)",
+      "Bash(docker compose exec * printenv*)",
+      "Bash(docker compose exec * env)",
+      "Bash(docker compose exec * env *)",
+      "Bash(docker compose exec * cat *)",
+      "Bash(docker compose exec * sh)",
+      "Bash(docker compose exec * sh -c*)",
+      "Bash(docker compose exec * bash)",
+      "Bash(docker compose exec * bash -c*)",
+      "Bash(docker compose exec * /bin/*)",
+      "Bash(*new_token.py*)"
     ],
     "allow": [
       "Bash(docker compose exec ingestion ingest *)",
@@ -71,25 +87,17 @@
       "Bash(uv run python -m backend.app.cli ingest *)",
       "Bash(docker compose ps*)",
       "Bash(docker compose run --rm ingestion diagnose*)",
-      "Bash(docker compose cp *)"
+      "Bash(docker compose cp ingestion:/app/output_ontologies/* protege/merged.owl)",
+      "Bash(docker compose cp protege/merged.owl ingestion:/tmp/edited.owl)"
     ],
     "ask": [
+      "Bash(* ingest start*)",
+      "Bash(* ingest resume*)",
+      "Bash(* ingest approve*)",
       "Bash(* ingest delete-document * --hard*)",
       "Bash(* ingest delete-table *)",
       "Bash(* ingest cancel*)",
       "Bash(* ingest rollback*)"
-    ]
-  },
-  "hooks": {
-    "SessionStart": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "uv run python scripts/build_state.py show --quiet-if-empty"
-          }
-        ]
-      }
     ]
   }
 }

@@ -212,7 +212,7 @@ async def ontology_file(args: argparse.Namespace) -> int:
     from backend.app.services.ontology_edits import OntologyEditError
 
     row, folder = await _route(api._reviewed(args.run, editing=args.put is not None))
-    owl = folder / "merged.owl"
+    owl = (folder / "merged.owl").resolve()
     if args.put is None:
         print(f"{owl}\nThe run is {row['status']}."
               + (" Its ontology review is waiting: edit a copy in Protégé, then put it back with "

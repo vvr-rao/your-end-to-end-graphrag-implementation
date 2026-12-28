@@ -32,7 +32,7 @@ x-ui-origins: &ui-origins
 x-databases: &databases
   DATABASE_URL: ${YEGI_DATABASE_URL:-postgresql://ontologist:${POSTGRES_PASSWORD:-ontologist}@postgres:5432/ontologist}
   CONVERSATIONS_DATABASE_URL: ${YEGI_CONVERSATIONS_DATABASE_URL:-postgresql://ontologist:${POSTGRES_PASSWORD:-ontologist}@postgres:5432/yegi_conversations}
-  BEARER_TOKEN: ${BEARER_TOKEN:?Set BEARER_TOKEN in .env (see .env.example)}
+  BEARER_TOKEN: ${BEARER_TOKEN:?Set BEARER_TOKEN in .env - run python3 scripts/new_token.py (see .env.example)}
   LOG_LEVEL: ${LOG_LEVEL:-INFO}
 
 services:

@@ -16,7 +16,13 @@ engine, which shows only a status).
    (Windows, macOS) or Docker Engine with the compose plugin (Linux).
 2. If there is no `.env` yet, the user copies `.env.example` to `.env` (in their
    file manager or editor) and fills in, at least:
-   - `BEARER_TOKEN`: any long random string (the browser asks for it);
+   - `BEARER_TOKEN`: the shared token (the browser asks for it). The user writes
+     a fresh one into `.env` by running, in their own terminal (never here: you
+     do not write `.env`, and the command is denied in this project's settings),
+     `python3 scripts/new_token.py`, or without Python
+     `docker run --rm -v "${PWD}:/w" -w /w python:3.12-slim python scripts/new_token.py`.
+     CHAT and INGESTION refuse to start with the example's placeholder or a token
+     under 32 characters, and say so in `docker compose logs chat`;
    - `YEGI_DOCUMENTS`: the folder with their documents (Windows: `C:/Users/me/docs`);
      `YEGI_TABLES`: their data tables, if they are elsewhere;
    - the keys of the preset they will choose (Step 2 lists them).

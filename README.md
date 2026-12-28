@@ -114,7 +114,7 @@ YEGI includes [Claude Code](https://claude.com/claude-code) skills so you can se
 | Skill | What it does |
 |---|---|
 | `setup` | Docker and `.env`, the containers, the model preset and a check of its keys (`ingest preset`, `ingest keys`), whether the machine fits, and the server a graph is published to (`ingest server-check`). |
-| `run-ingestion` | GUIDED's questions, the plan and estimate (`ingest start ... --dry-run`), and only after your yes the run (`--detach`); relays each review and approves only when you say so; the ontology to and from Protégé (`ingest ontology-file`); progress and costs (`ingest status`); a publish to the server (dry run here, the write by your own typed yes or the browser's button). |
+| `run-ingestion` | CHOOSE FOR ME (recommended: only the folders and the spending limit) or GUIDED's questions, the plan and estimate (`ingest plan`), and only after your yes the run (`ingest start ... --detach`); relays each review and approves only when you say so; the ontology to and from Protégé (`ingest ontology-file`); progress and costs (`ingest status`); a publish to the server (dry run here, the write by your own typed yes or the browser's button). |
 | `manage-documents` | Documents and data tables of the graph: list, the effects of a deletion, remove, restore, delete for good (`ingest documents`, `ingest document-impact`, ...). |
 | `deploy` | The Render services (`render-init`) and the smoke test. |
 | `app-help` | Questions about how YEGI works. |
@@ -124,7 +124,7 @@ YEGI includes [Claude Code](https://claude.com/claude-code) skills so you can se
 - **[Docker](https://www.docker.com/products/docker-desktop/)** (Docker Desktop on Windows and macOS, Docker Engine with the compose plugin on Linux) and **[Claude Code](https://claude.com/claude-code)**. Nothing else on the host: Python runs in the containers. On a machine without Docker (a Chromebook's small Linux), the skills fall back to `uv run python -m backend.app.cli ingest ...` with the same commands, which needs [uv](https://github.com/astral-sh/uv).
 - **Your inputs in `.env`** (copy `.env.example`; you type the secrets in your editor, never in chat): the API keys of the preset you choose, a `BEARER_TOKEN`, your documents folder (`YEGI_DOCUMENTS`), and `YEGI_SERVER_DATABASE_URL` if you publish to a server.
 
-**First run:** Claude Code asks you to approve the repo's `.claude/settings.json`. It allows the `docker compose` ingest commands, asks before deleting for good, cancelling or rolling back, and denies reading `.env`, `docker compose down -v`, `docker volume rm` and `--yes` (a yes is yours to give: in the conversation, or typed in your own terminal).
+**First run:** Claude Code asks you to approve the repo's `.claude/settings.json`. It allows the free `docker compose` ingest commands and the two Protégé copies, asks before every paid step (`ingest start`, `resume`, `approve`) and before deleting for good, cancelling or rolling back, and denies reading `.env`, any copy out of the containers' `/proc` (where their keys are), shells in the containers, `docker compose down -v`, `docker volume rm` and `--yes` (a yes is yours to give: in the conversation, or typed in your own terminal).
 
 ```
 git clone <your-fork-or-this-repo>
@@ -761,7 +761,7 @@ Fill `.env` with:
 |---|---|---|
 | `DATABASE_URL` | yes | Supabase → Project Settings → Database → **Session pooler** URL (don't use the direct `db.*.supabase.co` URL — IPv6-only) |
 | `OPENAI_API_KEY` | yes, except in DeepInfra mode | https://platform.openai.com/api-keys |
-| `BEARER_TOKEN` | yes | `python -c "import secrets; print(secrets.token_urlsafe(32))"` |
+| `BEARER_TOKEN` | yes, at least 32 characters | `python3 scripts/new_token.py` writes a fresh one into `.env` without showing it (without Python: `docker run --rm -v "${PWD}:/w" -w /w python:3.12-slim python scripts/new_token.py`). CHAT, INGESTION, `render-init` and `deploy_smoke.py` refuse the example's placeholder or a shorter token. On Render, 10 wrong tokens from one address within a minute block it for 5 minutes |
 | `GROQ_API_KEY` | optional | Only needed for the Groq + OpenAI preset (`match_dedup` and `table_lookups` on Groq) |
 | `ANTHROPIC_API_KEY` | optional | Only needed for the anthropic-only chat preset (`config/models.anthropic.example.yaml`). That preset still needs `OPENAI_API_KEY` for embeddings |
 | `DEEPINFRA_API_KEY` | optional | Only for the DeepInfra/Qwen preset (`config/models.deepinfra.example.yaml`): chat and embeddings |
@@ -980,7 +980,7 @@ Save conversations in a database of their own first, because a run replaces the 
 uv run python -m backend.app.cli conversation setup
 
 # Show the plan. Nothing is stored or paid for.
-uv run python -m backend.app.cli ingest start --documents path/to/docs --core-only --choose-for-me --dry-run
+uv run python -m backend.app.cli ingest plan --documents path/to/docs --core-only --choose-for-me
 
 # The rules decide what you do not say; the run pauses at the amount you authorize.
 uv run python -m backend.app.cli ingest start --documents path/to/docs --ontology my.owl --choose-for-me --max-cost-usd 20
@@ -1789,7 +1789,7 @@ Four services from `docker-compose.yml`, with plain `docker compose` commands th
 | `ingestion` | builds the graph: the `ingest` engine, the CLI, the core ontologies | 8100 (`/health`, `/diagnose`) |
 | `postgres` | Postgres 17 with pgvector | 5432 |
 
-1. Copy `.env.example` to `.env` and set `BEARER_TOKEN` and your provider keys. Each service gets only the keys it needs: `chat` never receives GPU or data-source keys.
+1. Copy `.env.example` to `.env`, run `python3 scripts/new_token.py` to put a fresh `BEARER_TOKEN` in it, and set your provider keys. Each service gets only the keys it needs: `chat` never receives GPU or data-source keys.
 2. Put your documents folder in `.env` as `YEGI_DOCUMENTS` (default `./source_documents`), and a separate folder of data tables as `YEGI_TABLES` if you have one (default: the documents folder). Both are attached read-only, at `/data/documents` and `/data/tables`; in the INGESTION tab you choose a folder inside each. Without a separate `YEGI_TABLES`, the tables folder must be a subfolder (such as `tables`), not the top of the documents folder. A run never loads as a table one of its own documents or a test set (a test set as a table would let CHAT read the answers); `.txt` files are documents, and are read as tables only when the run asks for it (**Also read .txt files as tables**, `--tables-txt`). The plan lists the table files and every file skipped, with the reason. Test sets (`graphrag-testset/1` JSON files) are read from the documents folder, or from `YEGI_TESTSETS_DIR` when set; run from source, from `eval_questions/testsets`.
 3. Start: `docker compose up -d`. The images are built on your computer from this folder; they are not on any registry yet, so `up` never tries to download them. The first build needs several GB of disk and about 4 GB of memory; later starts reuse the build cache and only rebuild what changed.
 4. Check: `docker compose run --rm ingestion diagnose`. It shows the system, memory, attached folders, the settings files in use, which keys are set (names only) and the databases. It changes nothing.

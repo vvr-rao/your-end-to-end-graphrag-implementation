@@ -33,16 +33,18 @@ of them. The examples below use form 1.
 
 ## Rules
 
-- **The user's yes is the only yes.** Show the plan, then wait for the user to say
-  yes in this conversation before `ingest start` without `--dry-run`. Approve a
-  review only after the user says so. Never add `--yes` (it is denied in this
-  project's settings); `--detach` is how a run goes on in the background.
+- **The user's yes is the only yes.** Show the plan (`ingest plan`), then wait for
+  the user to say yes in this conversation before `ingest start`. Approve a review
+  only after the user says so. Claude Code then asks once more before it runs
+  `ingest start`, `ingest resume` or `ingest approve` (this project's settings):
+  that is the user's second yes, not a step to skip. Never add `--yes` (it is
+  denied); `--detach` is how a run goes on in the background.
 - **Spending limit:** every run needs `--max-cost-usd` (ask for it; suggest the
   plan's "lowest limit that works" when it shows one). Never `--no-cost-limit`
   unless the user asks for no limit in so many words.
-- **Paid commands:** `ingest start` (without `--dry-run`), `ingest resume`,
-  `ingest approve` and `ingest keys` (free: model lists only). Say the plan's
-  estimate before starting.
+- **Paid commands:** `ingest start`, `ingest resume` and `ingest approve`. Say the
+  plan's estimate before starting. Free: `ingest plan`, `ingest status`,
+  `ingest keys` (the providers' model lists only) and the other commands here.
 - **Keys** stay in `.env`; never ask for one in chat and never print one.
 - Relay the engine's own words; do not reword a refusal into something softer.
 
@@ -55,12 +57,29 @@ It lists the newest runs. If one is unfinished (running, paused, awaiting user,
 stopped, failed), ask whether to continue that one (Step 5) before starting another:
 the engine refuses a second run while one is unfinished.
 
-## Step 2 — GUIDED's questions
+## Step 2 — CHOOSE FOR ME or GUIDED
 
-Ask them in this order, one or two at a time, with the trade-off of each choice.
-Each answer becomes a flag of `ingest start`. (CHOOSE FOR ME, `--choose-for-me`,
-answers all of them by the engine's rules and needs only the folders and the
-spending limit; offer it when the user does not want to choose.)
+Open with this question, CHOOSE FOR ME first:
+
+> **Shall I choose the settings for you (CHOOSE FOR ME), or go through the
+> questions (GUIDED)?** CHOOSE FOR ME is recommended for most users: the engine
+> decides each choice by its rules and the plan says why.
+
+**CHOOSE FOR ME** (`--choose-for-me`): ask only for
+- the **folders**: documents (`--documents <folder>`) and/or data tables
+  (`--structured-data <folder>`), and a test set if they have one
+  (`--testset <file.json>`);
+- the **spending limit** (`--max-cost-usd <usd>`; suggest the plan's "lowest limit
+  that works" when it shows one).
+
+Then run the plan (Step 3) with `--choose-for-me --core-only` (or their ontology
+file) and relay its **Choices** lines as they are: each choice with its value and
+its reason ("rule: ..."), as the browser shows them. The user may change any of
+them (add that choice's flag and plan again). The reviews and the publish still
+wait for the user's yes: CHOOSE FOR ME decides settings, never an approval.
+
+**GUIDED**: ask the questions below in this order, one or two at a time, with the
+trade-off of each choice. Each answer becomes a flag of `ingest start`.
 
 1. **Documents** (`--documents <folder>`) and/or **data tables**
    (`--structured-data <folder>`): which folders. `.txt` files in the tables folder
@@ -114,9 +133,14 @@ spending limit; offer it when the user does not want to choose.)
 
 ## Step 3 — The plan (free)
 
-Run the same command the run will use, with `--dry-run`:
+`ingest plan` takes the same options as `ingest start` and only shows the plan
+(nothing is paid for or stored, and it needs no permission prompt):
 ```
-docker compose exec ingestion ingest start --documents /data/documents/<folder> --core-only --ontology-mode expand-only --corpus full --no-tables --testset /data/documents/<folder>/<testset>.json --where local --max-cost-usd 2 --dry-run
+docker compose exec ingestion ingest plan --documents /data/documents/<folder> --core-only --ontology-mode expand-only --corpus full --no-tables --testset /data/documents/<folder>/<testset>.json --where local --max-cost-usd 2
+```
+With CHOOSE FOR ME:
+```
+docker compose exec ingestion ingest plan --choose-for-me --documents /data/documents/<folder> --core-only --testset /data/documents/<folder>/<testset>.json --max-cost-usd 2
 ```
 Relay to the user: what will be read and skipped (and why), the steps, the
 estimate, the requests at a time per step and what limited them, the lowest
@@ -126,7 +150,8 @@ until it has no refusal. Then ask: **"Start this run, at most $X?"** and wait.
 
 ## Step 4 — Start (paid, after the user's yes)
 
-The same command, without `--dry-run`, with `--detach`:
+The same options with `start` instead of `plan`, and `--detach` (Claude Code asks
+the user once more before it runs):
 ```
 docker compose exec ingestion ingest start --documents /data/documents/<folder> --core-only --ontology-mode expand-only --corpus full --no-tables --testset /data/documents/<folder>/<testset>.json --where local --max-cost-usd 2 --detach
 ```
@@ -164,7 +189,9 @@ fixed first). To stop: `ingest pause <run>` (after the replies being written) or
 ## Step 6 — The ontology in Protégé (on request, during an ontology review)
 
 1. Where the file is: `docker compose exec ingestion ingest ontology-file <run>`.
-2. Copy it out to a folder on this computer (the stack must be up):
+2. Copy it out to a folder on this computer (the stack must be up; only this copy
+   and the one back in step 3 go without a prompt, and nothing may be copied out
+   of `/proc`, where the container keeps its keys):
    ```
    mkdir protege
    docker compose cp ingestion:<the path it printed> protege/merged.owl
