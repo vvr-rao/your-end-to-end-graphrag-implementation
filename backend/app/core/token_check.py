@@ -11,6 +11,7 @@ within `WINDOW_S` is refused for `BLOCK_S`; the log says how many, never the tok
 from __future__ import annotations
 
 import logging
+import os
 import threading
 import time
 
@@ -68,6 +69,7 @@ class FailureLimiter:
         self._lock = threading.Lock()
         self._failures: dict[str, list[float]] = {}
         self._blocked: dict[str, float] = {}
+        self._told = False
 
     def blocked_for(self, address: str) -> float:
         """Seconds this address is still refused (0: not refused)."""
@@ -81,7 +83,7 @@ class FailureLimiter:
                 return 0.0
             return until - now
 
-    def failed(self, address: str) -> None:
+    def failed(self, address: str, source: str = "connection") -> None:
         now = self._clock()
         with self._lock:
             recent = [t for t in self._failures.get(address, []) if now - t < WINDOW_S]
@@ -90,10 +92,14 @@ class FailureLimiter:
             if len(recent) >= MAX_FAILURES:
                 self._blocked[address] = now + BLOCK_S
                 self._failures.pop(address, None)
-                log.warning("%d wrong bearer tokens from %s within %d s: refused for %d s",
-                            len(recent), address, WINDOW_S, BLOCK_S)
+                log.warning("%d wrong bearer tokens from %s (address from %s) within %d s: refused for %d s",
+                            len(recent), address, source, WINDOW_S, BLOCK_S)
             elif len(recent) in (3, 6):
-                log.info("%d wrong bearer tokens from %s within %d s", len(recent), address, WINDOW_S)
+                log.info("%d wrong bearer tokens from %s (address from %s) within %d s",
+                         len(recent), address, source, WINDOW_S)
+            if len(recent) == 1 and not self._told:  # once: so a check on the server can confirm the header
+                self._told = True
+                log.info("wrong-token limit: client addresses are read from %s (this one: %s)", source, address)
             if len(self._failures) > _MAX_ADDRESSES:  # old addresses first
                 for old in [a for a, ts in self._failures.items() if now - ts[-1] >= WINDOW_S]:
                     del self._failures[old]
@@ -101,10 +107,19 @@ class FailureLimiter:
                     self._failures.pop(next(iter(self._failures)))
 
 
-def client_address(request) -> str:
-    """The address a request came from. Behind Render's proxy that is the last
-    X-Forwarded-For entry (the one the proxy saw; earlier ones can be made up)."""
-    forwarded = request.headers.get("x-forwarded-for", "")
-    if forwarded.strip():
-        return forwarded.split(",")[-1].strip()
-    return request.client.host if request.client else "unknown"
+# Where the client's address is read from, in order. Render puts Cloudflare in
+# front of web services: Cloudflare sets CF-Connecting-IP to the address that
+# connected to it (overwriting one a client sent), while Render's proxy only
+# APPENDS to X-Forwarded-For, so its last entry can be a proxy's address shared
+# by everyone. YEGI_CLIENT_IP_HEADER names another header to use first.
+CLIENT_IP_HEADERS = ("cf-connecting-ip", "x-forwarded-for")
+
+
+def client_address(request) -> tuple[str, str]:
+    """(address, where it came from). X-Forwarded-For: its last entry."""
+    wanted = os.environ.get("YEGI_CLIENT_IP_HEADER", "").strip().lower()
+    for header in ((wanted,) if wanted else ()) + CLIENT_IP_HEADERS:
+        value = request.headers.get(header, "").strip()
+        if value:
+            return (value.split(",")[-1].strip(), header)
+    return (request.client.host if request.client else "unknown", "connection")

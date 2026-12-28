@@ -104,8 +104,10 @@ one into `.env` themselves — do not run this yourself (it is denied here):
 > in your editor to copy it into the browser.
 
 On Render (`ENV=production`), an address that sends 10 wrong tokens within a
-minute is refused for 5 minutes (HTTP 429); the backend log shows the count and
-the address, never the token.
+minute is refused for 5 minutes (HTTP 429); the backend log shows the count, the
+address and the header it was read from (`cf-connecting-ip`, set by Cloudflare in
+front of Render; else the last `x-forwarded-for` entry, which on Render can be a
+proxy shared by everyone; `YEGI_CLIENT_IP_HEADER` names another), never the token.
 
 ## Step 2 — RENDER_API_KEY (auth to Render)
 If missing, point the user to

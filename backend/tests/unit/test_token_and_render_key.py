@@ -142,7 +142,8 @@ def test_a_server_refuses_an_address_after_ten_wrong_tokens(monkeypatch, caplog)
             now[0] += tc.BLOCK_S + 1
             assert _get(client, GOOD).status_code == 200
         logged = caplog.text
-        assert "10 wrong bearer tokens from 203.0.113.7" in logged
+        assert "10 wrong bearer tokens from 203.0.113.7 (address from x-forwarded-for)" in logged
+        assert "client addresses are read from x-forwarded-for" in logged
         assert "wrong-guess" not in logged and GOOD not in logged
     finally:
         get_settings.cache_clear()
@@ -272,5 +273,37 @@ def test_diagnose_reports_a_weak_token(monkeypatch):
         diagnose._settings(report)
         row = next(r for r in report.rows if r[1] == "bearer token")
         assert row[0] == diagnose.FAIL and "5 characters" in row[2] and "short" not in row[2].replace("5 characters", "")
+    finally:
+        get_settings.cache_clear()
+
+
+def test_cloudflares_address_wins_over_the_proxy_chain(monkeypatch):
+    """On Render the last X-Forwarded-For entry can be a proxy every client
+    shares; CF-Connecting-IP (set by Cloudflare) is the client."""
+    from types import SimpleNamespace
+
+    def req(headers):
+        return SimpleNamespace(headers={k.lower(): v for k, v in headers.items()}, client=SimpleNamespace(host="10.9.9.9"))
+
+    shared = {"X-Forwarded-For": "198.51.100.5, 10.0.0.1"}
+    assert tc.client_address(req(shared)) == ("10.0.0.1", "x-forwarded-for")
+    assert tc.client_address(req({**shared, "CF-Connecting-IP": "198.51.100.5"})) == ("198.51.100.5", "cf-connecting-ip")
+    assert tc.client_address(req({})) == ("10.9.9.9", "connection")
+    monkeypatch.setenv("YEGI_CLIENT_IP_HEADER", "X-Real-IP")
+    assert tc.client_address(req({**shared, "X-Real-IP": "203.0.113.9"})) == ("203.0.113.9", "x-real-ip")
+
+
+def test_two_clients_behind_one_proxy_are_told_apart(monkeypatch):
+    from backend.app.core.config import get_settings
+
+    client, _ = _app(monkeypatch, "production")
+    try:
+        proxy = "10.0.0.1"
+        for _ in range(10):
+            client.get("/x", headers={"Authorization": "Bearer wrong", "X-Forwarded-For": f"203.0.113.7, {proxy}",
+                                      "CF-Connecting-IP": "203.0.113.7"})
+        ok = client.get("/x", headers={"Authorization": f"Bearer {GOOD}", "X-Forwarded-For": f"198.51.100.2, {proxy}",
+                                       "CF-Connecting-IP": "198.51.100.2"})
+        assert ok.status_code == 200  # the guesser is blocked, not everyone behind the proxy
     finally:
         get_settings.cache_clear()

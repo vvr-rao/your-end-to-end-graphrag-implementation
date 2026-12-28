@@ -51,14 +51,14 @@ async def guarded(request: Request, call_next, realm: str) -> Response:
     """The token check. On a server, an address that keeps sending wrong tokens
     is refused for a while (429), whatever it sends meanwhile."""
     server = get_settings().env == "production"
-    address = client_address(request) if server else ""
+    address, source = client_address(request) if server else ("", "")
     if server and (wait := LIMITER.blocked_for(address)):
         return JSONResponse(status_code=status.HTTP_429_TOO_MANY_REQUESTS,
                             content={"detail": "Too many wrong tokens from this address. Try again later."},
                             headers={"Retry-After": str(int(wait) + 1)})
     if not token_ok(_extract_bearer(request)):
         if server:
-            LIMITER.failed(address)
+            LIMITER.failed(address, source)
         return JSONResponse(
             status_code=status.HTTP_401_UNAUTHORIZED,
             content={"detail": "Missing or invalid bearer token."},

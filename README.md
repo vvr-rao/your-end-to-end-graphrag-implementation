@@ -761,7 +761,7 @@ Fill `.env` with:
 |---|---|---|
 | `DATABASE_URL` | yes | Supabase → Project Settings → Database → **Session pooler** URL (don't use the direct `db.*.supabase.co` URL — IPv6-only) |
 | `OPENAI_API_KEY` | yes, except in DeepInfra mode | https://platform.openai.com/api-keys |
-| `BEARER_TOKEN` | yes, at least 32 characters | `python3 scripts/new_token.py` writes a fresh one into `.env` without showing it (without Python: `docker run --rm -v "${PWD}:/w" -w /w python:3.12-slim python scripts/new_token.py`). CHAT, INGESTION, `render-init` and `deploy_smoke.py` refuse the example's placeholder or a shorter token. On Render, 10 wrong tokens from one address within a minute block it for 5 minutes |
+| `BEARER_TOKEN` | yes, at least 32 characters | `python3 scripts/new_token.py` writes a fresh one into `.env` without showing it (without Python: `docker run --rm -v "${PWD}:/w" -w /w python:3.12-slim python scripts/new_token.py`). CHAT, INGESTION, `render-init` and `deploy_smoke.py` refuse the example's placeholder or a shorter token. On Render, 10 wrong tokens from one address within a minute block it for 5 minutes (the address is read from `CF-Connecting-IP`, else the last `X-Forwarded-For` entry; the log names the header) |
 | `GROQ_API_KEY` | optional | Only needed for the Groq + OpenAI preset (`match_dedup` and `table_lookups` on Groq) |
 | `ANTHROPIC_API_KEY` | optional | Only needed for the anthropic-only chat preset (`config/models.anthropic.example.yaml`). That preset still needs `OPENAI_API_KEY` for embeddings |
 | `DEEPINFRA_API_KEY` | optional | Only for the DeepInfra/Qwen preset (`config/models.deepinfra.example.yaml`): chat and embeddings |
