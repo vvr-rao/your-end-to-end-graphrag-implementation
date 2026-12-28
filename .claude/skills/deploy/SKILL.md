@@ -37,9 +37,14 @@ them to **fork it on GitHub**, then either clone their fork or
 straightaway; a private fork requires the user to connect GitHub in the Render
 dashboard first.
 
-**(b) DATABASE_URL points at a CLOUD database, not the local docker one.** The
-deployed backend cannot reach a laptop's localhost. Check the build tracker and
-look at the `database` line:
+**(b) YEGI_SERVER_DATABASE_URL is the server's database.** `render-init` gives the
+Render backend `YEGI_SERVER_DATABASE_URL` from `.env` as its `DATABASE_URL` (the same
+database a publish writes to; never `.env`'s own `DATABASE_URL`, which with the
+containers is this computer's). Settings -> Ingestion -> Server (or
+`docker compose run --rm ingestion ingest server-check`) checks it and says what to
+do. A graph built on this computer goes there with `publish-to-server`. For a graph
+built directly against a cloud database the old way, check the build tracker's
+`database` line:
 ```bash
 uv run python scripts/build_state.py show
 ```
@@ -73,11 +78,11 @@ user's OK -- it rewrites the live alias table.
 
 **(c) Required secrets present** (presence-check only — never print a value):
 ```bash
-uv run python scripts/check_env.py DATABASE_URL OPENAI_API_KEY BEARER_TOKEN RENDER_API_KEY
+uv run python scripts/check_env.py YEGI_SERVER_DATABASE_URL OPENAI_API_KEY BEARER_TOKEN RENDER_API_KEY
 ```
 In **DeepInfra mode** check `DEEPINFRA_API_KEY` instead of `OPENAI_API_KEY`:
 ```bash
-uv run python scripts/check_env.py DATABASE_URL DEEPINFRA_API_KEY BEARER_TOKEN RENDER_API_KEY
+uv run python scripts/check_env.py YEGI_SERVER_DATABASE_URL DEEPINFRA_API_KEY BEARER_TOKEN RENDER_API_KEY
 ```
 
 **(c2) The LLM mode the database was built in.** `render-init` deploys the mode

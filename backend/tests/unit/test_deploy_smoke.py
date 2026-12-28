@@ -44,3 +44,47 @@ def test_missing_token_fails_without_a_request(monkeypatch, capsys):
     monkeypatch.setattr(smoke, "ROOT", Path("/nonexistent-dir-for-test"))
     assert smoke.main(["--backend", "http://127.0.0.1:9", "--list-only"]) == 1
     assert "BEARER_TOKEN not set" in capsys.readouterr().out
+
+
+def _questions_asked(monkeypatch, argv):
+    """Which questions main() asks, with the network calls stubbed."""
+    asked = []
+    monkeypatch.setenv("BEARER_TOKEN", "t")
+
+    class Client:
+        def __init__(self, **kw):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def get(self, path):
+            return httpx.Response(200, json={"status": "ok"})
+
+    monkeypatch.setattr(smoke.httpx, "Client", Client)
+    monkeypatch.setattr(smoke, "mcp_session", lambda client, c: {"x": "y"})
+    monkeypatch.setattr(smoke, "mcp_tools", lambda client, c, h: None)
+    monkeypatch.setattr(smoke, "rest_question", lambda client, c, name, q, mode, tables: asked.append(("rest", tables)))
+    monkeypatch.setattr(smoke, "mcp_question", lambda client, c, h, q, mode, tables: asked.append(("mcp", tables)))
+    code = smoke.main(["--backend", "http://x", *argv])
+    return code, asked
+
+
+def test_the_table_question_is_optional(monkeypatch, capsys):
+    code, asked = _questions_asked(monkeypatch, ["--doc-question", "d"])
+    assert code == 0 and asked == [("rest", False), ("mcp", False)]
+    assert "SKIP  table questions" in capsys.readouterr().out
+    code, asked = _questions_asked(monkeypatch, ["--doc-question", "d", "--table-question", "t"])
+    assert asked == [("rest", False), ("rest", True), ("mcp", False), ("mcp", True)]
+
+
+def test_help_explains_both_questions(capsys):
+    import pytest
+
+    with pytest.raises(SystemExit):
+        smoke.main(["--help"])
+    out = " ".join(capsys.readouterr().out.split())
+    assert "DOCUMENTS answer" in out and "optional: a question the graph's DATA TABLES answer" in out

@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
-"""Check a deployed backend end to end: health, a document question and a
-data-table question over REST, then the same table question over MCP.
+"""Check a deployed backend end to end: health, a document question and
+(when given) a data-table question over REST, then the same over MCP.
 
-    uv run python scripts/deploy_smoke.py --backend https://<backend>.onrender.com \
-        --doc-question "..." --table-question "..."
-    uv run python scripts/deploy_smoke.py --backend <url> --list-only   # no model calls
+In the ingestion container (no Python needed on this computer):
+
+    docker compose run --rm --no-deps --entrypoint python ingestion scripts/deploy_smoke.py \
+        --backend https://<backend>.onrender.com --doc-question "..." [--table-question "..."]
+    docker compose run --rm --no-deps --entrypoint python ingestion scripts/deploy_smoke.py \
+        --backend https://<backend>.onrender.com --list-only   # no model calls
 
 The bearer token is read from BEARER_TOKEN in the environment or .env and is
 never printed. Each check prints PASS / FAIL; the exit code is non-zero when
@@ -150,16 +153,20 @@ def mcp_question(client: httpx.Client, c: Checks, headers: dict[str, str],
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--backend", required=True, help="backend base URL, e.g. https://x.onrender.com")
-    ap.add_argument("--doc-question", help="a question the documents answer")
-    ap.add_argument("--table-question", help="a question the data tables answer")
+    ap.add_argument("--doc-question",
+                    help="a question the deployed graph's DOCUMENTS answer; asked over REST and MCP, it passes when "
+                         "the answer cites document evidence. Needed unless --list-only")
+    ap.add_argument("--table-question",
+                    help="optional: a question the graph's DATA TABLES answer; asked with data tables on, it passes "
+                         "when table rows are in the evidence. Leave it out when the graph has no data tables")
     ap.add_argument("--mode", default="simple_qa", choices=("simple_qa", "deep_research"))
     ap.add_argument("--list-only", action="store_true",
                     help="health + MCP tool list only (no model calls)")
     ap.add_argument("--timeout", type=float, default=600.0,
                     help="seconds per request (a sleeping free-tier backend takes ~60 s to wake)")
     args = ap.parse_args(argv)
-    if not args.list_only and not (args.doc_question and args.table_question):
-        ap.error("--doc-question and --table-question are required unless --list-only")
+    if not args.list_only and not args.doc_question:
+        ap.error("--doc-question is required unless --list-only (--table-question is optional)")
 
     token = bearer_token()
     if not token:
@@ -178,10 +185,14 @@ def main(argv: list[str] | None = None) -> int:
             mcp_tools(client, c, headers)
         if not args.list_only:
             rest_question(client, c, "REST document question", args.doc_question, args.mode, False)
-            rest_question(client, c, "REST table question", args.table_question, args.mode, True)
+            if args.table_question:
+                rest_question(client, c, "REST table question", args.table_question, args.mode, True)
+            else:
+                print("SKIP  table questions (no --table-question: the graph may have no data tables)")
             if headers:
                 mcp_question(client, c, headers, args.doc_question, args.mode, tables=False)
-                mcp_question(client, c, headers, args.table_question, args.mode, tables=True)
+                if args.table_question:
+                    mcp_question(client, c, headers, args.table_question, args.mode, tables=True)
     print(f"\n{'ALL PASSED' if not c.failed else f'{c.failed} CHECK(S) FAILED'}")
     return 1 if c.failed else 0
 

@@ -93,3 +93,16 @@ def test_report_rows_keep_the_structured_calls():
               "row_count": 3, "error": None}]
     row = _row({"question": "q", "answer": "", "structured_calls": calls}, None, {}, {}, {}, {}, 10)
     assert row["structured_calls"] == calls
+
+
+def test_no_median_for_one_or_two_items():
+    """'Their median change was +0.1%' for two items says nothing the two
+    changes do not; from three items on the median is given."""
+    from backend.app.services.structured import listing_stats as ls
+
+    def rows(n):
+        return [[f"item{i}", year, 100 + i + (year - 2020) * (i + 1)] for i in range(n) for year in (2020, 2021)]
+    for n, has in ((1, False), (2, False), (3, True)):
+        st = ls.change_stats(["item", "year", "value"], rows(n), "year", "value")
+        assert (st["median_pct"] is not None) is has, n
+        assert ("median change" in ls.stats_text(st)) is has, n

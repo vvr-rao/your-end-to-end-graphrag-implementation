@@ -19,6 +19,7 @@ from typing import Any
 SKIP_COLUMNS = {"rows_aggregated"}
 FLAT_SHARE = 0.005          # |change| below 0.5 % counts as unchanged
 TOP_MOVERS = 5
+MEDIAN_MIN = 3              # items with a % change before a median is reported
 
 
 def _num(v: Any) -> float | None:
@@ -107,7 +108,9 @@ def change_stats(columns: list[str], rows: list, period_col: str, value_col: str
         "items": sorted(items, key=lambda it: it["item"]),
         "rose": up, "fell": down, "unchanged": len(with_pct) - up - down,
         "no_change_computable": len(items) - len(with_pct),
-        "median_pct": statistics.median([it["pct"] for it in with_pct]) if with_pct else None,
+        # A median of one or two values says nothing the values do not ("their
+        # median change was +0.1%" for two items): only from MEDIAN_MIN items on.
+        "median_pct": statistics.median([it["pct"] for it in with_pct]) if len(with_pct) >= MEDIAN_MIN else None,
         "top_risers": [it["item"] for it in reversed(ranked[-TOP_MOVERS:]) if it["pct"] > FLAT_SHARE * 100],
         "top_fallers": [it["item"] for it in ranked[:TOP_MOVERS] if it["pct"] < -FLAT_SHARE * 100],
     }

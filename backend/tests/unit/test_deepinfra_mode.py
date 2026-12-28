@@ -903,7 +903,7 @@ def test_query_prefix_default_override_and_config(monkeypatch):
 def test_render_env_for_deepinfra_mode_has_no_openai_key() -> None:
     from backend.app.cli.main import _render_backend_env
 
-    env_file = {"DATABASE_URL": "postgresql://x", "BEARER_TOKEN": "t", "DEEPINFRA_API_KEY": "d",
+    env_file = {"YEGI_SERVER_DATABASE_URL": "postgresql://x", "BEARER_TOKEN": "t", "DEEPINFRA_API_KEY": "d",
                 "OPENAI_API_KEY": "o", "GROQ_API_KEY": "g"}
     env = {e["key"]: e["value"] for e in _render_backend_env(env_file, "deepinfra", "https://f")}
     assert env["MODELS_CONFIG_PATH"] == "config/models.deepinfra.example.yaml"
@@ -914,7 +914,7 @@ def test_render_env_for_deepinfra_mode_has_no_openai_key() -> None:
 def test_render_env_default_mode_is_openai_only() -> None:
     from backend.app.cli.main import _render_backend_env
 
-    env_file = {"DATABASE_URL": "postgresql://x", "BEARER_TOKEN": "t", "OPENAI_API_KEY": "o", "GROQ_API_KEY": "g"}
+    env_file = {"YEGI_SERVER_DATABASE_URL": "postgresql://x", "BEARER_TOKEN": "t", "OPENAI_API_KEY": "o", "GROQ_API_KEY": "g"}
     keys = [e["key"] for e in _render_backend_env(env_file, "openai", "https://f")]
     assert set(keys) == {"DATABASE_URL", "BEARER_TOKEN", "FRONTEND_ORIGIN", "LOG_LEVEL", "ENV", "OPENAI_API_KEY"}
     env = {e["key"]: e["value"] for e in _render_backend_env(env_file, "groq-openai", "https://f")}
