@@ -74,8 +74,7 @@ def _new_token():
 def test_new_token_writes_only_its_line_and_never_prints_it(tmp_path):
     nt = _new_token()
     env = tmp_path / ".env"
-    env.write_text("# keys\r\nOPENAI_API_KEY=o\r\nBEARER_TOKEN=replace-me-with-a-strong-random-token\r\nX=1\r\n",
-                   encoding="utf-8")
+    env.write_bytes(b"# keys\r\nOPENAI_API_KEY=o\r\nBEARER_TOKEN=replace-me-with-a-strong-random-token\r\nX=1\r\n")
     said = nt.write_token(env)
     text = env.read_bytes().decode("utf-8")
     token = next(line.split("=", 1)[1] for line in text.split("\r\n") if line.startswith("BEARER_TOKEN="))
@@ -89,7 +88,7 @@ def test_new_token_writes_only_its_line_and_never_prints_it(tmp_path):
 
 def test_new_token_makes_env_from_the_example(tmp_path):
     nt = _new_token()
-    (tmp_path / ".env.example").write_text("A=1\nBEARER_TOKEN=\n", encoding="utf-8")
+    (tmp_path / ".env.example").write_bytes(b"A=1\nBEARER_TOKEN=\n")
     nt.write_token(tmp_path / ".env")
     lines = (tmp_path / ".env").read_text(encoding="utf-8").splitlines()
     assert lines[0] == "A=1" and tc.token_problem(lines[1].split("=", 1)[1]) is None

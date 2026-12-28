@@ -19,7 +19,7 @@ from backend.tests.baseline.test_ingest_run import Short, short  # noqa: F401 (f
 
 pytestmark = pytest.mark.skipif(not urlparse(DSN).path.endswith("_test"),
                                 reason="set ONTOLOGY_BUILD_TEST_DSN to a database named *_test")
-TOKEN = "api-test-token"
+TOKEN = "api-test-token-long-enough-for-the-check"
 AUTH = {"Authorization": f"Bearer {TOKEN}"}
 
 

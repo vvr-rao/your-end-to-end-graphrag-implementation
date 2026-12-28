@@ -22,6 +22,7 @@ DUMMY_KEYS = {name: f"dummy-{name.lower().replace('_', '-')}" for name in (
     "MODAL_TOKEN_SECRET", "MODAL_LLM_API_KEY", "HF_TOKEN", "HUGGING_FACE_HUB_TOKEN", "BIOPORTAL_API_KEY",
     "LANGSMITH_API_KEY", "RENDER_API_KEY", "BEARER_TOKEN",
 )}
+DUMMY_KEYS["BEARER_TOKEN"] = "dummy-bearer-token-long-enough-for-the-check"  # CHAT refuses one under 32 characters
 os.environ.update(DUMMY_KEYS)
 os.environ.update({
     # Nothing listens on port 1. Tests that use a database set their own address.

@@ -141,7 +141,7 @@ async def test_chat_says_updating_while_the_graph_is_replaced(own_conversations)
     from backend.app.main import app
     from backend.app.services.chat_pause import answering, pause_chat
 
-    token = {"Authorization": "Bearer dummy-bearer-token", "Origin": "http://localhost:5173"}
+    token = {"Authorization": "Bearer dummy-bearer-token-long-enough-for-the-check", "Origin": "http://localhost:5173"}
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app), base_url="http://x", headers=token) as chat:
         assert (await chat.get("/documents")).status_code == 200
         writing, finish = asyncio.Event(), asyncio.Event()
