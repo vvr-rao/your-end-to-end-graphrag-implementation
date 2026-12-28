@@ -1978,6 +1978,9 @@ async def _pass_on_stop(proc: Any) -> None:
         await proc.stdin.drain()
 
 
+_WORKER_LINE_LIMIT = 64 * 1024 * 1024
+
+
 async def _pump_worker(proc: Any, pdf: Path, *, max_silent_s: float) -> int:
     """Forward the worker's output and return its exit code (-1 if unknown,
     -9 if it was killed). Never blocks forever: see the note above."""
@@ -2159,6 +2162,7 @@ async def _drive_subprocess_workers(
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.STDOUT,
                 env={**os.environ, "YEGI_BUDGET_HOLDER": holder} if in_run else None,
+                limit=_WORKER_LINE_LIMIT,  # a long log line must not stop the reader (64 KiB by default)
             )
         except Exception as exc:  # noqa: BLE001
             spawn_error[p] = f"{type(exc).__name__}: {exc}"

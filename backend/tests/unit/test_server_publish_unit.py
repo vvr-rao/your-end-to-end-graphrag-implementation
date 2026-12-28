@@ -116,13 +116,13 @@ def test_a_write_to_the_server_needs_a_typed_yes(monkeypatch: pytest.MonkeyPatch
 
     monkeypatch.setattr("sys.stdin.isatty", lambda: False)
     with pytest.raises(IngestError, match="your own yes"):
-        cli._typed("publish", "writes to the server")
+        cli._typed("publish", "write to the server")
     monkeypatch.setattr("sys.stdin.isatty", lambda: True)
     monkeypatch.setattr("builtins.input", lambda _: "yes")
     with pytest.raises(IngestError, match="Not confirmed"):
-        cli._typed("publish", "writes to the server")
+        cli._typed("publish", "write to the server")
     monkeypatch.setattr("builtins.input", lambda _: "publish")
-    cli._typed("publish", "writes to the server")
+    cli._typed("publish", "write to the server")
 
 
 def test_publish_to_server_has_no_yes_flag() -> None:
@@ -143,3 +143,39 @@ def test_no_server_set_says_how(monkeypatch: pytest.MonkeyPatch) -> None:
     with pytest.raises(IngestError, match="YEGI_SERVER_DATABASE_URL"):
         sp.target()
     assert asyncio.run(sp.status()) == {"configured": False}
+
+
+def test_tool_output_lines_have_no_length_limit() -> None:
+    """asyncio's own reader stops at 64 KiB; a COPY row can be megabytes."""
+    async def lines(data: bytes) -> list[bytes]:
+        stream = asyncio.StreamReader()
+        stream.feed_data(data)
+        stream.feed_eof()
+        return [x async for x in sp._lines(stream)]
+    big = b"x" * (3 * 1024 * 1024 + 7)
+    data = b"COPY a FROM stdin;\n" + big + b"\n" + b"\\.\n" + b"tail without newline"
+    assert asyncio.run(lines(data)) == [b"COPY a FROM stdin;\n", big + b"\n", b"\\.\n", b"tail without newline"]
+    assert asyncio.run(lines(b"")) == []
+
+
+def test_errors_are_said_in_plain_words() -> None:
+    t = sp.parse("postgresql://u.ref:pw@aws-1-x.pooler.supabase.com:5432/postgres")
+    said = sp.plain_error(ValueError("Separator is not found, and chunk exceed the limit"))
+    assert said == "a row of the graph was too long to read"
+    assert sp.plain_error(ConnectionResetError()) == "the connection to the server was lost"
+    assert sp.plain_error(KeyError("x")) == "an unexpected error (KeyError)"
+    out = sp._failed("loading the graph on the server", said, t, False, None)
+    assert out == ("Publishing failed while loading the graph on the server: a row of the graph was too long to "
+                   "read. The graph CHAT uses on the server was not changed.")
+    after_drop = sp._failed("loading the graph on the server", said, t, True, None)
+    assert "restore-server-backup" in after_drop and "not changed" not in after_drop
+
+
+def test_the_typed_prompt_reads_well(monkeypatch: pytest.MonkeyPatch) -> None:
+    from backend.app.ingestion import cli
+
+    asked: list[str] = []
+    monkeypatch.setattr("sys.stdin.isatty", lambda: True)
+    monkeypatch.setattr("builtins.input", lambda q: asked.append(q) or "publish")
+    cli._typed("publish", "write to the server")
+    assert asked == ["\nType publish to write to the server: "]

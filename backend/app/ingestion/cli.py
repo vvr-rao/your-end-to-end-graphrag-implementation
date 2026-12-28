@@ -538,7 +538,7 @@ def _answered(mode: str, facts: rules.Facts, told: rules.Choices, config: dict[s
 def _typed(word: str, what: str) -> None:
     """A write to the server needs the user's own yes: typed in a terminal, never a flag."""
     if not sys.stdin.isatty():
-        raise IngestError(f"This {what}, so it needs your own yes, typed in a terminal: run the same command yourself "
+        raise IngestError(f"To {what}, this command needs your own yes, typed in a terminal: run the same command yourself "
                           "(in Claude Code, type it with `!` in front), or use the button on the run page. Nothing was "
                           "written to the server.")
     if input(f"\nType {word} to {what}: ").strip().lower() != word:
@@ -565,12 +565,12 @@ async def _publish(args: argparse.Namespace, *, source: Path | None = None) -> i
             print(f"\nThis graph has {ocre} OCRe classes, which may not be redistributed. Publish only if this is true: "
                   "\"Only I and people I trust with a private copy can use this deployment, and its token is not shared "
                   "publicly.\"")
-            _typed("private", "confirm that, it")
+            _typed("private", "confirm that")
             opts.private_confirmed = True
         if source:
-            _typed("restore", "puts the backup's graph back on the server")
+            _typed("restore", "put the backup's graph back on the server")
         else:
-            _typed("publish", "writes to the server")
+            _typed("publish", "write to the server")
         await publishing.publish(control, run, opts, echo=print, source=source)
         return 0
     finally:
@@ -590,7 +590,7 @@ async def _server_rollback(args: argparse.Namespace) -> int:
     control = await Control.open()
     try:
         run = await publishing.graph_run(control, None)
-        _typed("rollback", "switches CHAT on the server back to its earlier graph")
+        _typed("rollback", "switch CHAT on the server back to its earlier graph")
         await publishing.roll_back(control, run, echo=print)
         return 0
     finally:

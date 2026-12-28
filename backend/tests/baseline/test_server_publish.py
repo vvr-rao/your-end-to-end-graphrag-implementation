@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import re
 import shutil
 import uuid
 from pathlib import Path
@@ -316,6 +317,10 @@ def test_the_address_never_appears(world: dict[str, Any], capsys: pytest.Capture
     lines: list[str] = []
     report = run(sp.inspect(world["server"], sp.Options(quota_mb=10_000), local=world["local"]))
     _publish(world, lines)
+    again = run(sp.inspect(world["server"], sp.Options(quota_mb=10_000), local=world["local"]))  # with a previous graph
+    for text in (report.text(), again.text()):
+        steps = re.findall(r"^  (\d)\. ", text, flags=re.M)
+        assert steps == [str(i) for i in range(1, len(steps) + 1)] and len(steps) >= 3, text
     wrong = sp.parse(_url(SERVER, "yegi_publisher_test", "not-" + SECRET_PASSWORD))
     with pytest.raises(IngestError) as refused:
         run(sp.publish(sp.Options(), say=lines.append, local=world["local"], server=wrong))
@@ -421,3 +426,76 @@ def test_a_function_or_trigger_in_the_graph_schema_is_refused(world: dict[str, A
         _publish(world, [])
     assert run(_counts(SERVER)) == before
     run(add("DROP TRIGGER documents_touch ON graphrag.documents; DROP FUNCTION public.touch()"))
+
+
+async def _add_big_rows(name: str) -> None:
+    """Rows far over asyncio's 64 KiB line limit: a 2 MB passage, a 3 MB artifact
+    with a large JSON payload, and a data table with a 3072-dimension vector."""
+    con = await asyncpg.connect(_url(name))
+    try:
+        doc = await con.fetchval("SELECT id FROM graphrag.documents LIMIT 1")
+        await con.execute("INSERT INTO graphrag.chunks (document_id, chunk_index, token_count, chunk_identifier, text, "
+                          "embedding) VALUES ($1, 99, 5, 'big-0', $2, $3::vector)", doc, "lorem ipsum " * 180_000,
+                          _vector(99))
+        await con.execute("INSERT INTO graphrag.intelligence_artifacts (artifact_identifier, artifact_type, text, "
+                          "graph_version, extra_metadata) VALUES ('big-artifact', 'StructuredTable', $1, 1, $2::jsonb)",
+                          "a table " * 200_000,
+                          '{"rows": [' + ",".join(f'{{"cell": "{i}", "value": "{"x" * 30}"}}' for i in range(40_000)) + "]}")
+        await con.execute('CREATE TABLE graphrag.wide_vectors (id int PRIMARY KEY, v public.vector(3072))')
+        await con.execute("COMMENT ON TABLE graphrag.wide_vectors IS 'yegi-structured-data:tables/wide_vectors.csv'")
+        await con.execute("INSERT INTO graphrag.wide_vectors VALUES (1, $1::vector)",
+                          "[" + ",".join(f"{i / 3072:.9f}" for i in range(3072)) + "]")
+    finally:
+        await con.close()
+
+
+def test_rows_over_a_megabyte_are_published(world: dict[str, Any]) -> None:
+    run(_add_big_rows(LOCAL))
+    _publish(world, [])
+
+    async def sizes() -> tuple[int, int, int]:
+        con = await asyncpg.connect(_url(SERVER))
+        try:
+            return (await con.fetchval("SELECT length(text) FROM graphrag.chunks WHERE chunk_identifier = 'big-0'"),
+                    await con.fetchval("SELECT jsonb_array_length(extra_metadata->'rows') FROM "
+                                       "graphrag.intelligence_artifacts WHERE artifact_identifier = 'big-artifact'"),
+                    await con.fetchval("SELECT vector_dims(v) FROM graphrag.wide_vectors"))
+        finally:
+            await con.close()
+    assert run(sizes()) == (len("lorem ipsum " * 180_000), 40_000, 3072)
+
+
+def test_a_failed_load_leaves_nothing_and_says_what_failed(world: dict[str, Any],
+                                                          monkeypatch: pytest.MonkeyPatch) -> None:
+    """The load fails in the middle of the data (as asyncio's line limit did):
+    nothing of the new graph stays on the server, the message is plain, and the
+    next publish removes anything an earlier failure left."""
+    real = sp.Rewriter.feed
+
+    def fails_in_data(self: sp.Rewriter, line: str) -> list[str]:
+        if "\tlocal text 1\t" in line:  # a passage row of the data section
+            raise ValueError("Separator is not found, and chunk exceed the limit")
+        return real(self, line)
+    monkeypatch.setattr(sp.Rewriter, "feed", fails_in_data)
+    before = run(_counts(SERVER))
+    lines: list[str] = []
+    with pytest.raises(IngestError) as failed:
+        _publish(world, lines)
+    message = str(failed.value)
+    assert message.startswith("Publishing failed while loading the graph on the server: "
+                              "a row of the graph was too long to read.")
+    assert "was not changed" in message and "Separator" not in message
+    assert run(_counts(SERVER)) == before  # no graphrag_incoming, no previous, the same graph
+    monkeypatch.setattr(sp.Rewriter, "feed", real)
+
+    async def leave_one() -> None:
+        con = await asyncpg.connect(_url(SERVER))
+        try:
+            await con.execute("CREATE SCHEMA graphrag_incoming; CREATE TABLE graphrag_incoming.chunks (id int)")
+        finally:
+            await con.close()
+    run(leave_one())  # as a crashed publish would
+    lines.clear()
+    _publish(world, lines)
+    assert any("Removed graphrag_incoming, left on the server by an earlier publish that failed" in x for x in lines)
+    assert run(_counts(SERVER))["documents"] == 3

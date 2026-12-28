@@ -411,14 +411,16 @@ async def inspect(t: Target, opts: Options, *, local: Target | None = None) -> R
     r.say(f"  1. A backup of the server's whole {SCHEMA} schema is saved to {backups_dir()} on this computer "
           "(backups/ is not in git). It contains CHAT's conversations and saved answers from the server: "
           "personal data. Keep it private, delete it when you no longer need it.")
+    step = iter(range(2, 10))
     if previous:
-        r.say(f"  2. The graph kept for Roll back ({prev_when or 'an earlier publish'}) is deleted first.")
+        r.say(f"  {next(step)}. The graph kept for Roll back ({prev_when or 'an earlier publish'}) is deleted first.")
     if keep_old:
-        r.say("  3. The graph tables are loaded beside the current graph and checked; CHAT keeps answering.")
-        r.say("  4. One short switch: the new graph is used, the current one is kept for Roll back.")
+        r.say(f"  {next(step)}. The graph tables are loaded beside the current graph and checked; CHAT keeps answering.")
+        r.say(f"  {next(step)}. One short switch: the new graph is used, the current one is kept for Roll back.")
     else:
-        r.say("  3. CHAT on the server pauses (questions are told to retry), the current graph tables are dropped, "
-              "the new ones loaded and checked, then CHAT resumes. Roll back is then only a restore of the backup.")
+        r.say(f"  {next(step)}. CHAT on the server pauses (questions are told to retry), the current graph tables are "
+              "dropped, the new ones loaded and checked, then CHAT resumes. Roll back is then only a restore of the "
+              "backup.")
     if theirs:
         r.say(f"  Not sent, not replaced: the server's conversations and saved answers "
               f"({theirs['chat_rows'].get('conversations', 0):,} conversations, "
@@ -512,6 +514,42 @@ def _ext_of(name: str) -> str:
     return "pg_trgm" if "trgm" in name or "similarity" in name else "vector"
 
 
+LOAD_APP = f"{APP}-load"
+_READ = 1 << 20  # bytes per read; a line (a COPY row) may be any length
+
+
+async def _lines(stream: asyncio.StreamReader) -> AsyncIterator[bytes]:
+    """A tool's output line by line, however long a line is (asyncio's own line
+    reader stops at 64 KiB, and one COPY row of a graph can be megabytes)."""
+    pending = bytearray()
+    while chunk := await stream.read(_READ):
+        pending += chunk
+        end = pending.rfind(b"\n")
+        if end < 0:
+            continue
+        start = 0
+        while (nl := pending.find(b"\n", start, end + 1)) >= 0:
+            yield bytes(pending[start:nl + 1])
+            start = nl + 1
+        del pending[:end + 1]
+    if pending:
+        yield bytes(pending)
+
+
+async def _stop(*procs: asyncio.subprocess.Process) -> None:
+    """End the tools of a failed load, so their open transaction ends with them
+    (its locks would otherwise hold up dropping what was loaded)."""
+    for proc in procs:  # killed first: psql given end-of-input inside -1 would commit what it had
+        if proc.returncode is None:
+            with contextlib.suppress(ProcessLookupError):
+                proc.kill()
+    for proc in procs:
+        if proc.stdin and not proc.stdin.is_closing():
+            proc.stdin.close()
+        with contextlib.suppress(Exception):
+            await asyncio.wait_for(proc.wait(), 30)
+
+
 async def _restore(dump: Path, t: Target, *, from_schema: str, ext_map: dict[str, str], server_major: int,
                    settings: dict[str, Any], say: Callable[[str], None]) -> dict[str, float]:
     """pg_restore → rewritten SQL → psql, one section at a time, each in one
@@ -526,21 +564,28 @@ async def _restore(dump: Path, t: Target, *, from_schema: str, ext_map: dict[str
         restore = await asyncio.create_subprocess_exec(
             "pg_restore", "--no-owner", "--no-privileges", f"--section={section}", "-f", "-", str(dump),
             env=t.libpq_env(), stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+        # Named, so a failed publish can end this session on the server even when
+        # its psql is gone and the connection is not (a pooler, a lost client).
         psql = await asyncio.create_subprocess_exec("psql", "-X", "-q", "-v", "ON_ERROR_STOP=1", "-1",
-                                                    env=t.libpq_env(), stdin=asyncio.subprocess.PIPE,
+                                                    env=t.libpq_env() | {"PGAPPNAME": LOAD_APP},
+                                                    stdin=asyncio.subprocess.PIPE,
                                                     stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE)
         assert restore.stdout and psql.stdin
         try:
-            psql.stdin.write(preamble.encode())
-            async for raw in restore.stdout:
-                for out in rewriter.feed(raw.decode()):
+            try:
+                psql.stdin.write(preamble.encode())
+                async for raw in _lines(restore.stdout):
+                    for out in rewriter.feed(raw.decode()):
+                        psql.stdin.write(out.encode())
+                    await psql.stdin.drain()
+                for out in rewriter.flush():
                     psql.stdin.write(out.encode())
-                await psql.stdin.drain()
-            for out in rewriter.flush():
-                psql.stdin.write(out.encode())
-            psql.stdin.close()
-        except (BrokenPipeError, ConnectionResetError):
-            pass
+                psql.stdin.close()
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+        except BaseException:
+            await _stop(restore, psql)
+            raise
         _, perr = await psql.communicate()
         rerr = await restore.stderr.read() if restore.stderr else b""
         await restore.wait()
@@ -808,59 +853,127 @@ async def publish(opts: Options, *, say: Callable[[str], None], source: Path | N
     ext_local = {k: v[0] for k, v in report.facts["extensions"]["local"].items()}
     ext_map = {k: v for k, v in ext_map.items() if ext_local.get(k) != v}
     vector_schema = report.facts["extensions"]["server"]["vector"][0]
-    async with _server_lock(t) as con:
-        saved = await backup(t, note)
-        before = await _privileges(con, SCHEMA)
-        with tempfile.TemporaryDirectory(prefix="yegi-publish-") as tmp:
-            work = Path(tmp)
-            dump = await _dump_local(local, work) if source is None else source
-            note(f"Graph to send: {_mb(dump.stat().st_size)} compressed.")
-            await con.execute(f"DROP SCHEMA IF EXISTS {INCOMING} CASCADE")
-            if report.facts["previous"]:
-                await con.execute(f"DROP SCHEMA {PREVIOUS} CASCADE")
-                note("The graph kept for Roll back was deleted.")
-            paused = False
-            try:
-                if opts.replace_in_place:
-                    await _pause(con, True)
-                    paused = True
-                    note("CHAT on the server is paused: questions are told to retry.")
-                    graph = [t2 for t2, c in (await schema_tables(con, SCHEMA)).items() if side_of(t2, c)[0] == "graph"]
+    doing = "taking the server's lock"
+    dropped_graph = False
+    saved: Path | None = None
+    try:
+        async with _server_lock(t) as con:
+            if await con.fetchval("SELECT to_regnamespace($1) IS NOT NULL", INCOMING):
+                doing = "removing what an earlier failed publish left"
+                await con.execute(f"DROP SCHEMA {INCOMING} CASCADE")
+                note(f"Removed {INCOMING}, left on the server by an earlier publish that failed.")
+            doing = "backing up the server's graph"
+            saved = await backup(t, note)
+            before = await _privileges(con, SCHEMA)
+            with tempfile.TemporaryDirectory(prefix="yegi-publish-") as tmp:
+                work = Path(tmp)
+                doing = "exporting this computer's graph"
+                dump = await _dump_local(local, work) if source is None else source
+                note(f"Graph to send: {_mb(dump.stat().st_size)} compressed.")
+                if report.facts["previous"]:
+                    await con.execute(f"DROP SCHEMA {PREVIOUS} CASCADE")
+                    note("The graph kept for Roll back was deleted.")
+                paused = False
+                try:
+                    if opts.replace_in_place:
+                        await _pause(con, True)
+                        paused = True
+                        note("CHAT on the server is paused: questions are told to retry.")
+                        graph = [t2 for t2, c in (await schema_tables(con, SCHEMA)).items() if side_of(t2, c)[0] == "graph"]
 
-                    async def drops(_: asyncpg.Connection) -> list[str]:
-                        return [f'DROP TABLE IF EXISTS {SCHEMA}."{g}" CASCADE' for g in graph]
-                    await switch(con, drops, lock_timeout_s=float(settings.get("lock_timeout_seconds", 3)),
+                        async def drops(_: asyncpg.Connection) -> list[str]:
+                            return [f'DROP TABLE IF EXISTS {SCHEMA}."{g}" CASCADE' for g in graph]
+                        doing = "dropping the server's current graph tables"
+                        await switch(con, drops, lock_timeout_s=float(settings.get("lock_timeout_seconds", 3)),
+                                     attempts=int(settings.get("lock_attempts", 5)), pause_s=2, say=note)
+                        dropped_graph = True
+                        note("The server's current graph tables were dropped (the backup has them).")
+                    doing = "loading the graph on the server"
+                    seconds = await _restore(dump, t, from_schema=SCHEMA, ext_map=ext_map,
+                                             server_major=report.facts["server_major"], settings=settings, say=note)
+                    doing = "checking the graph loaded on the server"
+                    if source is None:
+                        problems = await _check_incoming(con, mine, vector_schema)
+                    else:
+                        problems = []
+                        if await con.fetchval(f"SELECT version_num FROM {INCOMING}.alembic_version") != mine["version"]:
+                            problems.append("the backup's migration version differs from the server's")
+                    if problems:
+                        raise IngestError("The graph loaded on the server does not check out: " + "; ".join(problems))
+                    note("Checked on the server: every table's rows, the indexes, the migration version, a vector search.")
+                    doing = "giving the new graph the old owner and grants"
+                    await _apply_privileges(con, before, INCOMING)
+                    doing = "switching to the new graph"
+                    switched = time.monotonic()
+                    await switch(con, _swap_statements(drop_old=opts.replace_in_place),
+                                 lock_timeout_s=float(settings.get("lock_timeout_seconds", 3)),
                                  attempts=int(settings.get("lock_attempts", 5)), pause_s=2, say=note)
-                    note("The server's current graph tables were dropped (the backup has them).")
-                seconds = await _restore(dump, t, from_schema=SCHEMA, ext_map=ext_map,
-                                         server_major=report.facts["server_major"], settings=settings, say=note)
-                if source is None:
-                    problems = await _check_incoming(con, mine, vector_schema)
-                else:
-                    problems = []
-                    if await con.fetchval(f"SELECT version_num FROM {INCOMING}.alembic_version") != mine["version"]:
-                        problems.append("the backup's migration version differs from the server's")
-                if problems:
-                    raise IngestError("The graph loaded on the server does not check out: " + "; ".join(problems))
-                note("Checked on the server: every table's rows, the indexes, the migration version, a vector search.")
-                await _apply_privileges(con, before, INCOMING)
-                switched = time.monotonic()
-                await switch(con, _swap_statements(drop_old=opts.replace_in_place),
-                             lock_timeout_s=float(settings.get("lock_timeout_seconds", 3)),
-                             attempts=int(settings.get("lock_attempts", 5)), pause_s=2, say=note)
-                seconds["switch"] = round(time.monotonic() - switched, 2)
-            except BaseException:
-                with contextlib.suppress(Exception):
-                    await con.execute(f"DROP SCHEMA IF EXISTS {INCOMING} CASCADE")
-                raise
-            finally:
-                if paused:
-                    with contextlib.suppress(Exception):
-                        await _pause(con, False)
-                        note("CHAT on the server answers again.")
+                    seconds["switch"] = round(time.monotonic() - switched, 2)
+                except BaseException:
+                    if await _drop_incoming(con):
+                        note(f"Nothing of the new graph was left on the server ({INCOMING} was removed).")
+                    else:
+                        note(f"{INCOMING} could not be removed now; the next publish removes it first.")
+                    raise
+                finally:
+                    if paused:
+                        with contextlib.suppress(Exception):
+                            await _pause(con, False)
+                            note("CHAT on the server answers again.")
+    except IngestError as exc:
+        raise IngestError(_failed(doing, str(exc), t, dropped_graph, saved)) from None
+    except Exception as exc:
+        raise IngestError(_failed(doing, plain_error(exc), t, dropped_graph, saved)) from exc
     note("Published. CHAT on the server uses the new graph"
          + ("." if opts.replace_in_place else "; the one it replaced is kept for Roll back."))
     return Result(saved, seconds, not opts.replace_in_place, lines)
+
+
+async def _drop_incoming(con: asyncpg.Connection) -> bool:
+    """After a failure: end the load's own session (its open transaction holds
+    locks on what it loaded), then drop the incoming schema, waiting at most 10 s."""
+    try:
+        await con.execute("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE application_name = $1 "
+                          "AND datname = current_database() AND pid <> pg_backend_pid()", LOAD_APP)
+    except Exception:  # not allowed to end it: the lock timeout below still bounds the wait
+        pass
+    for _ in range(3):
+        try:
+            async with con.transaction():
+                await con.execute("SET LOCAL lock_timeout = '10s'")
+                await con.execute(f"DROP SCHEMA IF EXISTS {INCOMING} CASCADE")
+            return True
+        except asyncpg.exceptions.LockNotAvailableError:
+            await asyncio.sleep(1)
+        except Exception:
+            return False
+    return False
+
+
+def plain_error(exc: BaseException) -> str:
+    """What failed, in plain words, for the error shown to the user."""
+    text = str(exc)
+    if isinstance(exc, (ValueError, asyncio.LimitOverrunError)) and ("limit" in text or "Separator" in text):
+        return "a row of the graph was too long to read"
+    if isinstance(exc, (OSError, asyncpg.exceptions.ConnectionDoesNotExistError, asyncpg.exceptions.InterfaceError)):
+        return "the connection to the server was lost"
+    if isinstance(exc, asyncpg.exceptions.QueryCanceledError):
+        return "the server cancelled a statement that took too long"
+    if isinstance(exc, asyncpg.exceptions.DiskFullError):
+        return "the server ran out of space"
+    if isinstance(exc, asyncpg.exceptions.InsufficientPrivilegeError):
+        return "the server's role is not allowed to do this"
+    return f"an unexpected error ({type(exc).__name__})"
+
+
+def _failed(doing: str, why: str, t: Target, dropped_graph: bool, saved: Path | None) -> str:
+    out = f"Publishing failed while {doing}: {scrub(why, t).rstrip('.')}."
+    if dropped_graph:
+        out += (" The server's old graph tables had already been dropped (replace in place), so CHAT has no graph "
+                f"now: put it back with `ingest restore-server-backup {saved}`.")
+    else:
+        out += " The graph CHAT uses on the server was not changed."
+    return out
 
 
 async def roll_back(*, say: Callable[[str], None], server: Target | None = None) -> None:
