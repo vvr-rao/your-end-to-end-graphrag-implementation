@@ -4520,6 +4520,7 @@ def main(argv: list[str] | None = None) -> int:
     _log_level_from_env()
     parser = build_parser()
     args = parser.parse_args(argv)
+    args.raw_argv = list(sys.argv[1:] if argv is None else argv)  # `ingest ... --detach` runs it again
     if getattr(args, "no_concept_heads", False):
         from backend.app.services.concept_heads import DISABLE_ENV
 

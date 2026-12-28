@@ -113,6 +113,10 @@ COPY source_ontologies/core_ontologies/viao_intelligence_artifact_ontology_v2.ow
      source_ontologies/core_ontologies/domain_concepts.owl \
      source_ontologies/core_ontologies/viao_usage_guide_v2.txt \
      ./source_ontologies/core_ontologies/
+# `docker compose exec ingestion ingest ...` (exec does not use the entrypoint; with
+# `docker compose run --rm ingestion ingest ...` the entrypoint reads the same words).
+RUN printf '#!/bin/sh\nexec python -m backend.app.cli ingest "$@"\n' > /usr/local/bin/ingest \
+ && chmod 755 /usr/local/bin/ingest
 # Writable by the app's user: a new volume mounted on one starts with its owner.
 RUN mkdir -p /app/output_ontologies /app/.runs /app/.build /data/documents /data/staging \
  && chown -R yegi:yegi /app/output_ontologies /app/.runs /app/.build /data

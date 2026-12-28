@@ -1,5 +1,5 @@
 """The trade-off text behind the GUIDED choices in the web app comes from the
-run-prune-expand skill (Steps 1e, 1f and 2). The sentences it copies must still
+run-ingestion skill (Step 2, GUIDED's questions). The sentences it copies must still
 be in the skill, so a change to one shows up as a change to the other."""
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
 GUIDANCE = ROOT / "frontend" / "src" / "pages" / "ingest" / "guidance.ts"
-SKILL = ROOT / ".claude" / "skills" / "run-prune-expand" / "SKILL.md"
+SKILL = ROOT / ".claude" / "skills" / "run-ingestion" / "SKILL.md"
 
 
 def _copied() -> dict[str, list[str]]:
@@ -33,4 +33,4 @@ def test_the_copied_sentences_are_still_in_the_skill() -> None:
     for key, sentences in _copied().items():
         assert sentences, key
         for s in sentences:
-            assert s in skill, f"{key}: {s!r} is no longer in the run-prune-expand skill; update guidance.ts"
+            assert s in skill, f"{key}: {s!r} is no longer in the run-ingestion skill; update guidance.ts"

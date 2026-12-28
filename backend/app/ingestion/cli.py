@@ -26,7 +26,7 @@ from backend.app.core.config import (
     get_settings,
     models_config_path,
 )
-from backend.app.ingestion import concurrency, databases, estimates, inputs, keys, readiness, rules
+from backend.app.ingestion import cli_skill, concurrency, databases, estimates, inputs, keys, readiness, rules
 from backend.app.ingestion.control import Control, IngestError, LeaseLost, cost_figures, cost_text, new_run_id
 from backend.app.ingestion.engine import Engine, cancel, roll_back, settings_for_runs
 from backend.app.ingestion.gpu_steps import gpu_plan
@@ -80,6 +80,7 @@ def add_parser(sub: Any) -> None:
                         "are listed instead of refused.")
     s.add_argument("--run-id", help=argparse.SUPPRESS)  # the ingestion service names the run it starts
     s.add_argument("--yes", action="store_true", help="Do not ask before starting.")
+    cli_skill.add_detach(s)
 
     for name, text in (("status", "List the runs, or show one."), ("resume", "Continue a paused, stopped or failed run."),
                        ("approve", "Approve what a run is waiting for, and continue it."),
@@ -93,6 +94,8 @@ def add_parser(sub: Any) -> None:
         a = actions.add_parser(name, help=text)
         a.add_argument("run", nargs="?" if name != "rollback" else None,
                        help="Run id; without it, the unfinished run." if name != "rollback" else "Run id.")
+        if name in cli_skill.DETACHABLE:
+            cli_skill.add_detach(a)
         if name == "resume":
             _add_limit(a, "A new spending limit for the whole run, including what is already spent.")
             a.add_argument("--accept-folder", action="store_true",
@@ -139,6 +142,7 @@ def add_parser(sub: Any) -> None:
                                             "password, extensions and migration, and say what to do. Writes nothing.")
     actions.add_parser("prepare-server", help="Create or migrate YEGI's tables on the server (an older server is backed "
                                               "up first). Asks for your typed yes.")
+    cli_skill.add_parsers(actions)
     p.set_defaults(func=run_command)
 
 
@@ -157,7 +161,13 @@ def _dollars(value: str) -> float:
 def run_command(args: argparse.Namespace) -> int:
     if getattr(args, "json", False):
         return _as_json(args)
-    action = {"start": _start, "status": _status, "resume": _resume, "approve": _approve, "pause": _pause,
+    if getattr(args, "detach", False):
+        try:
+            return cli_skill.detach(args)
+        except IngestError as exc:
+            print(f"\n{exc}", file=sys.stderr)
+            return FAILED
+    action = cli_skill.COMMANDS.get(args.action) or {"start": _start, "status": _status, "resume": _resume, "approve": _approve, "pause": _pause,
               "reject-test": _reject_test,
               "preview-again": _preview_again, "cancel": _cancel, "resolve": _resolve, "rollback": _rollback,
               "publish-to-server": _publish, "server-rollback": _server_rollback,
@@ -197,6 +207,10 @@ async def _start(args: argparse.Namespace) -> int:
     if not args.documents and not args.structured_data:
         raise IngestError("Give --documents, --structured-data or both.")
     mode = rules.CHOOSE_FOR_ME if args.choose_for_me else rules.GUIDED
+    # Started here (or from a Claude Code skill): the preset and Settings saved in
+    # the browser, as for a run started there.
+    if preset := await cli_skill.apply_saved_settings(getattr(args, "run_id", None) or f"cli-{new_run_id()}", mode):
+        print(f"Model preset {preset} and the saved Settings, as in the browser.")
     settings = get_settings()
     config = settings.app_config
     saved = settings_for_runs().get("max_cost_usd")
@@ -998,6 +1012,8 @@ async def _status(args: argparse.Namespace) -> int:
         if run["status"] == "running" and not run["leased"]:
             working = " (its program was stopped; continue with `ingest resume`)"
         print(f"Run {run['id']}: {run['status']}{working}\nFolder: {run['folder']}")
+        if ontology := (run["state"] or {}).get("ontology"):
+            print(f"Ontology: {ontology} (open its merged.owl in Protégé; see `ingest ontology-file`)")
         if run["problem"]:
             print(run["problem"]["message"])
             if run["problem"].get("log"):

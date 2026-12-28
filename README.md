@@ -65,7 +65,7 @@ A separate retrieval pipeline combines graph traversal with vector search to ans
 **Hosting(optional)** - Render for the React UI and MCP Server endpoints. You should be able to move things around to other platforms if you prefer.
 
 **Claude Code(optional but recommended)** - 
-The Claude Code build flow works natively on **Linux, macOS, and Windows**. The skills drive small cross-platform **Python helpers** invoked with `uv run python` — and the skill commands are written **shell-neutrally** (no bash arrays, `$(…)` capture, `tail`/`head` pipes, line-continuations, or `python3`-only names), so they run unchanged in any shell. The durable-run harness (`scripts/run_detached.py`) uses the OS's own process-session primitives — no `setsid` dependency. On **Windows**, Claude Code uses **Git Bash** if [Git for Windows](https://git-scm.com/downloads/win) is installed, otherwise its **PowerShell tool**; the shell-neutral commands work under either. [WSL2](https://learn.microsoft.com/windows/wsl/install) is still the smoothest Windows path (a full Linux environment, plus the best Docker / Postgres / `uv` support). CI exercises the helpers + harness on Linux, macOS, **and** Windows; the end-to-end *conversational* flow isn't CI-driven, so native Windows is best-effort-but-supported. `uv` and Python 3.12+ are required everywhere. Caching is filesystem-based under `~/.cache/…` and works on every platform.
+The Claude Code skills work on **Linux, macOS, and Windows**: they run `docker compose ... ingest ...` commands, written **shell-neutrally** (no `$(…)` capture, pipes into `tail`/`head`, line continuations or `&&`), so they run unchanged in bash, zsh and PowerShell; a CI test on all three systems checks it, and another checks that every `ingest` command and option a skill names exists. See [Build it by chatting with Claude Code](#build-it-by-chatting-with-claude-code).
 
 ## Overall System Flow
 <div align="center">
@@ -109,58 +109,35 @@ API keys are never settings: they stay in `.env`, and neither service sends them
 
 ## Build it by chatting with Claude Code
 
-YEGI includes a set of [Claude Code](https://claude.com/claude-code) skills so you can build the whole system by talking to Claude instead of running each CLI command yourself. Clone the repo, open Claude Code inside it, and say **"where do I start"** (or "build the app").
+YEGI includes [Claude Code](https://claude.com/claude-code) skills so you can set it up and build the graph by talking to Claude. They are a conversation over the same INGESTION engine the browser uses: Claude runs `ingest ...` commands in the containers, so the spending limit, the GPU rules, every review and publishing apply exactly as in the browser, and a run started in Claude Code shows on the browser's INGESTION tab (and the reverse). Open Claude Code in the clone and say **"where do I start"**.
+
+| Skill | What it does |
+|---|---|
+| `setup` | Docker and `.env`, the containers, the model preset and a check of its keys (`ingest preset`, `ingest keys`), whether the machine fits, and the server a graph is published to (`ingest server-check`). |
+| `run-ingestion` | GUIDED's questions, the plan and estimate (`ingest start ... --dry-run`), and only after your yes the run (`--detach`); relays each review and approves only when you say so; the ontology to and from Protégé (`ingest ontology-file`); progress and costs (`ingest status`); a publish to the server (dry run here, the write by your own typed yes or the browser's button). |
+| `manage-documents` | Documents and data tables of the graph: list, the effects of a deletion, remove, restore, delete for good (`ingest documents`, `ingest document-impact`, ...). |
+| `deploy` | The Render services (`render-init`) and the smoke test. |
+| `app-help` | Questions about how YEGI works. |
 
 ### Prerequisites
 
-A `git clone` gets you everything in the repo — the skills, config templates, the credential firewall, the durable-run harness, and the bundled FIBO ontology. You supply a few things the clone can't:
+- **[Docker](https://www.docker.com/products/docker-desktop/)** (Docker Desktop on Windows and macOS, Docker Engine with the compose plugin on Linux) and **[Claude Code](https://claude.com/claude-code)**. Nothing else on the host: Python runs in the containers. On a machine without Docker (a Chromebook's small Linux), the skills fall back to `uv run python -m backend.app.cli ingest ...` with the same commands, which needs [uv](https://github.com/astral-sh/uv).
+- **Your inputs in `.env`** (copy `.env.example`; you type the secrets in your editor, never in chat): the API keys of the preset you choose, a `BEARER_TOKEN`, your documents folder (`YEGI_DOCUMENTS`), and `YEGI_SERVER_DATABASE_URL` if you publish to a server.
 
-**Install once** (per machine):
+**First run:** Claude Code asks you to approve the repo's `.claude/settings.json`. It allows the `docker compose` ingest commands, asks before deleting for good, cancelling or rolling back, and denies reading `.env`, `docker compose down -v`, `docker volume rm` and `--yes` (a yes is yours to give: in the conversation, or typed in your own terminal).
 
-- **[Claude Code](https://claude.com/claude-code)** — the build skills only run inside it.
-- **[uv](https://github.com/astral-sh/uv)** — runs the app and manages Python 3.12+ for you, so you don't install Python separately (`brew install uv`, or the official installer).
-- **Git** — to clone (on macOS, `xcode-select --install` provides git and a base `python3`).
-- **[Docker Desktop](https://www.docker.com/products/docker-desktop/)** — **only if** you want the local database; not needed with a hosted Postgres (Supabase).
-
-**Provide** (your own inputs — the skills create `.env` from the template; you fill in the secrets, never in chat):
-
-- **API keys** in `.env`: `OPENAI_API_KEY` (every mode except DeepInfra), or `DEEPINFRA_API_KEY` for DeepInfra mode, plus `GROQ_API_KEY` / `ANTHROPIC_API_KEY` for those modes, and `RENDER_API_KEY` if you deploy.
-- **A database**: a Supabase (or any Postgres) connection string, or let the skill spin up a local docker-compose Postgres.
-
-**Do you need Docker?** Only for a local DB:
-
-| Database choice | Docker needed? |
-|---|---|
-| Supabase / any hosted Postgres | No |
-| Local docker-compose Postgres | Yes |
-| Everything in containers (`docker compose up -d`, see [Running in Docker](#running-in-docker)) | Yes |
-
-If you plan to deploy to Render, use a hosted Postgres from the start — the deployed app can't reach a local Docker DB — so that path needs no Docker at all.
-
-**First run:** Claude Code will ask you to approve the repo's `.claude/settings.json` (it carries the SessionStart progress hook and the credential-firewall deny rules). Approve it so the cross-session tracker and `.env` protection take effect.
-
-Then it's chat-and-go:
-
-```bash
+```
 git clone <your-fork-or-this-repo>
 cd your-end-to-end-graphrag-implementation
-uv sync            # one-time dependency install
 # open Claude Code here, then say:  "where do I start"
 ```
 
-Claude then walks you through, one step at a time:
+What makes it safe:
 
-1. **Pick an LLM mode** — OpenAI-only (default), Groq+OpenAI, Anthropic+OpenAI, or DeepInfra/Qwen — and activate the matching config preset.
-2. **Set up the database** — paste your own Postgres/Supabase connection string, or let Claude bring up a local docker-compose Postgres automatically.
-3. **Merge the ontology** — choose a supported domain (Pharma → OCRe, Finance → FIBO, Manufacturing / Supply-chain → OntoCAPE), bring your own `.owl` / `.rdf`, or use just the core ontologies. OCRe has no stated license: you confirm that you may use it, then download it with a free BioPortal key or supply a file. Claude fetches the domain ontology and merges it with the core set, then asks you to eyeball the result in Protégé.
-4. **prune-expand → ingest → enrich → generate artifacts** — the long, paid steps run **detached** (they survive a closed session) and Claude monitors them, reporting progress and cost.
-5. **Deploy to Render.**
-
-What makes it safe and resumable:
-
-- **Credentials never touch the chat.** You put API keys and the DB URL in `.env` yourself; Claude is blocked from reading secret files and only checks that a key is *present*.
-- **Long jobs survive a killed session.** Steps that run for hours are detached — close Claude Code and they keep going.
-- **Cross-session memory.** Progress is tracked on disk, so a *new* session knows what you did last. Ask **"what's the status"** or **"what did we do last"** and Claude resumes where you left off.
+- **Credentials never touch the chat.** Claude cannot read `.env`; `ingest keys` shows only a status per provider.
+- **Nothing paid starts without your yes.** Claude shows the plan and its estimate, and starts only after you say yes; every run has a spending limit.
+- **Runs survive a closed session.** `--detach` leaves the run with the ingestion service; ask **"where were we"** and `ingest status` shows every run and step.
+- **Writes to the server need your typed yes** (or the browser's button): Claude can show a publish's dry run but cannot confirm it.
 
 ### Deploying to Render — fork the repo first
 
@@ -176,11 +153,10 @@ question test. Every report is printed and saved as JSON under
 `.build/evals/<database>/` (gitignored). `--out` writes the JSON elsewhere.
 Full definitions are in [`backend/app/evals/README.md`](backend/app/evals/README.md).
 
-> **If you build through Claude Code** (the `build-app` / `run-prune-expand` /
-> `ingest-corpus` skills), Claude runs the ontology and entity evaluations for
-> you (`eval-ontology`, `eval-corpus`, `eval-typing`) and reports the results.
-> If you give it a question file or test set, it also runs `eval-questions`, and
-> asks before the paid `--answer` step. If you run the CLI yourself, only
+> **If you build through Claude Code** (the `setup` / `run-ingestion` skills),
+> the run goes through the INGESTION engine like one started in the browser: its
+> evaluations run as steps of the run, and a test set given to it is evaluated
+> at the end (paid, included in the run's estimate and spending limit). If you run the CLI yourself, only
 > `eval-corpus` runs on its own, at the end of `extract-entities` and
 > `enrich-geo`. Run the others by hand.
 
@@ -1478,7 +1454,7 @@ Copy `config/models.anthropic.example.yaml` over `config/models.yaml`. Every cha
 
 | Model | Tasks |
 |---|---|
-| `claude-opus-5-5`, high effort | `class_proposal` (budget option: `claude-haiku-5-5`, see the choose-llm-mode skill) |
+| `claude-opus-5-5`, high effort | `class_proposal` (budget option: `claude-haiku-5-5`) |
 | `claude-sonnet-5-5`, high effort | `table_profile`, `table_refine` |
 | `claude-sonnet-5-5`, medium effort | `table_query_select` (budget option: `claude-haiku-5-5`) |
 | `claude-sonnet-5-5` | `match_dedup`, `concept_grouping`, `entity_validate`, `question_relations`, `answer_deep_research`, `insight_gen`, `recommendation_gen`, `artifact_merge*`, `summary_merge*`, `alias_judge`, `judge_*` |
@@ -1918,7 +1894,7 @@ OntoCAPE is not included either; `fetch_ontology.py manufacturing` says where to
 
 ### v3 — 2026-07-27 · Claude Code extension: build the whole app by chatting
 
-- **Claude Code skills** — clone the repo, open Claude Code, and build end-to-end conversationally (LLM mode → database → ontology merge → prune-expand → ingestion → deploy). See [Build it by chatting with Claude Code](#build-it-by-chatting-with-claude-code).
+- **Claude Code skills** — clone the repo, open Claude Code, and set up and build conversationally over the INGESTION engine (preset and keys → GUIDED run with its reviews → publish → deploy). See [Build it by chatting with Claude Code](#build-it-by-chatting-with-claude-code).
 - **Durable-run harness** — long, paid steps run detached (`scripts/run_detached.py`) so they survive a closed/killed session; monitor with `scripts/job_status.py`. Pure-Python (no `setsid`/bash), so it works on Linux, macOS and native Windows (WSL2 is still the smoothest Windows path; see [Platform support](#platform-support)).
 - **Cross-session progress tracker** — completed steps are recorded to disk and resurfaced at the start of each session, so a restarted session knows what you did last ("what's the status" / "what did we do last").
 - **Verified ontology downloads** — FIBO downloads live from EDM Council; OCRe ships bundled (its upstream is gated; no longer true, see [Third-party ontologies](#third-party-ontologies)); a small registry (`source_ontologies/fetch_ontology.py`) handles fetching with vendored fallbacks.

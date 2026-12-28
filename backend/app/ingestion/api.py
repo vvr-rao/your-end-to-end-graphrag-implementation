@@ -142,6 +142,12 @@ def check_overrides(mode: str, overrides: dict[str, Any], stored: dict[str, Any]
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(exc)) from exc
 
 
+# Set for a plan or run the service starts with the files below, so `ingest start`
+# does not apply the saved settings a second time (it does when started by hand or
+# from a Claude Code skill: the same preset and settings as the browser).
+SETTINGS_APPLIED = "YEGI_SETTINGS_APPLIED"
+
+
 async def _launch_files(tag: str, mode: str = "choose-for-me",
                         overrides: dict[str, Any] | None = None) -> dict[str, str]:
     """config.yaml and models.yaml with the stored settings (and a GUIDED run's own
@@ -166,7 +172,8 @@ async def _launch_files(tag: str, mode: str = "choose-for-me",
     models, notes = ui_settings.apply_task_models(_models_text(used), used)
     atomic_write_text(folder / "models.yaml", models)
     atomic_write_json(folder / "settings-used.json", {"this_run": own, "notes": notes})
-    return {"APP_CONFIG_PATH": str(folder / "config.yaml"), "MODELS_CONFIG_PATH": str(folder / "models.yaml")}
+    return {"APP_CONFIG_PATH": str(folder / "config.yaml"), "MODELS_CONFIG_PATH": str(folder / "models.yaml"),
+            SETTINGS_APPLIED: "1"}
 
 
 # --- running the CLI ---------------------------------------------------------------
@@ -1451,6 +1458,29 @@ def _place(source: Path, target: Path) -> None:
         source.unlink(missing_ok=True)
 
 
+def place_owl(folder: Path, received: Path) -> Any:
+    """Put an edited merged.owl in the reviewed folder and list its changes (they
+    are applied only when the review is approved with apply_edits). A file that
+    cannot be compared leaves the ontology as it was. Used by the upload and by
+    `ingest ontology-file --put`."""
+    from backend.app.services import folder_io
+    from backend.app.services.ontology_edits import find_edits
+
+    target = folder / folder_io.MERGED_OWL
+    before = target.with_name(target.name + ".before-upload")
+    if target.exists():
+        os.replace(target, before)
+    try:
+        _place(received, target)
+        changes = find_edits(folder)
+    except BaseException:
+        if before.exists():
+            os.replace(before, target)
+        raise
+    before.unlink(missing_ok=True)
+    return changes
+
+
 @router.put("/runs/{run_id}/ontology/merged.owl")
 async def upload_owl(run_id: str, request: Request) -> dict[str, Any]:
     """The file edited in Protégé. Streamed to a file in the run's folder (never
@@ -1460,8 +1490,7 @@ async def upload_owl(run_id: str, request: Request) -> dict[str, Any]:
     ontology as it was."""
     import secrets
 
-    from backend.app.services import folder_io
-    from backend.app.services.ontology_edits import OntologyEditError, find_edits
+    from backend.app.services.ontology_edits import OntologyEditError
 
     row, folder = await _reviewed(run_id, editing=True)
     limit, why = owl_upload_limit(folder)
@@ -1484,23 +1513,11 @@ async def upload_owl(run_id: str, request: Request) -> dict[str, Any]:
                     out.write(piece)
             if size == 0:
                 raise HTTPException(status.HTTP_400_BAD_REQUEST, "Send the OWL file.")
-            target = folder / folder_io.MERGED_OWL
-            before = target.with_name(target.name + ".before-upload")
-            if target.exists():
-                os.replace(target, before)
             try:
-                await run_in_threadpool(_place, received, target)
-                changes = await run_in_threadpool(find_edits, folder)
+                changes = await run_in_threadpool(place_owl, folder, received)
             except OntologyEditError as exc:
-                if before.exists():
-                    os.replace(before, target)
                 raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT,
                                     f"This is not an OWL (RDF/XML) file YEGI can compare: {exc}") from exc
-            except BaseException:
-                if before.exists():
-                    os.replace(before, target)
-                raise
-            before.unlink(missing_ok=True)
         finally:
             received.unlink(missing_ok=True)
     return {"changes": changes.lines(), "unsupported": list(changes.unsupported), "size": size}

@@ -37,44 +37,20 @@ them to **fork it on GitHub**, then either clone their fork or
 straightaway; a private fork requires the user to connect GitHub in the Render
 dashboard first.
 
-**(b) YEGI_SERVER_DATABASE_URL is the server's database.** `render-init` gives the
-Render backend `YEGI_SERVER_DATABASE_URL` from `.env` as its `DATABASE_URL` (the same
-database a publish writes to; never `.env`'s own `DATABASE_URL`, which with the
-containers is this computer's). Settings -> Ingestion -> Server (or
-`docker compose run --rm ingestion ingest server-check`) checks it and says what to
-do. A graph built on this computer goes there with `publish-to-server`. For a graph
-built directly against a cloud database the old way, check the build tracker's
-`database` line:
-```bash
-uv run python scripts/build_state.py show
+**(b) The server's database is ready.** `render-init` gives the Render backend
+`YEGI_SERVER_DATABASE_URL` from `.env` as its `DATABASE_URL` (the database a publish
+writes to; never `.env`'s own `DATABASE_URL`, which with the containers is this
+computer's). Check it (writes nothing):
 ```
-If the database step was recorded `kind=local`, **STOP**: a local docker DB won't
-work in production. The user must set `DATABASE_URL` to a cloud Postgres (e.g. a
-Supabase Session Pooler URL) in `.env`; and if the ontology/corpus was built
-against the local DB, the pipeline must be re-run against the cloud DB before
-deploying (see **setup-database**).
-
-**(b1) Database at the latest migration.** The deployed backend expects the
-schema the code was written for; it never migrates the database itself. With
-`DATABASE_URL` pointing at the cloud database:
-```bash
-uv run python -m backend.app.cli db-status
+docker compose exec ingestion ingest server-check
 ```
-If the revision is not at head, run `uv run python -m backend.app.cli db-migrate`
-(with the user's OK -- it changes the live database). Migration
-`0016_chunk_keywords` matters most: the two BM25 keyword routes (corpus-wide
-search and the summary -> full-text source bridge, `qa.keyword_search` /
-`qa.keyword_bridge`, ON by default) are silently skipped on a database without
-it. It fills the keyword column for existing chunks itself: no re-ingest, no
-model calls.
-
-**(b2) Alias table judged.** If the cloud database was built before migration
-0013, its `term_aliases` holds unjudged pairs (on the web-search build ~70%
-were false) and the deployed app will expand queries with them. Check with
-`DATABASE_URL` pointing at it: `uv run python -m backend.app.cli db-status`
-(revision at head) and `mine-aliases --dry-run --show 3` (no `unjudged` line in its report). If not,
-follow **ingest-corpus**, "Upgrading a graph built before the judge", with the
-user's OK -- it rewrites the live alias table.
+It must say OK: the address, the password, encryption, the `vector` and `pg_trgm`
+extensions and the migration are checked, each with what to do (the **setup**
+skill, Step 4). Creating or migrating YEGI's tables there needs the user's own yes:
+**Prepare the server** in Settings → Ingestion → Server, or
+`docker compose exec ingestion ingest prepare-server` typed in their own terminal.
+A graph gets there by a publish (the **run-ingestion** skill, Step 7), before or
+after the deploy.
 
 **(c) Required secrets present** (presence-check only — never print a value):
 ```bash

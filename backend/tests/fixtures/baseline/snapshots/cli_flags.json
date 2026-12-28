@@ -1676,6 +1676,13 @@
       "nargs": "0",
       "required": false
      },
+     "--detach": {
+      "action": "StoreTrueAction",
+      "choices": null,
+      "default": "False",
+      "nargs": "0",
+      "required": false
+     },
      "--gpu-hours": {
       "action": "StoreAction",
       "choices": null,
@@ -1707,6 +1714,73 @@
       "required": false
      }
     },
+    "delete-document": {
+     "--hard": {
+      "action": "StoreTrueAction",
+      "choices": null,
+      "default": "False",
+      "nargs": "0",
+      "required": false
+     },
+     "iri": {
+      "action": "StoreAction",
+      "choices": null,
+      "default": "None",
+      "nargs": "None",
+      "required": true
+     }
+    },
+    "delete-table": {
+     "name": {
+      "action": "StoreAction",
+      "choices": null,
+      "default": "None",
+      "nargs": "None",
+      "required": true
+     }
+    },
+    "document-impact": {
+     "--hard": {
+      "action": "StoreTrueAction",
+      "choices": null,
+      "default": "False",
+      "nargs": "0",
+      "required": false
+     },
+     "iri": {
+      "action": "StoreAction",
+      "choices": null,
+      "default": "None",
+      "nargs": "None",
+      "required": true
+     }
+    },
+    "documents": {
+     "--status": {
+      "action": "StoreAction",
+      "choices": null,
+      "default": "None",
+      "nargs": "None",
+      "required": false
+     }
+    },
+    "keys": {},
+    "ontology-file": {
+     "--put": {
+      "action": "StoreAction",
+      "choices": null,
+      "default": "None",
+      "nargs": "None",
+      "required": false
+     },
+     "run": {
+      "action": "StoreAction",
+      "choices": null,
+      "default": "None",
+      "nargs": "None",
+      "required": true
+     }
+    },
     "pause": {
      "run": {
       "action": "StoreAction",
@@ -1717,6 +1791,15 @@
      }
     },
     "prepare-server": {},
+    "preset": {
+     "name": {
+      "action": "StoreAction",
+      "choices": null,
+      "default": "None",
+      "nargs": "?",
+      "required": false
+     }
+    },
     "preview-again": {
      "--outlier-sigma": {
       "action": "StoreAction",
@@ -1788,6 +1871,15 @@
       "required": false
      }
     },
+    "restore-document": {
+     "iri": {
+      "action": "StoreAction",
+      "choices": null,
+      "default": "None",
+      "nargs": "None",
+      "required": true
+     }
+    },
     "restore-server-backup": {
      "--dry-run": {
       "action": "StoreTrueAction",
@@ -1820,6 +1912,13 @@
     },
     "resume": {
      "--accept-folder": {
+      "action": "StoreTrueAction",
+      "choices": null,
+      "default": "False",
+      "nargs": "0",
+      "required": false
+     },
+     "--detach": {
       "action": "StoreTrueAction",
       "choices": null,
       "default": "False",
@@ -1914,6 +2013,13 @@
       "required": false
      },
      "--current-ontology": {
+      "action": "StoreTrueAction",
+      "choices": null,
+      "default": "False",
+      "nargs": "0",
+      "required": false
+     },
+     "--detach": {
       "action": "StoreTrueAction",
       "choices": null,
       "default": "False",
@@ -2076,7 +2182,17 @@
       "nargs": "?",
       "required": false
      }
-    }
+    },
+    "table-impact": {
+     "name": {
+      "action": "StoreAction",
+      "choices": null,
+      "default": "None",
+      "nargs": "None",
+      "required": true
+     }
+    },
+    "tables": {}
    }
   },
   "list-documents": {

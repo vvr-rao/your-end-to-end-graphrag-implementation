@@ -56,7 +56,28 @@
       "Bash(perl -e *.env*)",
       "Bash(perl -n *.env*)",
       "Bash(ruby -e *.env*)",
-      "Bash(node -e *.env*)"
+      "Bash(node -e *.env*)",
+      "Bash(docker compose down -v*)",
+      "Bash(docker compose down * -v*)",
+      "Bash(docker compose down --volumes*)",
+      "Bash(docker compose down * --volumes*)",
+      "Bash(docker volume rm *)",
+      "Bash(docker volume prune*)",
+      "Bash(*--yes*)"
+    ],
+    "allow": [
+      "Bash(docker compose exec ingestion ingest *)",
+      "Bash(docker compose run --rm ingestion ingest *)",
+      "Bash(uv run python -m backend.app.cli ingest *)",
+      "Bash(docker compose ps*)",
+      "Bash(docker compose run --rm ingestion diagnose*)",
+      "Bash(docker compose cp *)"
+    ],
+    "ask": [
+      "Bash(* ingest delete-document * --hard*)",
+      "Bash(* ingest delete-table *)",
+      "Bash(* ingest cancel*)",
+      "Bash(* ingest rollback*)"
     ]
   },
   "hooks": {

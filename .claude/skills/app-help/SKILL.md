@@ -9,7 +9,9 @@ description: >
 
 # App help — what this project is and how to use it
 
-Answer from this overview and, when needed, by reading the code (the CLI parser
+Building and changing the graph goes through the INGESTION engine (`ingest ...`,
+the **run-ingestion** and **manage-documents** skills); the stage commands described
+below are what the engine runs. Answer from this overview and, when needed, by reading the code (the CLI parser
 `backend/app/cli/main.py` and `README.md` are the best sources). Prefer showing
 the real subcommand/flag over describing it.
 
@@ -120,7 +122,7 @@ token pieces stored for retrieval): about 60% fewer calls for the same documents
 at a measured 1.5-point checklist cost. 4,000 is the default in OpenAI and
 Anthropic modes; a smaller value (1,200–2,000) gives a more granular class list
 at a higher cost (measured on 17 docs: ~1/3 more classes, same entities, concepts
-and answer score; see run-prune-expand "Class-proposal chunk size").
+and answer score; `proposal_chunk_tokens` in the models file).
 
 How the subset is chosen:
 1. Every document is summarized, compressed to ~6000 tokens, type-labelled by a
@@ -622,12 +624,14 @@ Once a folder is used, the later steps take matching flags (all listed below):
     ~60-250 s per page, 3-12 min on a slow day). In DeepInfra mode the
     recommended route is a HOSTED Qwen3-VL deployment (~6-7x faster, same
     output), Qwen3-VL-235B on 2x B200 ($7.38/h), falling back to 4x H200 then 4x H100 (never 2x H200, where it fails), run
-    before the 27B deployment; never the weaker 30B. See choose-llm-mode. `tpm_check.py` (and `deepinfra_sizing.py`) size both
+    before the 27B deployment; never the weaker 30B. `tpm_check.py` (and `deepinfra_sizing.py`) size both
     from free RAM — workers x (200 + 5 x pages) MB within free minus 600 MB.
   - See the README's "Tuning throughput" section.
 
 ## How to help
 - "What does X do / cost / support?" → answer here or from `--help`/README.
-- "Build it / run step X" → hand off to **build-app** (or the specific skill).
+- "Set it up / choose a preset / fix a key" → hand off to **setup**.
+- "Build it / run step X / where is my run" → hand off to **run-ingestion** (every build goes through the
+  INGESTION engine's `ingest` commands, never a stage command run by hand).
 - "Add / update / delete a document" (after the build) → hand off to **manage-documents**.
 - Keep credentials out of chat; never read `.env`.
