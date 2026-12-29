@@ -52,9 +52,7 @@ build:
   # A class from the filings is kept only when filings of at least this many
   # different companies support it (or it is in the core statement set).
   min_companies: 2
-  # ... and is not one sector's own term: those companies span this many sectors
-  # (`sector` in corpus.yaml), or the class sits under a finance or reporting parent.
-  min_sectors: 2
+  # ... and it is a finance or business concept: it sits under one of these parents, ...
   finance_parents:
     # YEGI core: market, monetary or financial things (assets, liabilities, instruments);
     # rules, standards and governance instruments; financial and reporting documents.
@@ -62,6 +60,9 @@ build:
       - https://veerla-ramrao.ai/ontology/domain-concepts#EconomicConcept
       - https://veerla-ramrao.ai/ontology/domain-concepts#PolicyConcept
       - https://veerla-ramrao.ai/ontology/domain-concepts#ReportingDocument
+      # Business entities.
+      - http://www.w3.org/ns/org#Organization
+      - http://xmlns.com/foaf/0.1/Organization
     # YEGI concept areas a parent may belong to.
     areas: [FinancialPerformance, FinancialPosition, FinancialReporting, FinancialRisk, FinancialInstruments,
             FinancingAndCapitalManagement, InvestmentAndPortfolioManagement, Taxation, Valuation,

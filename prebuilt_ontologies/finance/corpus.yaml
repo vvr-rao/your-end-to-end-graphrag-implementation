@@ -3,8 +3,7 @@
 # proposed class, and to say what the ontology was built on. The files themselves
 # are never committed, shipped or uploaded.
 #
-# `sector` is the company's main business. A class only one sector's companies
-# support is kept only under a finance or reporting parent (manifest.yaml).
+# `sector` is the company's main business: shown for each class in the review.
 #
 # `file` is matched against the document's file name. A `folder` entry covers every
 # file under that folder. A file not listed counts as its own company.

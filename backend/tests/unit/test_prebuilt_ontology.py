@@ -191,7 +191,7 @@ def _expand_only_folder(tmp_path: Path) -> Path:
     folder = tmp_path / "v1-expand-only"
     folder.mkdir()
     classes = {
-        "Thing": {"iri": "http://x/Thing", "labels": ["Thing"], "superclasses": [],
+        "Thing": {"iri": "http://x/Thing", "labels": ["Financial thing"], "superclasses": [],
                   "descriptions": ["Appended by a loose match: copied from the filing word for word."]},
         "Segment": {"iri": "http://x/OperatingSegment", "labels": ["Operating segment"], "superclasses": ["http://x/Thing"]},
         "Royalty": {"iri": "http://x/Royalty", "labels": ["Royalty"], "superclasses": ["http://x/Thing"]},
@@ -277,7 +277,8 @@ def real_folder(tmp_path: Path) -> Path:
 
 def _real(folder: Path, finance: catalog.Prebuilt) -> dict[str, support.Verdict]:
     names = set(copycheck.person_names(folder / "merged.json"))
-    return {x.label: x for x in support.judge(folder, finance, names=names)}
+    return {x.label: x for x in support.judge(
+        folder, finance, names=names, reported=support.ReportedConcepts(["FinancialAssetsAtAmortisedCost"]))}
 
 
 def test_every_kept_class_has_its_real_parent(real_folder, finance):
@@ -297,20 +298,22 @@ def test_every_kept_class_has_its_real_parent(real_folder, finance):
     ("ConsolidatedFinancialStatement", ["ConsolidatedFinancialStatements"])])
 def test_spellings_are_one_class_and_their_companies_count_together(real_folder, finance, label, others):
     v = _real(real_folder, finance)
-    assert v[label].kept and v[label].alternative_names == others and len(v[label].companies) >= 2
+    assert v[label].alternative_names == others and len(v[label].companies) >= 2
+    assert v[label].kept == (label != "ShareholderMeeting")  # an event, not a finance concept
     for other in others:
         assert not v[other].kept and v[other].reason == f"another spelling of '{label}'"
 
 
-def test_one_sectors_own_terms_are_dropped_unless_finance(real_folder, finance):
+def test_only_finance_and_business_concepts_are_kept(real_folder, finance):
+    """However many companies or sectors: products and physical things are not finance."""
     v = _real(real_folder, finance)
     for label in ("Battery", "AutomotiveBattery", "EnergyStorageSystem", "Vehicle", "GreenhouseGasEmission"):
-        assert len(v[label].companies) == 2 and v[label].sectors == ["batteries"]
-        assert not v[label].kept and v[label].reason.startswith("one sector only (batteries)"), label
-    # one sector as well, but a liability / an expense / a statement item
-    for label in ("EmissionProvision", "DepreciationExpense", "ConstructionInProgress"):
-        assert v[label].sectors == ["batteries"] and v[label].kept and "under the finance parent" in v[label].reason
-    assert len(v["AccumulatedAmortization"].sectors) == 2
+        assert len(v[label].companies) == 2
+        assert not v[label].kept and v[label].reason.startswith("not a finance or business concept"), label
+    # a liability, an expense, a statement item, a business entity
+    for label in ("EmissionProvision", "DepreciationExpense", "ConstructionInProgress", "AuditFirm"):
+        assert v[label].kept and "under the finance or business parent" in v[label].reason, label
+    assert not v["ParValue"].kept and len(v["ParValue"].sectors) == 2  # two sectors alone are not enough
 
 
 def test_a_reported_concept_is_finance_whatever_its_parent(real_folder, finance, tmp_path, monkeypatch):
@@ -346,7 +349,6 @@ def test_an_ordinary_word_is_not_a_name(real_folder, finance):
     v = _real(real_folder, finance)
     for label in ("ParValue", "Building", "SupplierFinanceArrangement"):
         assert "names a specific" not in v[label].reason
-    assert v["ParValue"].kept
 
 
 def test_every_listed_company_has_a_sector(finance):
@@ -418,8 +420,17 @@ def test_the_saved_file_has_parents_and_alternative_names(real_folder, finance, 
     g = Graph().parse(out / "additions.owl")
     classes = set(g.subjects(RDF.type, OWL.Class))
     assert classes and all(g.value(c, RDFS.subClassOf) is not None for c in classes)
-    cost = next(c for c in classes if str(g.value(c, RDFS.label)) == "AmortizedCost")
-    assert [str(x) for x in g.objects(cost, SKOS.altLabel)] == ["AmortisedCost"]
+    cost = next(c for c in classes if str(g.value(c, RDFS.label)) == "AccumulatedAmortization")
+    assert [str(x) for x in g.objects(cost, SKOS.altLabel)] == ["AccumulatedAmortisation"]
+
+
+def test_nothing_kept_is_not_a_crash(tmp_path, finance):
+    folder = _expand_only_folder(tmp_path)
+    data = json.loads((folder / "merged.json").read_text(encoding="utf-8"))
+    data["classes_dict"]["Thing"]["labels"] = ["Thing"]  # no finance parent left
+    (folder / "merged.json").write_text(json.dumps(data), encoding="utf-8")
+    assert build.generalize(finance, folder, tmp_path / "out")["kept"] == 0
+    assert asyncio.run(build.describe_kept(_Writer(), tmp_path / "out"))["described"] == 0
 
 
 # --- the copy and name check, and the saved file ------------------------------------------

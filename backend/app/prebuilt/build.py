@@ -198,7 +198,7 @@ async def describe_kept(router: Any, out: Path, concurrency: int = 1) -> dict[st
             groups = []
         saved = {"asked": sorted(kept), "groups": groups}
         atomic_write_json(path, saved)
-    merged = merge_synonyms(objs, saved["groups"], _classes(folder))
+    merged = merge_synonyms(objs, saved.get("groups") or [], _classes(folder))
     verdicts = [asdict(v) for v in objs]
     atomic_write_json(out / "verdicts.json", verdicts)
     items = _items(verdicts, _labels(folder, verdicts))
@@ -345,7 +345,7 @@ def write_additions(p: Prebuilt, out: Path, verdicts: list[dict[str, Any]], desc
         f"Classes added to the base by YEGI from {c['filings']} financial filings of {c['companies']} companies "
         f"({', '.join(c['sources'])}; {', '.join(c['filing_types'])}; {', '.join(c['years'])}). Method: "
         f"{prov['method']}. A class is kept only when the filings of at least "
-        f"{(p.manifest.get('build') or {}).get('min_companies', 2)} companies proposed it, from different sectors unless it is a finance or reporting concept. Names and "
+        f"{(p.manifest.get('build') or {}).get('min_companies', 2)} companies proposed it and it is a finance or business concept. Names and "
         "descriptions are written new; no text, figures or names from the filings are included. Checked "
         f"against: {'; '.join(prov['checks'])}. Models: {', '.join(prov['models']) or 'see the manifest'}. "
         f"YEGI {prov['yegi_version']}, {prov['date']}.", lang="en")))

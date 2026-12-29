@@ -4,10 +4,10 @@ Created classes whose labels differ only in spelling (US / UK, plural, possessiv
 spacing: spelling.py) are one class: the US spelling is its label, the others are
 its alternative names, and its companies are counted together, over every proposal
 dedup merged into them. It is kept when the filings of at least
-`build.min_companies` companies proposed it AND it is not one sector's own term:
-those companies span `build.min_sectors` sectors (`sector` in corpus.yaml), or it
-sits under a finance or reporting parent (`build.finance_parents`), or filings
-report it as a US GAAP or IFRS concept (ReportedConcepts).
+`build.min_companies` companies proposed it AND it is a finance or business
+concept: filings report it as a US GAAP or IFRS concept (ReportedConcepts), or it
+sits under a finance, reporting or business-entity parent (`build.finance_parents`).
+How many sectors those companies span (`sector` in corpus.yaml) is shown, not judged.
 A class that repeats the core statement set or a class of the base is not kept a
 second time. Labels that are not English, or that name a specific person, are
 dropped (companies: the name check, copycheck.py). Nothing here calls a model.
@@ -122,7 +122,7 @@ def _parent(c: dict[str, Any]) -> str | None:
 
 
 class FinanceParents:
-    """Whether a class sits under a finance or reporting parent, by the manifest's
+    """Whether a class sits under a finance, reporting or business-entity parent, by the manifest's
     `build.finance_parents`: `roots` (classes), `areas` (YEGI concept areas),
     `namespaces` (of the base's classes), `words` (in a parent's label), without the
     branches in `except` (FIBO's own Product, which a battery is)."""
@@ -188,7 +188,7 @@ def judge(folder: Path, p: Prebuilt, names: set[str] | None = None, reviewed: Pa
     user changed it there (classes removed in the review are dropped)."""
     corpus = p.corpus()
     build = p.manifest.get("build") or {}
-    need, need_sectors = int(build.get("min_companies", 2)), int(build.get("min_sectors", 1))
+    need = int(build.get("min_companies", 2))
     target = int(build.get("target_classes") or 0)
     classes = json.loads(((reviewed or folder) / "merged.json").read_text(encoding="utf-8"))["classes_dict"]
     by_iri = {c.get("iri", k): c for k, c in classes.items()}
@@ -247,15 +247,13 @@ def judge(folder: Path, p: Prebuilt, names: set[str] | None = None, reviewed: Pa
         else:
             under = next(filter(None, (finance.of(m.iri) for m in members)), None)
             n = f"proposed from {len(v.companies)} companies' filings"
-            if len(v.sectors) >= need_sectors:
-                v.kept, v.reason = True, f"{n}, {len(v.sectors)} sectors"
-            elif under:
-                v.kept, v.reason = True, f"{n}, one sector, under the finance parent '{under}'"
+            if under:
+                v.kept, v.reason = True, f"{n}, under the finance or business parent '{under}'"
             elif reported and any(x in reported for x in [v.label, *v.alternative_names]):
-                v.kept, v.reason = True, f"{n}, one sector, reported in filings as a US GAAP or IFRS concept"
+                v.kept, v.reason = True, f"{n}, reported in filings as a US GAAP or IFRS concept"
             else:
-                v.reason = (f"one sector only ({', '.join(v.sectors) or 'not listed'}), not under a finance or "
-                            "reporting parent, and not a US GAAP or IFRS concept")
+                v.reason = (f"not a finance or business concept: {len(v.companies)} companies proposed it, but it is under "
+                            "no such parent and is not a US GAAP or IFRS concept")
     if target:
         _cap(out, target)
     reparent(out, by_iri)
