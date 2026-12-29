@@ -1,0 +1,34 @@
+# Prebuilt ontologies
+
+One folder per domain. INGESTION lists every folder here that has a
+`manifest.yaml`; New run offers it once it is approved.
+
+## What a domain folder holds
+
+| File | What it is |
+|---|---|
+| `manifest.yaml` | Title and summary; the base (pinned source files, each with its sha256); links to the core ontologies; how it is built (`min_companies`, `target_classes`, the files the copy check reads); what CHOOSE FOR ME looks for in a sample (`detect`); the licences; and `approved:` (the hash of `additions.owl`, set by `prebuilt approve`) |
+| `statements.yaml` (or another set) | Hand-written classes every build keeps, with their other names. Written fresh, CC BY 4.0 |
+| `corpus.yaml` | Which company, source and filing each build document is, so support can be counted by company |
+| `LICENSES.txt` | Every licence and copyright holder of what is shipped. It goes into THIRD_PARTY_NOTICES in the ingestion image |
+| `sources/` | Source files that are not elsewhere in the repository (e.g. the OMG Commons library) |
+| `additions.owl` | Written by the build and saved by its last step after your review: the classes from the build documents, with their provenance |
+
+## Adding a domain
+
+1. Make a folder `prebuilt_ontologies/<id>/` with the files above. Only sources
+   whose licence allows shipping them in the images; put each one's notices in
+   `LICENSES.txt`.
+2. Describe the build documents in `corpus.yaml`, and add the build task to
+   every models preset if the domain needs a new one.
+3. Build it (paid): `ingest start --build-prebuilt <id> --documents <folder>`
+   (or the run-ingestion skill). It merges the base, runs expand-only, keeps
+   the classes at least `min_companies` sources support, writes fresh
+   descriptions, runs the copy and name check, and stops at the
+   `review-prebuilt` review: open `classes.md` and `additions.owl` (Protégé).
+   Approving saves `additions.owl` and its hash in `manifest.yaml`.
+4. Commit the domain folder. A changed `additions.owl` or source file is
+   refused until it is approved again.
+
+The code is generic: `backend/app/prebuilt/` reads the manifest and does not
+name a domain.

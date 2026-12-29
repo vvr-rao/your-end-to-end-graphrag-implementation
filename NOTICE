@@ -12,3 +12,16 @@ licensed under the Creative Commons Attribution 4.0 International License
 - Domain concepts ontology
 - Geography ontology
 - Geography features extension
+
+The prebuilt Finance ontology (prebuilt_ontologies/finance/) is built from:
+- the Financial Industry Business Ontology (FIBO), production release 2026Q1,
+  Copyright (c) 2013-2026 EDM Council, Inc. and Object Management Group, Inc.
+  and others, licensed under the MIT License;
+- the OMG Commons Ontology Library, Copyright (c) 2011-2025 EDM Council, Inc.,
+  Object Management Group, Inc., Thematix Partners LLC and others, licensed
+  under the MIT License;
+- YEGI's core statement set, links and classes from financial filings,
+  Copyright 2026 Veerla Venkata Ram Rao, licensed under CC BY 4.0.
+Every copyright holder and the full licence texts are in
+prebuilt_ontologies/finance/LICENSES.txt, and in THIRD_PARTY_NOTICES in the
+ingestion image.

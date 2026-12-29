@@ -1108,3 +1108,29 @@ test("Settings -> Server says what to do, and prepares the server only after a c
   expect(prepared).toBe(1);
   expect(JSON.stringify(m.calls)).not.toMatch(/postgres(ql)?:\/\//);
 });
+
+test("GUIDED offers the prebuilt Finance ontology, says what it was built on, and recommends expand-only", async ({ page }) => {
+  const m = await mock(page);
+  m.ingest["GET /prebuilt"] = () => [{
+    id: "finance", title: "Prebuilt Finance ontology", summary: "Financial statements and the entities that report them.",
+    approved: true, classes_added: 300, problem: null,
+    licences: ["FIBO: MIT", "YEGI additions: CC BY 4.0"],
+    built_on: { base: ["FIBO 2026Q1", "OMG Commons"], corpora: { sources: ["EDGAR", "HKEX"], filing_types: ["10-K", "annual report"],
+      companies: 20, filings: 24, years: ["2024", "2025"] }, checks: ["SEC company facts"], method: "merge + expand-only",
+      models: ["gpt-6.1-terra"], yegi_version: "0.9", date: "2026-12-30" },
+  }];
+  m.ingest["POST /plan"] = () => ({ plan: { files_count: 3 }, stages: ["merge"], decisions: [], estimate_lines: [],
+    warnings: [], readiness: [], not_used: [] });
+  await withToken(page);
+  await page.goto("/ingest/new");
+  await page.getByRole("radio", { name: "GUIDED" }).click();
+  await page.getByText("The prebuilt Finance ontology").click();
+  await expect(page.getByText(/Classes added from 24 filings of 20 companies/)).toBeVisible();
+  await expect(page.getByText(/Licences: FIBO: MIT; YEGI additions: CC BY 4.0/)).toBeVisible();
+  await expect(page.getByText(/Recommended with a prebuilt ontology: expand-only/)).toBeVisible();
+  await page.getByRole("button", { name: "reports" }).first().click();
+  await page.getByRole("button", { name: "Make the plan" }).click();
+  await expect.poll(() => m.calls.some((c) => c.path === "/plan")).toBe(true);
+  const sent = m.calls.find((c) => c.path === "/plan")!.body as Record<string, unknown>;
+  expect(sent).toMatchObject({ ontology: "prebuilt", prebuilt: "finance", mode: "guided" });
+});

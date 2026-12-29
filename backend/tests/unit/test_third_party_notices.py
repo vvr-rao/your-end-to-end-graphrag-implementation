@@ -193,3 +193,17 @@ def test_the_images_carry_third_party_notices():
     assert "COPY --from=ingestion-notices /THIRD_PARTY_NOTICES ./" in backend
     assert "COPY --from=ui-notices /THIRD_PARTY_NOTICES /usr/share/licenses/yegi/" in frontend
     assert backend.count("--yegi-code /app") == 2 and "--yegi-code /yegi-ui" in frontend
+
+
+def test_prebuilt_ontology_licences_are_in_the_ingestion_notices(tmp_path):
+    """FIBO, OMG Commons and YEGI's CC BY additions ship in the ingestion image:
+    their LICENSES.txt, with every copyright holder, is in its notices."""
+    root = Path(__file__).resolve().parents[3]
+    out = tmp_path / "N"
+    args = argparse.Namespace(image="ingestion", out=str(out), site_packages=None, dpkg=None, docs="", apk=None,
+                              npm=None, yegi_code=None, prebuilt=str(root / "prebuilt_ontologies"))
+    assert tpn.write(args) == 0
+    text = out.read_text(encoding="utf-8")
+    assert "Prebuilt ontology: finance" in text
+    assert "EDM Council, Inc." in text and "Object Management Group, Inc." in text
+    assert "Creative Commons Attribution 4.0" in text

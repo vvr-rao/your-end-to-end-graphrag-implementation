@@ -92,9 +92,11 @@ RUN apt-get update \
 FROM ingestion-base AS ingestion-notices
 COPY --from=ingestion-packages /opt/venv /opt/venv
 COPY scripts ./scripts
+COPY prebuilt_ontologies ./prebuilt_ontologies
 COPY docker/licenses /licenses
 RUN python /licenses/third_party_notices.py --image ingestion --out /THIRD_PARTY_NOTICES \
-      --site-packages /opt/venv/lib/python3.12/site-packages --dpkg /var/lib/dpkg/status --yegi-code /app
+      --site-packages /opt/venv/lib/python3.12/site-packages --dpkg /var/lib/dpkg/status --yegi-code /app \
+      --prebuilt /app/prebuilt_ontologies
 
 # --- INGESTION ----------------------------------------------------------------
 FROM ingestion-base AS ingestion
@@ -113,6 +115,11 @@ COPY source_ontologies/core_ontologies/viao_intelligence_artifact_ontology_v2.ow
      source_ontologies/core_ontologies/domain_concepts.owl \
      source_ontologies/core_ontologies/viao_usage_guide_v2.txt \
      ./source_ontologies/core_ontologies/
+# The prebuilt ontologies: their manifests, statement sets, licences and pinned
+# sources (FIBO's production release, the OMG Commons library). The base is built
+# from them on first use, into the cache volume.
+COPY prebuilt_ontologies ./prebuilt_ontologies
+COPY source_ontologies/finance_ontologies/prod.rdf.zip ./source_ontologies/finance_ontologies/
 # `docker compose exec ingestion ingest ...` (exec does not use the entrypoint; with
 # `docker compose run --rm ingestion ingest ...` the entrypoint reads the same words).
 RUN printf '#!/bin/sh\nexec python -m backend.app.cli ingest "$@"\n' > /usr/local/bin/ingest \

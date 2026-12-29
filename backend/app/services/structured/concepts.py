@@ -187,14 +187,18 @@ def catalog_concepts(meta: dict) -> tuple[dict[str, dict], dict[str, dict[str, l
 
 
 async def class_registry(session) -> dict[str, dict[str, Any]]:
-    """{iri: {label, parent_iri}} of the database class registry."""
+    """{iri: {label, parent_iri, alt_labels}} of the database class registry."""
+    from backend.app.services.structured.class_names import alt_labels
+
     rows = (await session.execute(sql_text("""
         SELECT c.iri, c.label, (SELECT p.iri FROM graphrag.graph_relationships r
                                   JOIN graphrag.ontology_classes p ON p.id = r.target_node_id
                                  WHERE r.source_node_type = 'ontology_class' AND r.source_node_id = c.id
-                                   AND r.relationship_type = 'subClassOf' LIMIT 1)
+                                   AND r.relationship_type = 'subClassOf' LIMIT 1),
+               c.extra_metadata->'annotations'
           FROM graphrag.ontology_classes c"""))).all()
-    return {iri: {"label": label, "parent_iri": piri} for iri, label, piri in rows}
+    return {iri: {"label": label, "parent_iri": piri, "alt_labels": alt_labels(ann if isinstance(ann, dict) else None)}
+            for iri, label, piri, ann in rows}
 
 
 def _existing_class(meta: dict, key: str) -> tuple[str | None, str | None]:
@@ -219,9 +223,10 @@ async def reconcile_concepts(meta: dict, router=None, *, base_iri: str | None = 
 
     async with session_scope() as s:
         registry = await class_registry(s)
-    by_label: dict[str, str] = {}
-    for iri, e in registry.items():
-        by_label.setdefault(_norm(e["label"]), iri)
+    from backend.app.services.structured.class_names import index, lookup
+
+    # Labels, then alternative names (skos:altLabel): "Total net sales" reaches Revenue.
+    by_label = index([(iri, e["label"], e.get("alt_labels") or []) for iri, e in registry.items() if e["label"]])
     concepts, roles_by_item = catalog_concepts(meta)
     old = meta.get("concept_map") or {}
     cmap: dict[str, dict] = {}
@@ -246,7 +251,7 @@ async def reconcile_concepts(meta: dict, router=None, *, base_iri: str | None = 
             else:
                 for lab in (prev.get("proposed_label"), p_label, c.get("label") if key.startswith(
                         ("measure:", "indicator:")) else None):
-                    hit = by_label.get(_norm(lab)) if lab else None
+                    hit = lookup(by_label, lab) if lab else None
                     if hit:
                         iri = hit
                         # a proposal that now resolves was minted by the ontology update
@@ -302,7 +307,7 @@ async def reconcile_concepts(meta: dict, router=None, *, base_iri: str | None = 
                     continue
                 answered.add(r["key"])
                 e = cmap[r["key"]]
-                iri = r.get("iri") if r.get("iri") in registry else by_label.get(_norm(r.get("label")))
+                iri = r.get("iri") if r.get("iri") in registry else lookup(by_label, r.get("label"))
                 if iri:
                     e.update(iri=iri, class_label=registry[iri]["label"],
                              parent_iri=registry[iri]["parent_iri"], status="reused")

@@ -127,6 +127,13 @@ def _start_args(s: Any, *, plan: bool) -> None:
     o.add_argument("--core-only", action="store_true", help="Only the core ontologies.")
     o.add_argument("--ontology-folder", type=Path, help="An ontology folder you have already reviewed.")
     o.add_argument("--current-ontology", action="store_true", help="The ontology already in the graph, unchanged.")
+    o.add_argument("--prebuilt", metavar="DOMAIN",
+                   help="A prebuilt ontology (see `prebuilt list`), e.g. finance, used with expand-only.")
+    o.add_argument("--build-prebuilt", metavar="DOMAIN",
+                   help="Build a prebuilt ontology's additions from these documents (expand-only, the generic "
+                        "classes only; no graph is changed). See prebuilt_ontologies/README.md.")
+    s.add_argument("--no-prebuilt", action="store_true",
+                   help="With --choose-for-me --core-only: do not suggest a prebuilt ontology for these documents.")
     s.add_argument("--choose-for-me", action="store_true",
                    help="Let the rules decide everything you do not say, except the spending limit. Without it every choice is asked.")
     s.add_argument("--ontology-mode", choices=[rules.KEEP, rules.EXPAND, rules.PRUNE],
@@ -257,18 +264,31 @@ async def _start(args: argparse.Namespace) -> int:
     not_tables = ({str((args.documents / i["path"]).resolve()) for i in items} if args.documents else set()) | (
         {str(args.testset.resolve())} if args.testset else set())
     tables, table_files, tables_skipped = _tables(args.structured_data, not_tables, args.tables_txt)
-    ontology, classes = _ontology(args)
+    ontology, classes = _suggest_prebuilt(args, mode) or _ontology(args)
+    if ontology["source"] == "prebuilt" and ontology["build"]:
+        if not args.documents:
+            raise IngestError("--build-prebuilt needs --documents: the corpus the classes are taken from.")
+        if args.ontology_mode not in (None, rules.EXPAND):
+            raise IngestError("A prebuilt ontology is built with expand-only, never prune-expand.")
+        args.ontology_mode = rules.EXPAND
     quota = settings_for_runs().get("database_quota_gb")
     if getattr(args, "where", None) == "server":  # the server's database must hold it
         server_quota_mb = float((config.get("server") or {}).get("quota_mb") or 500)
         quota = min(quota or float("inf"), server_quota_mb / 1000)
     facts = rules.Facts(documents=figures["documents"], tokens_high=figures["tokens_high"], pdfs=figures["pdfs"],
                         tables=tables, source_classes=classes, quota_bytes=int(quota * 10**9) if quota else None,
-                        financial=args.financial)
+                        financial=args.financial,
+                        prebuilt=ontology["title"] if ontology["source"] == "prebuilt" else None)
     told = rules.Choices(ontology_mode=rules.KEEP if args.current_ontology else args.ontology_mode, corpus=args.corpus,
                          pdf_tables=args.tables, subset_with_prune_confirmed=args.confirm_prune_from_subset,
                          where={"local": rules.LOCAL, "server": rules.SERVER}.get(getattr(args, "where", None) or ""))
     decisions = _answered(mode, facts, told, config, listed=getattr(args, "json", False))
+    if ontology["source"] == "prebuilt":  # shown with the other choices, and why
+        decisions.record.insert(0, {
+            "choice": "ontology", "value": ontology["title"] + (" (built here from these documents)" if ontology["build"]
+                                                                else ""),
+            "source": "rule" if ontology.get("suggested") else "this run",
+            "why": ontology.get("suggested") or "chosen by the user"})
     if decisions.questions:  # --json: listed instead of asked
         args.result = {"questions": [{"key": q, "flag": _QUESTIONS[q][0], "text": _QUESTIONS[q][1],
                                       "options": _QUESTIONS[q][2]} for q in decisions.questions],
@@ -282,7 +302,8 @@ async def _start(args: argparse.Namespace) -> int:
         raise IngestError(f"{run_id} cannot be a run id.")
     databases.names(databases.name_of(live), run_id)  # too long a name is refused here
     few = int(settings_for_runs().get("test_documents", 5))
-    test_run = figures["documents"] > few or tables > 1
+    # A prebuilt build changes no graph, so it has no test run.
+    test_run = (figures["documents"] > few or tables > 1) and not (ontology["source"] == "prebuilt" and ontology["build"])
     tested = min(few, figures["documents"])
     # The test covers most of the documents: it runs in the working copy, as the
     # first part of the run, so its work is not done and paid for again.
@@ -302,7 +323,8 @@ async def _start(args: argparse.Namespace) -> int:
         "test_documents": few, "batch_size": int(settings_for_runs().get("batch_size", 100)),
         "testset": str(args.testset.resolve()) if args.testset else None, "max_cost_usd": cap,
         "accept_ontologies": args.accept_ontologies, "output": str((args.output_dir / f"run-{run_id}").resolve()),
-        "server": _server_limits(config) if decisions.values.get("where") == rules.SERVER else None}
+        "server": _server_limits(config) if decisions.values.get("where") == rules.SERVER else None,
+        "prebuilt_target_classes": _prebuilt_target(ontology)}
     names = stage_names(plan)
     try:
         plan["estimate"] = estimates.estimate(plan, items, settings.models_config, await _past_costs(args.dry_run))
@@ -480,10 +502,55 @@ def _ontology(args: argparse.Namespace) -> tuple[dict[str, Any], int | None]:
             raise IngestError(f"{folder} is not an ontology folder: it has no merged.json.")
         require_no_edits(folder)
         return {"source": "folder", "files": [], "folder": str(folder)}, classes_in(str(folder))
+    if domain := (getattr(args, "prebuilt", None) or getattr(args, "build_prebuilt", None)):
+        return _prebuilt(domain, build=bool(getattr(args, "build_prebuilt", None)))
     for f in args.ontology or []:
         if not f.is_file():
             raise IngestError(f"There is no ontology file {f}.")
     return {"source": "files", "files": [str(f.resolve()) for f in args.ontology or []], "folder": None}, None
+
+
+def _prebuilt(domain: str, *, build: bool, why: str | None = None) -> tuple[dict[str, Any], int | None]:
+    """The prebuilt ontology's files (its base, built once and cached; and the
+    approved additions unless this run builds them)."""
+    from backend.app.prebuilt import catalog
+
+    try:
+        p = catalog.load(domain)
+        cache = cache_root() / "prebuilt"
+        files = catalog.base_files(p, cache, additions=not build)
+        n = catalog.class_count(p, cache, additions=not build)
+    except catalog.PrebuiltError as exc:
+        raise IngestError(str(exc)) from exc
+    return {"source": "prebuilt", "domain": p.id, "title": p.title, "build": build, "suggested": why,
+            "approved": bool(p.approved), "files": [str(f) for f in files], "folder": None}, n
+
+
+def _prebuilt_target(ontology: dict[str, Any]) -> int | None:
+    if ontology["source"] != "prebuilt" or not ontology["build"]:
+        return None
+    from backend.app.prebuilt import catalog
+
+    return int((catalog.load(ontology["domain"]).manifest.get("build") or {}).get("target_classes") or 300)
+
+
+def _suggest_prebuilt(args: argparse.Namespace, mode: str) -> tuple[dict[str, Any], int | None] | None:
+    """CHOOSE FOR ME with only the core ontologies: a prebuilt ontology when a
+    sample of the documents clearly belongs to its domain (free), with why."""
+    if mode != rules.CHOOSE_FOR_ME or not args.core_only or args.no_prebuilt or not args.documents:
+        return None
+    from backend.app.prebuilt import catalog, detect
+    from backend.app.services.ontology_io import iter_documents
+
+    files = list(iter_documents(args.documents))
+    for p in catalog.available():
+        if not p.approved:  # only one built from a corpus and reviewed is suggested
+            continue
+        found = detect.check(p, files)
+        if found.matches:
+            print(f"Suggested: the {p.title}: {found.why}. Start with --no-prebuilt to use only the core ontologies.")
+            return _prebuilt(p.id, build=False, why=found.why)
+    return None
 
 
 def _tables(folder: Path | None, not_tables: set[str], txt: bool) -> tuple[int, list[str], list[dict[str, str]]]:
@@ -550,7 +617,8 @@ def _answered(mode: str, facts: rules.Facts, told: rules.Choices, config: dict[s
         try:
             decisions = rules.decide(mode, facts, told, config)
         except ValueError as exc:
-            raise IngestError(f"config.yaml, ingestion.ontology_mode: {exc}") from exc
+            where = "" if "CHOOSE FOR ME" in str(exc) else "config.yaml, ingestion.ontology_mode: "
+            raise IngestError(f"{where}{exc}") from exc
         if not decisions.questions or listed:
             return decisions
         if not sys.stdin.isatty():

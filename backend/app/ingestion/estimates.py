@@ -76,6 +76,10 @@ TABLE_CLASSES = {"class_proposal": Use(once=(15_000, 5_000)), "match_dedup": Use
 QUESTION = {"question_parse": Use(once=(2_000, 500)), "answer_simple_qa": Use(once=(15_000, 1_500))}
 QUESTION_TABLES = {"table_query_select": Use(once=(90_000, 1_500))}
 
+# A prebuilt ontology's build: per kept class (assumed, not measured: about 40
+# classes per request, 1-2 sentences each; the copy check rewrites a few once).
+DESCRIBE = {"class_definition_writer": Use(once=(45, 75))}
+
 # The same text is more tokens for Claude, and its replies were longer.
 _PROVIDER = {"anthropic": (1.6, 1.2)}
 _LOW, _HIGH = 0.6, 1.8
@@ -102,6 +106,10 @@ def estimate(plan: dict[str, Any], items: list[dict[str, Any]], models: dict[str
         if plan["pdf_tables"]:
             p.add("expand-ontology", PDF_TABLES, tuple(t * s for t, s in zip(pdf, share, strict=True)))
         p.add("expand-ontology", TABLE_PROFILE, times=tables)
+    if (plan.get("ontology") or {}).get("build"):  # no graph: only the descriptions are paid for after it
+        target = int(plan.get("prebuilt_target_classes") or 300)
+        p.add("prebuilt-describe", DESCRIBE, times=round(target * 1.2))
+        return _result(p, past)
     rest = tuple(t * (1 - s) for t, s in zip(tokens, share, strict=True)) if expands else tokens
     # A test in the working copy is the first part of the run: the rest only adds
     # the other documents. In a separate copy, the run does all of them again.
@@ -126,6 +134,10 @@ def estimate(plan: dict[str, Any], items: list[dict[str, Any]], models: dict[str
     if plan["testset"]:
         p.add("eval-questions", QUESTION | (QUESTION_TABLES if tables else {}), times=questions_in(Path(plan["testset"])))
 
+    return _result(p, past)
+
+
+def _result(p: _Pricing, past: dict[str, float] | None) -> dict[str, Any]:
     used = {k: round((past or {}).get(k, 1.0), 2) for k in p.stages}
     stages = {k: {n: round(v * used[k], 4) for n, v in zip(("low", "expected", "high"), usd, strict=True)}
               for k, usd in p.stages.items() if usd[2] > 0}

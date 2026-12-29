@@ -1798,6 +1798,13 @@
       "nargs": "0",
       "required": false
      },
+     "--build-prebuilt": {
+      "action": "StoreAction",
+      "choices": null,
+      "default": "None",
+      "nargs": "None",
+      "required": false
+     },
      "--choose-for-me": {
       "action": "StoreTrueAction",
       "choices": null,
@@ -1871,6 +1878,13 @@
       "nargs": "0",
       "required": false
      },
+     "--no-prebuilt": {
+      "action": "StoreTrueAction",
+      "choices": null,
+      "default": "False",
+      "nargs": "0",
+      "required": false
+     },
      "--ontology": {
       "action": "AppendAction",
       "choices": null,
@@ -1907,6 +1921,13 @@
       "action": "StoreAction",
       "choices": null,
       "default": "output_ontologies",
+      "nargs": "None",
+      "required": false
+     },
+     "--prebuilt": {
+      "action": "StoreAction",
+      "choices": null,
+      "default": "None",
       "nargs": "None",
       "required": false
      },
@@ -2154,6 +2175,13 @@
       "nargs": "0",
       "required": false
      },
+     "--build-prebuilt": {
+      "action": "StoreAction",
+      "choices": null,
+      "default": "None",
+      "nargs": "None",
+      "required": false
+     },
      "--choose-for-me": {
       "action": "StoreTrueAction",
       "choices": null,
@@ -2241,6 +2269,13 @@
       "nargs": "0",
       "required": false
      },
+     "--no-prebuilt": {
+      "action": "StoreTrueAction",
+      "choices": null,
+      "default": "False",
+      "nargs": "0",
+      "required": false
+     },
      "--ontology": {
       "action": "AppendAction",
       "choices": null,
@@ -2277,6 +2312,13 @@
       "action": "StoreAction",
       "choices": null,
       "default": "output_ontologies",
+      "nargs": "None",
+      "required": false
+     },
+     "--prebuilt": {
+      "action": "StoreAction",
+      "choices": null,
+      "default": "None",
       "nargs": "None",
       "required": false
      },
@@ -2446,6 +2488,105 @@
     "default": "False",
     "nargs": "0",
     "required": false
+   }
+  },
+  "prebuilt": {
+   "commands": {
+    "approve": {
+     "--domain": {
+      "action": "StoreAction",
+      "choices": null,
+      "default": "None",
+      "nargs": "None",
+      "required": true
+     },
+     "--output": {
+      "action": "StoreAction",
+      "choices": null,
+      "default": "None",
+      "nargs": "None",
+      "required": true
+     }
+    },
+    "check": {
+     "--documents": {
+      "action": "StoreAction",
+      "choices": null,
+      "default": "None",
+      "nargs": "None",
+      "required": true
+     },
+     "--domain": {
+      "action": "StoreAction",
+      "choices": null,
+      "default": "None",
+      "nargs": "None",
+      "required": true
+     },
+     "--output": {
+      "action": "StoreAction",
+      "choices": null,
+      "default": "None",
+      "nargs": "None",
+      "required": true
+     }
+    },
+    "describe": {
+     "--domain": {
+      "action": "StoreAction",
+      "choices": null,
+      "default": "None",
+      "nargs": "None",
+      "required": true
+     },
+     "--output": {
+      "action": "StoreAction",
+      "choices": null,
+      "default": "None",
+      "nargs": "None",
+      "required": true
+     }
+    },
+    "detect": {
+     "documents": {
+      "action": "StoreAction",
+      "choices": null,
+      "default": "None",
+      "nargs": "None",
+      "required": true
+     }
+    },
+    "generalize": {
+     "--domain": {
+      "action": "StoreAction",
+      "choices": null,
+      "default": "None",
+      "nargs": "None",
+      "required": true
+     },
+     "--expanded": {
+      "action": "StoreAction",
+      "choices": null,
+      "default": "None",
+      "nargs": "None",
+      "required": true
+     },
+     "--output": {
+      "action": "StoreAction",
+      "choices": null,
+      "default": "None",
+      "nargs": "None",
+      "required": true
+     },
+     "--reviewed": {
+      "action": "StoreAction",
+      "choices": null,
+      "default": "None",
+      "nargs": "None",
+      "required": false
+     }
+    },
+    "list": {}
    }
   },
   "prune": {

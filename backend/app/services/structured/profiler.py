@@ -115,23 +115,25 @@ class ClassIndex:
     """Lexical index over ontology class labels (no embeddings, no cost)."""
 
     def __init__(self, classes: dict[str, dict] | None) -> None:
+        from backend.app.services.structured.class_names import alt_labels, index
+
         self.by_iri: dict[str, str] = {}
-        self.by_label: dict[str, str] = {}
         self.tokens: dict[str, set[str]] = {}
+        entries = []
         for iri, entry in (classes or {}).items():
             label = _label_of(entry)
             if not label:
                 continue
             self.by_iri[iri] = label
-            self.by_label.setdefault(label.lower(), iri)
-            self.by_label.setdefault(re.sub(r"[^a-z0-9]", "", label.lower()), iri)
             self.tokens[iri] = set(_split_tokens(label))
+            entries.append((iri, label, alt_labels(entry.get("annotations"))))
+        # Labels, then alternative names (skos:altLabel): "Total net sales" reaches Revenue.
+        self.by_label: dict[str, str] = index(entries)
 
     def resolve_label(self, label: str | None) -> str | None:
-        if not label:
-            return None
-        key = label.strip().lower()
-        return self.by_label.get(key) or self.by_label.get(re.sub(r"[^a-z0-9]", "", key))
+        from backend.app.services.structured.class_names import lookup
+
+        return lookup(self.by_label, label.strip()) if label else None
 
     def candidates(self, words: list[str], k: int = _MAX_CANDIDATES) -> list[dict[str, str]]:
         want = set(words)

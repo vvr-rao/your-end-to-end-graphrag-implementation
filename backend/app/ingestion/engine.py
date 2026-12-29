@@ -261,7 +261,9 @@ class Engine:
         status = "completed with warnings" if any(s["status"] == "completed with warnings" for s in stages) else "completed"
         (self.folder / supervised.JOURNAL).unlink(missing_ok=True)  # recovery state, not a cache
         await self.control.update(self.id, status=status, problem=None)
-        await self.control.event(self.id, status, "The new graph is live. " + await self._spent())
+        done = ("The prebuilt ontology is saved." if (self.plan.get("ontology") or {}).get("build")
+                else "The new graph is live.")
+        await self.control.event(self.id, status, f"{done} " + await self._spent())
         await self._upload_statistics()
         return status
 
@@ -639,6 +641,14 @@ class Engine:
         if name == "review-test":
             return "test", (f"The test run is finished: {len(self.state['test_documents'])} documents. "
                             f"Its results are in `ingest status {self.id}`.")
+        if name == "review-prebuilt":
+            from backend.app.ingestion.stages import prebuilt_folder
+
+            where = prebuilt_folder(Context(self.plan, self.state, output=Path(self.plan["output"])))
+            return sha256_of_file(where / "additions.owl"), (
+                f"Check the classes kept and dropped in {where / 'classes.md'} (with the reason for each), and open "
+                f"{where / 'additions.owl'} in Protégé together with the merged ontology. When you approve, it is saved "
+                f"into prebuilt_ontologies/{self.plan['ontology']['domain']}/ with its hash; nothing in the graph changes.")
         if name == "review-table-metadata":
             files = table_metadata_files(self.folder)
             subject = hashlib.sha256(json.dumps(files, sort_keys=True).encode()).hexdigest()

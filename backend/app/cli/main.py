@@ -578,6 +578,9 @@ def build_parser() -> argparse.ArgumentParser:
     from backend.app.ingestion.cli import add_parser as add_ingest
 
     add_ingest(sub)
+    from backend.app.prebuilt.cli import add_parser as add_prebuilt
+
+    add_prebuilt(sub)
     sub.add_parser(
         "diagnose",
         help="Check this installation: system, memory, folders, settings files, which keys are set "

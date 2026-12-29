@@ -4025,6 +4025,12 @@ async def _pairwise_stage3(router: Any, merged: dict[str, Any] | None, loaded_on
     out_classes = [{"LABEL": r["label"], "DESCRIPTION": r.get("description") or "",
                     "PARENT_LABEL": fix(parent_of(r))} for r in kept]
     del kept
+    from backend.app.core.files import atomic_write_json
+
+    # Which proposed spelling ended where: a prebuilt-ontology build counts the
+    # companies behind a class over every proposal merged into it (prebuilt/support.py).
+    atomic_write_json(audit_path.parent / "proposal_renames.json",
+                       {k: fix(v) for k, v in sorted(rename.items())})
 
     # Relations, instances and matches, folded as they stream in: memory is
     # the deduplicated output, not the input.

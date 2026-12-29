@@ -78,6 +78,8 @@ STAGE_TASKS: dict[str, tuple[str, ...]] = {
         "question_parse", "question_relations", "query_decompose", "entity_probes",
         "answer_simple_qa", "answer_deep_research", "table_query_select",
     ),
+    # Building a prebuilt ontology: fresh descriptions of the kept classes.
+    "class_descriptions": ("class_definition_writer",),
     # Search vectors: every step that embeds (documents, relationships, class
     # labels, questions). Its own model, so its own limits and gate.
     "embeddings": ("embeddings",),

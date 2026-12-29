@@ -297,6 +297,11 @@ def write(args: argparse.Namespace) -> int:
             if p.get("text"):
                 lines += ["  License text:", *("    " + x for x in p["text"].strip().splitlines())]
             lines.append("")
+    prebuilt = getattr(args, "prebuilt", None)
+    for folder in sorted(Path(prebuilt).glob("*/LICENSES.txt")) if prebuilt else []:
+        # Prebuilt ontologies (FIBO, OMG Commons, ...): their own licences and every copyright holder.
+        lines += ["=" * 78, f"Prebuilt ontology: {folder.parent.name} (shipped in this image)", "=" * 78, "",
+                  folder.read_text(encoding="utf-8").rstrip(), ""]
     lines += ["=" * 78, "Notes", "=" * 78, "", *(f"- {n}" for n in notes), ""]
     if needed:
         lines += ["=" * 78, "Full texts of the LGPL and MPL licenses used above", "=" * 78, ""]
@@ -323,6 +328,7 @@ def main() -> None:
     p.add_argument("--apk")
     p.add_argument("--npm")
     p.add_argument("--yegi-code", nargs="*")
+    p.add_argument("--prebuilt", help="The prebuilt_ontologies folder: each domain's LICENSES.txt is added.")
     sys.exit(write(p.parse_args()))
 
 

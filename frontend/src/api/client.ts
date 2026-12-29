@@ -199,6 +199,7 @@ export const ingestion = {
       `/folders?root=${root}&path=${encodeURIComponent(path)}`,
     ),
   ontologies: () => ingest<{ name: string; sha256: string }[]>("/ontologies"),
+  prebuilt: () => ingest<import("./ingestTypes").Prebuilt[]>("/prebuilt"),
   settings: () => ingest<SettingsAnswer>("/settings"),
   saveSettings: (values: Record<string, unknown>) =>
     ingest<SettingsAnswer>("/settings", { method: "PUT", body: JSON.stringify({ values }) }),

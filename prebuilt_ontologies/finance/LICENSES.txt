@@ -1,0 +1,82 @@
+Prebuilt Finance ontology: licences of its parts
+================================================
+
+The files of this folder and the ones it is built from are shipped in the
+YEGI ingestion image. YEGI's code is under the Apache License 2.0 (LICENSE,
+NOTICE). The parts below keep their own licences.
+
+1. Financial Industry Business Ontology (FIBO), production release 2026Q1
+   File: source_ontologies/finance_ontologies/prod.rdf.zip (the modules
+   FND, BE, FBC, SEC, IND and LOAN are used; see manifest.yaml).
+   Source: https://spec.edmcouncil.org/fibo/
+   Licence: MIT
+
+   Copyright (c) 2013-2026 EDM Council, Inc.
+   Copyright (c) 2013-2026 Object Management Group, Inc.
+   Copyright (c) 2015-2025 Thematix Partners LLC
+   Copyright (c) 2023-2025 Federated Knowledge LLC
+   Copyright (c) 2024-2025 FIUTUR
+
+   Permission is hereby granted, free of charge, to any person obtaining a copy of this software and
+   associated documentation files (the 'Software'), to deal in the Software without restriction,
+   including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense,
+   and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so,
+   subject to the following conditions:
+
+   The above copyright notice and this permission notice shall be included in all copies or substantial
+   portions of the Software.
+
+   THE SOFTWARE IS PROVIDED 'AS IS', WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT
+   LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO
+   EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
+   IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR
+   THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+2. OMG Commons Ontology Library (the modules FIBO 2026Q1 imports)
+   Files: prebuilt_ontologies/finance/sources/commons/*.rdf, unchanged.
+   Source: https://www.omg.org/spec/Commons/
+   Licence: MIT
+
+   Copyright (c) 2011-2025 Thematix Partners LLC
+   Copyright (c) 2013-2025 EDM Council, Inc.
+   Copyright (c) 2013-2025 Object Management Group, Inc.
+   Copyright (c) 2015-2017 Unisys
+   Copyright (c) 2015-2025 Adaptive Analytics, Inc.
+   Copyright (c) 2019-2025 agnos.ai UK Ltd.
+   Copyright (c) 2020-2022 Stardog Union
+   Copyright (c) 2020-2025 Working Ontologist LLC
+   Copyright (c) 2021-2025 Federated Knowledge LLC
+   Copyright (c) 2021-2025 Mayo Clinic
+   Copyright (c) 2022-2025 Pistoia Alliance, Inc.
+   Copyright (c) 2023-2024 DEKonsult
+   Copyright (c) 2023-2024 University of North Florida
+   Copyright (c) 2024 Adaptive, Inc.
+   Copyright (c) 2024 Airbus Group
+   Copyright (c) 2024-2025 Ontogenesis Solutions, LLC
+
+   Permission is hereby granted, free of charge, to any person obtaining a copy of this software and
+   associated documentation files (the 'Software'), to deal in the Software without restriction,
+   including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense,
+   and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so,
+   subject to the following conditions:
+
+   The above copyright notice and this permission notice shall be included in all copies or substantial
+   portions of the Software.
+
+   THE SOFTWARE IS PROVIDED 'AS IS', WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT
+   LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO
+   EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
+   IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR
+   THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+3. YEGI additions: the core statement set (statements.yaml), the links to
+   the core ontologies and the class origins (manifest.yaml), and, once built
+   and approved, the classes taken from financial filings (additions.owl).
+   Copyright 2026 Veerla Venkata Ram Rao
+   Licence: Creative Commons Attribution 4.0 International
+   https://creativecommons.org/licenses/by/4.0/
+
+   The classes from filings are written new: names and descriptions contain no
+   text, figures or names from the filings, and no US GAAP or IFRS taxonomy
+   labels, definitions or element names (checked when the ontology is built).
+   The filings themselves are not part of YEGI and are not shipped.

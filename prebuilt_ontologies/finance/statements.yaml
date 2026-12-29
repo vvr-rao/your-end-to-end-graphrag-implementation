@@ -1,0 +1,906 @@
+# Core statement set, prebuilt Finance ontology. CC BY 4.0, Copyright 2026 Veerla Venkata Ram Rao.
+about: 'The core statement set of the prebuilt Finance ontology: financial-statement concepts every build includes.
+  Chosen from the US GAAP and IFRS items most used in the SEC company facts of the 19 companies in the finance corpus
+  (snapshot of 2026-11-12/28). `reported_by` = how many of those 19 report it. Names, alternative names and descriptions
+  are written for YEGI (CC BY 4.0); no taxonomy labels, definitions or element names are stored.'
+companies_counted: 19
+concepts:
+- id: Revenue
+  label: Revenue
+  group: IncomeStatementItem
+  period_type: duration
+  unit_kind: monetary
+  balance: credit
+  description: Income an entity earns from its ordinary business activities in a period, before costs are deducted.
+  alternative_names:
+  - sales
+  - net sales
+  - total net sales
+  - total revenue
+  - total revenues
+  - turnover
+  - operating revenue
+  - sales revenue
+  - revenue from contracts with customers
+  reported_by: 19
+  core_class: Revenue
+- id: CostOfSales
+  label: Cost of sales
+  group: IncomeStatementItem
+  period_type: duration
+  unit_kind: monetary
+  balance: debit
+  description: The direct costs of producing the goods or services an entity sold in a period.
+  alternative_names:
+  - cost of revenue
+  - cost of revenues
+  - cost of goods sold
+  - cost of products sold
+  - cost of goods and services sold
+  - COGS
+  reported_by: 17
+  core_class: CostOfGoodsSold
+- id: GrossProfit
+  label: Gross profit
+  group: IncomeStatementItem
+  period_type: duration
+  unit_kind: monetary
+  balance: credit
+  description: Revenue less the cost of sales for a period.
+  alternative_names:
+  - gross margin amount
+  - gross income
+  reported_by: 13
+  core_class: GrossProfit
+- id: ResearchAndDevelopmentExpense
+  label: Research and development expense
+  group: IncomeStatementItem
+  period_type: duration
+  unit_kind: monetary
+  balance: debit
+  description: Spending in a period on research and on developing new or improved products and processes.
+  alternative_names:
+  - R&D expense
+  - research and development costs
+  - research and development
+  - R&D
+  reported_by: 15
+- id: SellingGeneralAndAdministrativeExpense
+  label: Selling, general and administrative expense
+  group: IncomeStatementItem
+  period_type: duration
+  unit_kind: monetary
+  balance: debit
+  description: Costs of selling products and running the business that are not part of producing goods.
+  alternative_names:
+  - SG&A
+  - selling, general and administrative expenses
+  - selling and administrative expenses
+  - selling and distribution expenses
+  - administrative expenses
+  reported_by: 13
+- id: OperatingExpenses
+  label: Operating expenses
+  group: IncomeStatementItem
+  period_type: duration
+  unit_kind: monetary
+  balance: debit
+  description: The costs of running the business in a period, as presented in the income statement.
+  alternative_names:
+  - total operating expenses
+  - operating costs and expenses
+  - opex
+  reported_by: 6
+  core_class: OperatingExpense
+- id: OperatingIncome
+  label: Operating income
+  group: IncomeStatementItem
+  period_type: duration
+  unit_kind: monetary
+  balance: credit
+  description: Profit from an entity's main operations in a period, before financing items and income tax.
+  alternative_names:
+  - operating profit
+  - operating income (loss)
+  - income from operations
+  - profit from operations
+  - profit from operating activities
+  - operating result
+  reported_by: 19
+  core_class: OperatingProfit
+- id: InterestExpense
+  label: Interest expense
+  group: IncomeStatementItem
+  period_type: duration
+  unit_kind: monetary
+  balance: debit
+  description: The cost in a period of borrowing money and of other financing arrangements.
+  alternative_names:
+  - finance costs
+  - interest costs
+  - borrowing costs
+  - interest and finance charges
+  reported_by: 18
+- id: FinanceIncome
+  label: Finance income
+  group: IncomeStatementItem
+  period_type: duration
+  unit_kind: monetary
+  balance: credit
+  description: Income in a period from interest, investments and other financing activities.
+  alternative_names:
+  - interest income
+  - investment income
+  - financial income
+  reported_by: 16
+- id: ShareOfProfitOfAssociates
+  label: Share of profit of associates and joint ventures
+  group: IncomeStatementItem
+  period_type: duration
+  unit_kind: monetary
+  balance: credit
+  description: An entity's portion of the profit or loss of businesses it holds an interest in but does not control.
+  alternative_names:
+  - income from equity method investments
+  - equity in earnings of affiliates
+  - share of results of joint ventures and associates
+  reported_by: 16
+- id: OtherNonOperatingIncome
+  label: Other non-operating income and expense
+  group: IncomeStatementItem
+  period_type: duration
+  unit_kind: monetary
+  balance: credit
+  description: Gains, losses, income and costs outside an entity's main operations that are not shown separately.
+  alternative_names:
+  - other income (expense)
+  - other gains and losses
+  - non-operating income
+  - other income, net
+  reported_by: 13
+- id: IncomeBeforeTax
+  label: Income before tax
+  group: IncomeStatementItem
+  period_type: duration
+  unit_kind: monetary
+  balance: credit
+  description: Profit for a period before income tax is deducted.
+  alternative_names:
+  - profit before tax
+  - pre-tax income
+  - pretax income
+  - earnings before income taxes
+  - income before income taxes
+  - profit before income tax
+  reported_by: 19
+- id: IncomeTaxExpense
+  label: Income tax expense
+  group: IncomeStatementItem
+  period_type: duration
+  unit_kind: monetary
+  balance: debit
+  description: The tax charged on an entity's profit for a period, current and deferred together.
+  alternative_names:
+  - provision for income taxes
+  - income taxes
+  - tax expense
+  - income tax expense (benefit)
+  - taxation
+  reported_by: 19
+  core_class: IncomeTax
+- id: NetIncome
+  label: Net income
+  group: IncomeStatementItem
+  period_type: duration
+  unit_kind: monetary
+  balance: credit
+  description: An entity's total profit or loss for a period after all costs and taxes.
+  alternative_names:
+  - net profit
+  - profit for the year
+  - profit for the period
+  - net earnings
+  - net income (loss)
+  - net loss
+  - profit after tax
+  reported_by: 19
+  core_class: NetIncome
+- id: NetIncomeAttributableToParent
+  label: Net income attributable to the parent
+  group: IncomeStatementItem
+  period_type: duration
+  unit_kind: monetary
+  balance: credit
+  description: The part of net income that belongs to the owners of the parent company.
+  alternative_names:
+  - net income attributable to shareholders
+  - net income attributable to common stockholders
+  - profit attributable to owners of the parent
+  - profit attributable to equity holders
+  - net income attributable to the company
+  - net income attributable to stockholders
+  reported_by: 17
+  broader: NetIncome
+- id: NetIncomeAttributableToNoncontrollingInterests
+  label: Net income attributable to non-controlling interests
+  group: IncomeStatementItem
+  period_type: duration
+  unit_kind: monetary
+  balance: credit
+  description: The part of net income that belongs to outside holders of subsidiaries.
+  alternative_names:
+  - minority interest in net income
+  - profit attributable to non-controlling interests
+  - net income attributable to minority interests
+  reported_by: 17
+  broader: NetIncome
+- id: EarningsPerShareBasic
+  label: Basic earnings per share
+  group: IncomeStatementItem
+  period_type: duration
+  unit_kind: per share
+  balance: none
+  description: Profit for the period belonging to ordinary shareholders, divided by the average number of ordinary
+    shares outstanding.
+  alternative_names:
+  - basic EPS
+  - earnings per share, basic
+  - basic earnings (loss) per share
+  - EPS basic
+  reported_by: 19
+  core_class: EarningsPerShare
+- id: EarningsPerShareDiluted
+  label: Diluted earnings per share
+  group: IncomeStatementItem
+  period_type: duration
+  unit_kind: per share
+  balance: none
+  description: Earnings per share recalculated as if all securities that could become shares had done so.
+  alternative_names:
+  - diluted EPS
+  - earnings per share, diluted
+  - diluted earnings (loss) per share
+  - EPS diluted
+  reported_by: 19
+  core_class: EarningsPerShare
+- id: WeightedAverageSharesBasic
+  label: Weighted average shares, basic
+  group: IncomeStatementItem
+  period_type: duration
+  unit_kind: shares
+  balance: none
+  description: The average number of ordinary shares outstanding during a period.
+  alternative_names:
+  - weighted average number of shares outstanding
+  - weighted average ordinary shares
+  - basic weighted average shares
+  - basic shares
+  reported_by: 19
+- id: WeightedAverageSharesDiluted
+  label: Weighted average shares, diluted
+  group: IncomeStatementItem
+  period_type: duration
+  unit_kind: shares
+  balance: none
+  description: The average number of shares outstanding during a period, including shares that could be issued.
+  alternative_names:
+  - diluted weighted average shares
+  - diluted shares
+  - weighted average diluted shares outstanding
+  reported_by: 17
+- id: DepreciationAndAmortization
+  label: Depreciation and amortization
+  group: IncomeStatementItem
+  period_type: duration
+  unit_kind: monetary
+  balance: debit
+  description: The cost in a period of using up long-lived physical and intangible assets.
+  alternative_names:
+  - depreciation and amortisation
+  - D&A
+  - depreciation, depletion and amortization
+  - depreciation
+  reported_by: 18
+- id: ShareBasedCompensation
+  label: Share-based compensation
+  group: IncomeStatementItem
+  period_type: duration
+  unit_kind: monetary
+  balance: debit
+  description: The cost in a period of paying employees or others with shares or share options.
+  alternative_names:
+  - stock-based compensation
+  - share-based payment expense
+  - stock compensation expense
+  - equity-settled share-based payments
+  reported_by: 16
+- id: OtherComprehensiveIncome
+  label: Other comprehensive income
+  group: IncomeStatementItem
+  period_type: duration
+  unit_kind: monetary
+  balance: credit
+  description: Gains and losses for a period that are recognised outside profit or loss, such as currency translation.
+  alternative_names:
+  - OCI
+  - other comprehensive income (loss)
+  - other comprehensive loss
+  reported_by: 17
+- id: ComprehensiveIncome
+  label: Total comprehensive income
+  group: IncomeStatementItem
+  period_type: duration
+  unit_kind: monetary
+  balance: credit
+  description: Net income plus other comprehensive income for a period.
+  alternative_names:
+  - comprehensive income
+  - total comprehensive income for the year
+  - comprehensive income (loss)
+  reported_by: 19
+- id: EffectiveTaxRate
+  label: Effective tax rate
+  group: IncomeStatementItem
+  period_type: duration
+  unit_kind: ratio
+  balance: none
+  description: Income tax expense as a share of income before tax.
+  alternative_names:
+  - effective income tax rate
+  - ETR
+  reported_by: 14
+  core_class: EffectiveTaxRate
+- id: TotalAssets
+  label: Total assets
+  group: BalanceSheetItem
+  period_type: instant
+  unit_kind: monetary
+  balance: debit
+  description: Everything an entity owns or controls that has economic value, at a point in time.
+  alternative_names:
+  - assets
+  - total assets
+  reported_by: 19
+  core_class: Assets
+- id: CurrentAssets
+  label: Current assets
+  group: BalanceSheetItem
+  period_type: instant
+  unit_kind: monetary
+  balance: debit
+  description: Assets expected to be used or turned into cash within one year or one operating cycle.
+  alternative_names:
+  - total current assets
+  reported_by: 19
+- id: NoncurrentAssets
+  label: Non-current assets
+  group: BalanceSheetItem
+  period_type: instant
+  unit_kind: monetary
+  balance: debit
+  description: Assets an entity expects to hold or use for more than one year.
+  alternative_names:
+  - total non-current assets
+  - long-term assets
+  - noncurrent assets
+  - fixed and other long-term assets
+  reported_by: 17
+- id: CashAndCashEquivalents
+  label: Cash and cash equivalents
+  group: BalanceSheetItem
+  period_type: instant
+  unit_kind: monetary
+  balance: debit
+  description: Cash on hand and short-term, highly liquid investments that are close to cash.
+  alternative_names:
+  - cash
+  - cash and equivalents
+  - cash and bank balances
+  - cash and short-term deposits
+  reported_by: 19
+  core_class: Cash
+- id: ShortTermInvestments
+  label: Short-term investments
+  group: BalanceSheetItem
+  period_type: instant
+  unit_kind: monetary
+  balance: debit
+  description: Investments an entity expects to sell or that mature within one year.
+  alternative_names:
+  - marketable securities
+  - current investments
+  - short-term deposits
+  - current financial assets
+  reported_by: 13
+- id: AccountsReceivable
+  label: Trade receivables
+  group: BalanceSheetItem
+  period_type: instant
+  unit_kind: monetary
+  balance: debit
+  description: Amounts customers owe an entity for goods or services already delivered.
+  alternative_names:
+  - accounts receivable
+  - trade and other receivables
+  - receivables
+  - accounts receivable, net
+  - trade debtors
+  reported_by: 17
+  core_class: Receivables
+- id: Inventories
+  label: Inventories
+  group: BalanceSheetItem
+  period_type: instant
+  unit_kind: monetary
+  balance: debit
+  description: Goods held for sale, in production, or as materials and supplies, at a point in time.
+  alternative_names:
+  - inventory
+  - inventories, net
+  - stock
+  - stocks
+  reported_by: 19
+  core_class: InventoryValue
+- id: PropertyPlantAndEquipment
+  label: Property, plant and equipment
+  group: BalanceSheetItem
+  period_type: instant
+  unit_kind: monetary
+  balance: debit
+  description: Physical assets used in operations over more than one year, net of depreciation.
+  alternative_names:
+  - PP&E
+  - property, plant and equipment, net
+  - fixed assets
+  - tangible fixed assets
+  - property and equipment
+  reported_by: 19
+- id: RightOfUseAssets
+  label: Right-of-use assets
+  group: BalanceSheetItem
+  period_type: instant
+  unit_kind: monetary
+  balance: debit
+  description: The right to use a leased asset over the lease term, recorded as an asset.
+  alternative_names:
+  - ROU assets
+  - operating lease right-of-use assets
+  - leased assets
+  reported_by: 18
+- id: Goodwill
+  label: Goodwill
+  group: BalanceSheetItem
+  period_type: instant
+  unit_kind: monetary
+  balance: debit
+  description: The excess of the price paid for a business over the fair value of its identifiable net assets.
+  alternative_names:
+  - goodwill
+  reported_by: 13
+- id: IntangibleAssets
+  label: Intangible assets
+  group: BalanceSheetItem
+  period_type: instant
+  unit_kind: monetary
+  balance: debit
+  description: Long-lived assets without physical form, such as patents, licences and software.
+  alternative_names:
+  - intangible assets, net
+  - other intangible assets
+  - intangibles
+  reported_by: 17
+- id: EquityMethodInvestments
+  label: Investments in associates and joint ventures
+  group: BalanceSheetItem
+  period_type: instant
+  unit_kind: monetary
+  balance: debit
+  description: Holdings in businesses an entity significantly influences or jointly controls, carried at its share
+    of their net assets.
+  alternative_names:
+  - equity method investments
+  - investments in associates
+  - interests in joint ventures
+  - investments in affiliates
+  reported_by: 17
+- id: DeferredTaxAssets
+  label: Deferred tax assets
+  group: BalanceSheetItem
+  period_type: instant
+  unit_kind: monetary
+  balance: debit
+  description: Income tax an entity expects to recover in future periods because of differences between accounting
+    and tax rules.
+  alternative_names:
+  - deferred income tax assets
+  - deferred tax asset
+  reported_by: 19
+  core_class: DeferredTax
+- id: TotalLiabilities
+  label: Total liabilities
+  group: BalanceSheetItem
+  period_type: instant
+  unit_kind: monetary
+  balance: credit
+  description: Everything an entity owes to others, at a point in time.
+  alternative_names:
+  - liabilities
+  - total liabilities
+  reported_by: 16
+  core_class: Liabilities
+- id: CurrentLiabilities
+  label: Current liabilities
+  group: BalanceSheetItem
+  period_type: instant
+  unit_kind: monetary
+  balance: credit
+  description: Obligations an entity expects to settle within one year or one operating cycle.
+  alternative_names:
+  - total current liabilities
+  reported_by: 19
+- id: NoncurrentLiabilities
+  label: Non-current liabilities
+  group: BalanceSheetItem
+  period_type: instant
+  unit_kind: monetary
+  balance: credit
+  description: Obligations an entity expects to settle after more than one year.
+  alternative_names:
+  - total non-current liabilities
+  - long-term liabilities
+  - noncurrent liabilities
+  reported_by: 14
+- id: AccountsPayable
+  label: Trade payables
+  group: BalanceSheetItem
+  period_type: instant
+  unit_kind: monetary
+  balance: credit
+  description: Amounts an entity owes suppliers for goods and services already received.
+  alternative_names:
+  - accounts payable
+  - trade and other payables
+  - payables
+  - trade creditors
+  reported_by: 17
+  core_class: Payables
+- id: ShortTermBorrowings
+  label: Short-term borrowings
+  group: BalanceSheetItem
+  period_type: instant
+  unit_kind: monetary
+  balance: credit
+  description: Borrowings an entity must repay within one year.
+  alternative_names:
+  - current borrowings
+  - short-term debt
+  - current portion of long-term debt
+  - bank loans due within one year
+  - short-term loans
+  reported_by: 14
+- id: LongTermDebt
+  label: Long-term debt
+  group: BalanceSheetItem
+  period_type: instant
+  unit_kind: monetary
+  balance: credit
+  description: Borrowings an entity must repay after more than one year.
+  alternative_names:
+  - non-current borrowings
+  - long-term borrowings
+  - long-term loans
+  - bonds and notes payable
+  - long-term debt, net of current portion
+  reported_by: 16
+- id: TotalBorrowings
+  label: Total borrowings
+  group: BalanceSheetItem
+  period_type: instant
+  unit_kind: monetary
+  balance: credit
+  description: All money an entity has borrowed and still owes, current and non-current together.
+  alternative_names:
+  - borrowings
+  - total debt
+  - interest-bearing borrowings
+  - debt
+  reported_by: 16
+  core_class: DebtBalance
+- id: LeaseLiabilities
+  label: Lease liabilities
+  group: BalanceSheetItem
+  period_type: instant
+  unit_kind: monetary
+  balance: credit
+  description: An entity's obligation to make the remaining payments under its leases.
+  alternative_names:
+  - operating lease liabilities
+  - lease obligations
+  - finance lease liabilities
+  reported_by: 19
+- id: DeferredTaxLiabilities
+  label: Deferred tax liabilities
+  group: BalanceSheetItem
+  period_type: instant
+  unit_kind: monetary
+  balance: credit
+  description: Income tax an entity expects to pay in future periods because of differences between accounting and
+    tax rules.
+  alternative_names:
+  - deferred income tax liabilities
+  - deferred tax liability
+  reported_by: 19
+  core_class: DeferredTax
+- id: Provisions
+  label: Provisions
+  group: BalanceSheetItem
+  period_type: instant
+  unit_kind: monetary
+  balance: credit
+  description: Liabilities of uncertain timing or amount, such as warranties, restoration or legal claims.
+  alternative_names:
+  - provisions for liabilities
+  - accrued liabilities
+  - asset retirement obligations
+  - warranty provisions
+  reported_by: 17
+- id: TotalEquity
+  label: Total equity
+  group: BalanceSheetItem
+  period_type: instant
+  unit_kind: monetary
+  balance: credit
+  description: What remains of an entity's assets after all its liabilities, at a point in time.
+  alternative_names:
+  - equity
+  - shareholders' equity
+  - stockholders' equity
+  - total shareholders' equity
+  - net assets
+  - shareholders' funds
+  reported_by: 19
+  core_class: Equity
+- id: EquityAttributableToParent
+  label: Equity attributable to the parent
+  group: BalanceSheetItem
+  period_type: instant
+  unit_kind: monetary
+  balance: credit
+  description: The part of total equity that belongs to the owners of the parent company.
+  alternative_names:
+  - equity attributable to owners of the parent
+  - equity attributable to shareholders
+  - total stockholders' equity attributable to the company
+  reported_by: 18
+  broader: TotalEquity
+- id: NoncontrollingInterests
+  label: Non-controlling interests
+  group: BalanceSheetItem
+  period_type: instant
+  unit_kind: monetary
+  balance: credit
+  description: The part of subsidiaries' equity that belongs to outside holders.
+  alternative_names:
+  - minority interests
+  - non-controlling interest
+  - noncontrolling interests in subsidiaries
+  reported_by: 17
+- id: RetainedEarnings
+  label: Retained earnings
+  group: BalanceSheetItem
+  period_type: instant
+  unit_kind: monetary
+  balance: credit
+  description: The total of past profits an entity has kept rather than paid out, less past losses.
+  alternative_names:
+  - accumulated deficit
+  - retained profits
+  - accumulated earnings
+  - retained earnings (accumulated deficit)
+  reported_by: 16
+- id: ShareCapital
+  label: Share capital
+  group: BalanceSheetItem
+  period_type: instant
+  unit_kind: monetary
+  balance: credit
+  description: The amount shareholders paid in for shares, as recorded in equity.
+  alternative_names:
+  - issued capital
+  - common stock
+  - ordinary share capital
+  - capital stock
+  reported_by: 16
+- id: AccumulatedOtherComprehensiveIncome
+  label: Accumulated other comprehensive income
+  group: BalanceSheetItem
+  period_type: instant
+  unit_kind: monetary
+  balance: credit
+  description: The total of other comprehensive income built up in equity over time.
+  alternative_names:
+  - AOCI
+  - accumulated other comprehensive loss
+  - other reserves
+  reported_by: 16
+- id: TotalLiabilitiesAndEquity
+  label: Total liabilities and equity
+  group: BalanceSheetItem
+  period_type: instant
+  unit_kind: monetary
+  balance: credit
+  description: The sum of liabilities and equity, equal to total assets.
+  alternative_names:
+  - total liabilities and shareholders' equity
+  - total equity and liabilities
+  - liabilities and equity
+  reported_by: 16
+- id: SharesOutstanding
+  label: Shares outstanding
+  group: BalanceSheetItem
+  period_type: instant
+  unit_kind: shares
+  balance: none
+  description: The number of an entity's shares held by investors at a point in time.
+  alternative_names:
+  - shares issued and outstanding
+  - number of shares outstanding
+  - ordinary shares in issue
+  - common shares outstanding
+  reported_by: 13
+- id: OperatingCashFlow
+  label: Net cash from operating activities
+  group: CashFlowStatementItem
+  period_type: duration
+  unit_kind: monetary
+  balance: none
+  description: The net cash an entity's main operations brought in or used during a period.
+  alternative_names:
+  - operating cash flow
+  - cash flow from operations
+  - net cash provided by operating activities
+  - cash generated from operations
+  - cash flows from operating activities
+  reported_by: 19
+  core_class: OperatingCashFlow
+- id: InvestingCashFlow
+  label: Net cash from investing activities
+  group: CashFlowStatementItem
+  period_type: duration
+  unit_kind: monetary
+  balance: none
+  description: The net cash spent on or received from long-term assets and investments during a period.
+  alternative_names:
+  - investing cash flow
+  - net cash used in investing activities
+  - cash flows from investing activities
+  reported_by: 19
+  core_class: InvestingCashFlow
+- id: FinancingCashFlow
+  label: Net cash from financing activities
+  group: CashFlowStatementItem
+  period_type: duration
+  unit_kind: monetary
+  balance: none
+  description: The net cash raised from or returned to lenders and shareholders during a period.
+  alternative_names:
+  - financing cash flow
+  - net cash used in financing activities
+  - cash flows from financing activities
+  reported_by: 19
+  core_class: FinancingCashFlow
+- id: CapitalExpenditure
+  label: Capital expenditure
+  group: CashFlowStatementItem
+  period_type: duration
+  unit_kind: monetary
+  balance: none
+  description: Cash spent in a period to buy or improve long-lived physical assets.
+  alternative_names:
+  - capex
+  - capital expenditures
+  - purchases of property, plant and equipment
+  - payments for property, plant and equipment
+  - additions to property, plant and equipment
+  reported_by: 15
+  core_class: CapitalExpenditure
+- id: DividendsPaid
+  label: Dividends paid
+  group: CashFlowStatementItem
+  period_type: duration
+  unit_kind: monetary
+  balance: none
+  description: Cash an entity paid to its shareholders as dividends in a period.
+  alternative_names:
+  - dividends
+  - cash dividends paid
+  - dividends paid to shareholders
+  - dividend payments
+  reported_by: 14
+  core_class: Dividends
+- id: ProceedsFromBorrowings
+  label: Proceeds from borrowings
+  group: CashFlowStatementItem
+  period_type: duration
+  unit_kind: monetary
+  balance: none
+  description: Cash an entity received from new borrowing in a period.
+  alternative_names:
+  - proceeds from issuance of debt
+  - new borrowings
+  - proceeds from loans
+  - debt issued
+  reported_by: 16
+- id: RepaymentsOfBorrowings
+  label: Repayments of borrowings
+  group: CashFlowStatementItem
+  period_type: duration
+  unit_kind: monetary
+  balance: none
+  description: Cash an entity paid to repay borrowing in a period.
+  alternative_names:
+  - repayment of debt
+  - debt repaid
+  - repayments of loans
+  reported_by: 16
+- id: PaymentsForShareRepurchases
+  label: Payments for share repurchases
+  group: CashFlowStatementItem
+  period_type: duration
+  unit_kind: monetary
+  balance: none
+  description: Cash an entity spent buying back its own shares in a period.
+  alternative_names:
+  - share buybacks
+  - repurchase of common stock
+  - purchase of treasury shares
+  - share repurchases
+  reported_by: 12
+- id: InterestPaid
+  label: Interest paid
+  group: CashFlowStatementItem
+  period_type: duration
+  unit_kind: monetary
+  balance: none
+  description: Cash an entity paid as interest in a period.
+  alternative_names:
+  - cash paid for interest
+  - interest payments
+  reported_by: 18
+- id: IncomeTaxesPaid
+  label: Income taxes paid
+  group: CashFlowStatementItem
+  period_type: duration
+  unit_kind: monetary
+  balance: none
+  description: Cash an entity paid as income tax in a period.
+  alternative_names:
+  - cash paid for income taxes
+  - taxes paid
+  - income tax paid
+  reported_by: 14
+- id: EffectOfExchangeRatesOnCash
+  label: Effect of exchange rate changes on cash
+  group: CashFlowStatementItem
+  period_type: duration
+  unit_kind: monetary
+  balance: none
+  description: The change in reported cash in a period caused only by movements in currency exchange rates.
+  alternative_names:
+  - exchange rate effect on cash
+  - effect of foreign exchange on cash
+  - foreign exchange differences on cash
+  reported_by: 17
+- id: NetChangeInCash
+  label: Net change in cash
+  group: CashFlowStatementItem
+  period_type: duration
+  unit_kind: monetary
+  balance: none
+  description: How much cash and cash equivalents went up or down over a period.
+  alternative_names:
+  - net increase in cash
+  - net decrease in cash
+  - increase (decrease) in cash and cash equivalents
+  - change in cash and cash equivalents
+  reported_by: 19

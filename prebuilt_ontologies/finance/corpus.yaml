@@ -1,0 +1,40 @@
+# The corpus the prebuilt Finance ontology is built from: which company, exchange
+# and filing each file is. Used to count how many different companies support a
+# proposed class, and to say what the ontology was built on. The files themselves
+# are never committed, shipped or uploaded.
+#
+# `file` is matched against the document's file name. A `folder` entry covers every
+# file under that folder. A file not listed counts as its own company.
+files:
+  - {file: Tesla_10-K_FY2024.pdf, company: Tesla, source: EDGAR, filing: 10-K, year: 2024, standard: US GAAP}
+  - {file: Tesla_10-K_FY2025.pdf, company: Tesla, source: EDGAR, filing: 10-K, year: 2025, standard: US GAAP}
+  - {file: Albemarle_10-K_FY2025.pdf, company: Albemarle, source: EDGAR, filing: 10-K, year: 2025, standard: US GAAP}
+  - {file: Albemarle_10-K-A_FY2025.pdf, company: Albemarle, source: EDGAR, filing: 10-K/A, year: 2025, standard: US GAAP}
+  - {file: ICL_Group_20-F_2025.pdf, company: ICL Group, source: EDGAR, filing: 20-F, year: 2025, standard: IFRS}
+  - {file: BYD_Annual_Report_2025.pdf, company: BYD, source: HKEX, filing: annual report, year: 2025, standard: Chinese standards}
+  - {file: CATL_Annual_Report_2025.pdf, company: CATL, source: HKEX, filing: annual report, year: 2025, standard: Chinese standards}
+  - {file: NIO_Annual_Report_2025.pdf, company: NIO, source: HKEX, filing: annual report, year: 2025, standard: US GAAP}
+  - {file: XPeng_Annual_Report_2025.pdf, company: XPeng, source: HKEX, filing: annual report, year: 2025, standard: US GAAP}
+  - {file: Geely_Automobile_Annual_Report_2025.pdf, company: Geely Automobile, source: HKEX, filing: annual report, year: 2025, standard: IFRS}
+  - {file: Samsung_SDI_Consolidated_Financial_Statements_2024.pdf, company: Samsung SDI, source: company site, filing: audited financial statements, year: 2024, standard: Korean IFRS}
+  - {file: LG_Energy_Solution_Interim_Financial_Statements_2025Q1.pdf, company: LG Energy Solution, source: company site, filing: interim financial statements, year: 2025, standard: Korean IFRS}
+  - {file: Panasonic_Energy_Integrated_Report_2025.pdf, company: Panasonic Energy, source: company site, filing: integrated report, year: 2025, standard: Japanese reporting}
+  - {file: BHP_Annual_Report_2025.pdf, company: BHP, source: company site, filing: annual report, year: 2025, standard: IFRS}
+  - {file: Rio_Tinto_Annual_Report_2025.pdf, company: Rio Tinto, source: company site, filing: annual report, year: 2025, standard: IFRS}
+  # From collection-of-fin-reports-large (original file names).
+  - {file: 2026-Annual-Report-Web.pdf, company: NVIDIA, source: EDGAR, filing: 10-K with annual review, year: 2026, standard: US GAAP}
+  - {file: f995eeb3-1728-410b-8059-5b5256baac53.pdf, company: Qualcomm, source: EDGAR, filing: 10-K, year: 2025, standard: US GAAP}
+  - {file: 2025 TSMC Annual Report.E.pdf, company: TSMC, source: company site, filing: annual report, year: 2025, standard: IFRS}
+  - {file: 2025_4Q_Interim_Report.pdf, company: Samsung Electronics, source: company site, filing: business report, year: 2025, standard: Korean IFRS}
+  - {file: integrated-annual-report_2025.pdf, company: Enel, source: company site, filing: integrated annual report, year: 2025, standard: IFRS}
+  - {file: bep-2025-annual-report.pdf, company: Brookfield Renewable, source: company site, filing: annual report, year: 2025, standard: IFRS}
+  # The three downloads (put them in source_documents/finance-build/downloads/): add their
+  # lines here (company, source, filing, year) before the build.
+  # - {file: <bank 10-K file>, company: <bank>, source: EDGAR, filing: 10-K, year: 2025, standard: US GAAP}
+  # - {file: <HKEX interim report file>, company: <company>, source: HKEX, filing: interim report, year: 2025, standard: <standard>}
+  # - {file: <10-Q file>, company: <company>, source: EDGAR, filing: 10-Q, year: 2025, standard: US GAAP}
+folders:
+  - {folder: finqa, company: FinQA pages (S&P 500 10-Ks), source: EDGAR, filing: 10-K pages, year: 1999-2019, standard: US GAAP}
+# The build reads source_documents/finance-build/ (filings/, finqa/, downloads/).
+# Never part of the corpus: news, research papers, and 2025 Annual Report.pdf (unreadable).
+exclude: [2025 Annual Report.pdf]

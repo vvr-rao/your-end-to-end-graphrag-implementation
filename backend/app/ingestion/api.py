@@ -237,8 +237,11 @@ class RunOptions(BaseModel):
         "documents", description="Where `documents` is: the attached documents folder, or the uploaded files.")
     tables_root: Literal["tables", "uploads"] = Field(
         "tables", description="Where `tables` is: the attached tables folder, or the uploaded files.")
-    ontology: Literal["core", "folder", "current"] = "core"
+    ontology: Literal["core", "folder", "current", "prebuilt"] = "core"
     ontology_folder: str | None = Field(None, description="A version folder in output_ontologies (its name).")
+    prebuilt: str | None = Field(None, description="With ontology 'prebuilt': its id (GET /prebuilt), e.g. finance.")
+    no_prebuilt: bool = Field(False, description="CHOOSE FOR ME with the core ontologies: do not suggest a prebuilt "
+                                                 "ontology for these documents.")
     ontology_mode: Literal["keep", "expand-only", "prune-expand"] | None = None
     corpus: Literal["full", "subset"] | None = None
     where: Literal["local", "server"] | None = Field(
@@ -308,6 +311,10 @@ def _start_args(o: RunOptions) -> list[str]:
         args.append("--core-only")
     elif o.ontology == "current":
         args.append("--current-ontology")
+    elif o.ontology == "prebuilt":
+        if not o.prebuilt or not re.fullmatch(r"[a-z0-9_-]{1,40}", o.prebuilt):
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, "Choose the prebuilt ontology.")
+        args += ["--prebuilt", o.prebuilt]
     else:
         args += ["--ontology-folder", str(_ontology_folder(o.ontology_folder))]
     if o.mode == "choose-for-me":
@@ -325,7 +332,8 @@ def _start_args(o: RunOptions) -> list[str]:
         args += ["--testset", str(found)]
     for flag, on in (("--confirm-prune-from-subset", o.confirm_prune_from_subset), ("--financial", o.financial),
                      ("--accept-ontologies", o.accept_ontologies), ("--skip-unreadable", o.skip_unreadable),
-                     ("--start-anyway", o.start_anyway), ("--tables-txt", o.tables_txt)):
+                     ("--start-anyway", o.start_anyway), ("--tables-txt", o.tables_txt),
+                     ("--no-prebuilt", o.no_prebuilt)):
         if on:
             args.append(flag)
     return args
@@ -458,6 +466,26 @@ async def ontologies() -> list[dict[str, Any]]:
                 out.append({"name": folder.name, "sha256": _hash(folder / "merged.json")})
             if len(out) == 200:
                 break
+        return out
+
+    return await run_in_threadpool(listed)
+
+
+@router.get("/prebuilt")
+async def prebuilt() -> list[dict[str, Any]]:
+    """The prebuilt ontologies a run can start from: what each holds, what it was
+    built on and its licences (GUIDED shows them), and whether it can be used."""
+    from backend.app.prebuilt import build, catalog
+
+    def listed() -> list[dict[str, Any]]:
+        out = []
+        for p in catalog.available():
+            problem = build.verify_approved(p) or "; ".join(catalog.verify_sources(p)) or None
+            out.append({"id": p.id, "title": p.title, "summary": (p.manifest.get("summary") or "").strip(),
+                        "approved": p.approved is not None, "built_on": (p.approved or {}).get("provenance"),
+                        "classes_added": (p.approved or {}).get("classes_added"),
+                        "licences": [f"{x['name']}: {x['licence']}" for x in p.manifest.get("licences") or []],
+                        "problem": problem})
         return out
 
     return await run_in_threadpool(listed)

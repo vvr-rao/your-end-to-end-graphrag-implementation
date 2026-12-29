@@ -117,6 +117,7 @@ async def _ontology_expanded(c: Context, report: dict[str, Any]) -> Check:
     folder = Path(report["folder"])
     created = len(json.loads((folder / "stats.json").read_text(encoding="utf-8")).get("created_classes") or [])
     made.state["ontology_before"] = c.state.get("ontology_before", c.state["ontology"])
+    made.state["expanded"] = str(folder)  # its audit: which documents proposed each class (a prebuilt build)
     if created:
         made.message = f"{created:,} new classes; {made.message}"
         return made
@@ -355,6 +356,53 @@ def _no_table_edits(c: Context) -> str | None:
     return None if changed_table_metadata(c.folder, c.state.get("table_metadata") or {}) else "no changes to apply"
 
 
+# --- building a prebuilt ontology (ingest start --build-prebuilt) ----------------
+
+PREBUILT_STEPS = ["prebuilt-generalize", "prebuilt-describe", "prebuilt-check", "review-prebuilt", "save-prebuilt"]
+
+
+def prebuilt_folder(c: Context) -> Path:
+    return c.output / f"prebuilt-{c.plan['ontology']['domain']}"
+
+
+def _prebuilt_step(step: str) -> Callable[[Context], list[str]]:
+    def command(c: Context) -> list[str]:
+        out = ["prebuilt", step, "--domain", c.plan["ontology"]["domain"], "--output", str(prebuilt_folder(c))]
+        if step == "generalize":
+            out += ["--expanded", c.state["expanded"], "--reviewed", c.state["ontology"]]
+        if step == "check":
+            out += ["--documents", c.plan["documents"]]
+        return out
+    return command
+
+
+async def _generalized(c: Context, report: dict[str, Any]) -> Check:
+    kept = int(report.get("kept") or 0)
+    return Check(kept > 0, f"{kept:,} of {report.get('created', 0):,} new classes kept as generic; "
+                           f"{report.get('dropped', 0):,} dropped (see {prebuilt_folder(c)})" if kept
+                 else "no new class was proposed from the filings of two or more companies")
+
+
+async def _described(c: Context, report: dict[str, Any]) -> Check:
+    n, of = int(report.get("described") or 0), int(report.get("kept") or 0)
+    return Check(n > 0, f"{n:,} of {of:,} kept classes described")
+
+
+async def _checked(c: Context, report: dict[str, Any]) -> Check:
+    kept = int(report.get("kept") or 0)
+    return Check(kept > 0, f"{kept:,} classes passed the copy and name check, {report.get('dropped', 0):,} dropped "
+                           f"in all; lists in {prebuilt_folder(c) / 'classes.md'}")
+
+
+async def _saved(c: Context, report: dict[str, Any]) -> Check:
+    from backend.app.prebuilt import build, catalog
+
+    p = catalog.load(c.plan["ontology"]["domain"])
+    problem = build.verify_approved(p)
+    return Check(problem is None and p.approved is not None,
+                 problem or f"saved as {p.folder / catalog.ADDITIONS} (sha256 {p.approved['sha256'][:12]})")
+
+
 # --- the whole list ---------------------------------------------------------
 
 EVALUATION_REPORT = "evaluation-questions.json"  # in the run's folder
@@ -384,6 +432,10 @@ COMMANDS: dict[str, Stage] = {
     "generate-artifacts": Stage(
         lambda c: ["generate-artifacts", "--batch-size", str(c.plan["batch_size"]), "--max-cost-usd", NO_CAP],
         _artifacts_made),
+    "prebuilt-generalize": Stage(_prebuilt_step("generalize"), _generalized),
+    "prebuilt-describe": Stage(_prebuilt_step("describe"), _described),
+    "prebuilt-check": Stage(_prebuilt_step("check"), _checked, reads="documents"),
+    "save-prebuilt": Stage(_prebuilt_step("approve"), _saved),
     "mine-aliases": Stage(lambda c: ["mine-aliases"], _aliases_mined),
     "graph-stats": Stage(lambda c: ["graph-stats"], _finished, optional=True),
     "eval-corpus": Stage(_eval_corpus, _corpus_measured, optional=True),
@@ -400,12 +452,14 @@ TEST = "test: "  # the same steps, on a few documents in a separate database
 def stage_names(plan: dict[str, Any]) -> list[str]:
     documents, tables = bool(plan.get("documents")), bool(plan.get("tables"))
     out = []
-    if plan["ontology"]["source"] == "files":
+    if plan["ontology"]["source"] in ("files", "prebuilt"):
         out += ["merge", "review-merged-ontology"]
     if plan["ontology_mode"] != KEEP:
         if plan["corpus"] == SUBSET:
             out += ["preview-subset", "review-subset"]
         out += ["expand-ontology", "review-expanded-ontology"]
+    if plan["ontology"].get("build"):  # a prebuilt ontology's additions: no graph is changed
+        return [*out, *PREBUILT_STEPS]
     out += ["copy-database", "load-ontology"]
     build = [
         *(["register-documents", "extract-entities"] if documents else []),

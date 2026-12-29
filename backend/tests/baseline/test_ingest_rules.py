@@ -49,10 +49,10 @@ def test_prune_expand_is_never_chosen_by_a_rule() -> None:
 
 
 def test_this_run_comes_before_the_settings_and_those_before_the_rules() -> None:
-    d = choose(saved="prune-expand", documents=500)
-    assert d.values["ontology_mode"] == "prune-expand" and d.record[0]["source"] == "settings"
+    d = choose(saved="keep", documents=500)
+    assert d.values["ontology_mode"] == "keep" and d.record[0]["source"] == "settings"
     assert d.values["corpus"] == "full"  # never a sample unless the user says so
-    d = choose(told=Choices(ontology_mode="keep"), saved="prune-expand")
+    d = choose(told=Choices(ontology_mode="keep"), saved="expand-only")
     assert d.values["ontology_mode"] == "keep" and d.record[0]["source"] == "this run"
     assert choose(saved="expand-only", documents=500).values["corpus"] == "subset"
     with pytest.raises(ValueError):
@@ -67,7 +67,16 @@ def test_guided_asks_both_questions_and_decides_neither() -> None:
     d = choose(ASK, Choices(ontology_mode="prune-expand", corpus="subset", where=here))
     assert d.questions == ["confirm_prune_from_subset"]
     assert not choose(ASK, Choices("prune-expand", "subset", subset_with_prune_confirmed=True, where=here)).questions
-    assert choose(told=Choices("prune-expand", "subset")).questions == ["confirm_prune_from_subset"]
+    assert choose(ASK, Choices("prune-expand", "subset")).questions == ["confirm_prune_from_subset", "where"]
+
+
+def test_choose_for_me_never_prunes() -> None:
+    """Point 7 of M9: a saved prune-expand becomes expand-only (and says why); a
+    prune-expand typed for this run is refused, with GUIDED named."""
+    d = choose(saved="prune-expand", documents=500)
+    assert d.values["ontology_mode"] == "expand-only" and "never removes classes" in d.record[0]["why"]
+    with pytest.raises(ValueError, match="GUIDED"):
+        choose(told=Choices("prune-expand", "subset"))
 
 
 def test_step_11_where_the_graph_is_used() -> None:

@@ -1,0 +1,117 @@
+# Prebuilt Finance ontology. See prebuilt_ontologies/README.md for how a domain is made.
+id: finance
+title: Prebuilt Finance ontology
+summary: >-
+  Financial reporting and business entities: FIBO's foundations, business entities,
+  financial instruments, securities, indicators and loans, the OMG Commons library,
+  YEGI's core ontologies, and a core set of financial-statement concepts.
+version: 1
+
+# The base: merged with the existing merge code (deterministic, free).
+base:
+  fibo:
+    archive: source_ontologies/finance_ontologies/prod.rdf.zip
+    sha256: ea9307ef3d3e8d08e883161325d827ab64fbca260b53ddc0ac79af4a70783cb5
+    release: FIBO production 2026Q1 (EDM Council / OMG)
+    licence: MIT
+    include: [FND, BE, FBC, SEC, IND, LOAN]
+    # Code lists from standards bodies (ISO 4217, ISO 10383, ISO 10962, ...) and
+    # example individuals: their own terms are unclear, or they are not generic.
+    exclude_files: ['Individuals', 'ISO4217', 'Example', 'Metadata', 'About']
+    exclude_folders: [SEC/Funds, LOAN/LoansSpecific, LOAN/RealEstateLoans]
+  commons:
+    folder: prebuilt_ontologies/finance/sources/commons
+    sha256: 0c7c5134031d07c95cf7a038a401575699c198ff1d7c182cc375e86b3b2562d1
+    release: OMG Commons Ontology Library (modules FIBO 2026Q1 imports, fetched 2026-12-29)
+    licence: MIT
+  statements: prebuilt_ontologies/finance/statements.yaml
+
+# Links from FIBO / Commons / LCC classes to the core ontologies (owl:equivalentClass).
+core_links:
+  - [https://www.omg.org/spec/Commons/Organizations/Organization, http://www.w3.org/ns/org#Organization]
+  - [https://www.omg.org/spec/Commons/Organizations/FormalOrganization, http://www.w3.org/ns/org#FormalOrganization]
+  - [https://www.omg.org/spec/Commons/PartiesAndSituations/Agent, http://xmlns.com/foaf/0.1/Agent]
+  - [https://www.omg.org/spec/Commons/Documents/Document, http://xmlns.com/foaf/0.1/Document]
+  - [https://www.omg.org/spec/Commons/Locations/Country, https://veerla-ramrao.ai/ontology/geography#Country]
+  - [https://www.omg.org/spec/LCC/Countries/CountryRepresentation/Country, https://veerla-ramrao.ai/ontology/geography#Country]
+  - [https://www.omg.org/spec/Commons/DatesAndTimes/TemporalEntity, http://www.w3.org/2006/time#TemporalEntity]
+  - [https://www.omg.org/spec/Commons/DatesAndTimes/TimeInstant, http://www.w3.org/2006/time#Instant]
+  - [https://www.omg.org/spec/Commons/DatesAndTimes/TimeInterval, http://www.w3.org/2006/time#Interval]
+
+# Building the expansion from a corpus (ingest start --build-prebuilt finance).
+build:
+  method: merge + expand-only (never prune-expand), representative subset
+  # A class from the filings is kept only when filings of at least this many
+  # different companies support it (or it is in the core statement set).
+  min_companies: 2
+  target_classes: 300
+  # Which company / exchange each corpus file comes from. A file not listed counts
+  # as its own company; a folder entry covers every file under it.
+  corpus: prebuilt_ontologies/finance/corpus.yaml
+  # Read by the copy and name check (prebuilt/copycheck.py); nothing of them is stored.
+  # Paths are relative to the repository; a missing one is reported, not skipped silently.
+  check_sources:
+    definitions:
+      - source_documents/ev-battery-supplychain/tables/sec*/companyfacts/*/normalized/concepts.csv
+    names:
+      - {path: source_documents/ev-battery-supplychain/tables/gleif/lei-records/*/normalized/entities.csv,
+         columns: [entity__legalName__name]}
+      - {path: source_documents/ev-battery-supplychain/tables/gleif/lei-records/*/normalized/entities__entity__otherNames.csv,
+         columns: [name]}
+      - {path: source_documents/ev-battery-supplychain/tables/gleif/lei-records/*/normalized/entities__entity__transliteratedOtherNames.csv,
+         columns: [name]}
+      - {path: source_documents/ev-battery-supplychain/tables/companies/company-crosswalk/*/normalized/companies.csv,
+         columns: [company]}
+  # The datasets used only as checks (nothing of them is stored).
+  checks:
+    - SEC EDGAR company facts (US GAAP and IFRS items), 19 companies, snapshot 2026-11-12/28
+    - GLEIF legal entity records (CC0)
+
+# CHOOSE FOR ME suggests it only when a sample of the documents is clearly financial.
+detect:
+  reads_like: financial filings or reports
+  sample_documents: 10
+  pages_per_document: 6
+  min_share: 0.6
+  min_signals: 2
+  # Lower case; matched in a few pages of each sampled document.
+  signals:
+    - form 10-k
+    - form 10-q
+    - form 20-f
+    - annual report
+    - interim report
+    - financial statements
+    - balance sheet
+    - statement of financial position
+    - income statement
+    - statements of income
+    - statement of profit or loss
+    - cash flows
+    - earnings per share
+    - net income
+    - profit for the year
+    - revenue
+    - shareholders
+    - dividend
+    - fiscal year
+    - financial year
+    - independent auditor
+    - registered public accounting firm
+    - total assets
+    - operating income
+    - operating profit
+
+licences:
+  - name: FIBO
+    licence: MIT
+    copyright: Copyright (c) 2013-2025 EDM Council, Inc.; Copyright (c) 2013-2025 Object Management Group, Inc.
+  - name: OMG Commons Ontology Library
+    licence: MIT
+    copyright: Copyright (c) 2014-2025 EDM Council, Inc., Object Management Group, Inc. and the other holders listed in its files
+  - name: YEGI core statement set, links and the classes added from the filings
+    licence: CC BY 4.0
+    copyright: Copyright 2026 Veerla Venkata Ram Rao
+
+# approved: set by `prebuilt approve finance` after the review in Protégé (hash of additions.owl).
+approved: null

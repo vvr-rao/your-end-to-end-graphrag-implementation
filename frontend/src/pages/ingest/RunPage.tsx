@@ -539,6 +539,7 @@ const REVIEW_TITLES: Record<string, string> = {
   "review-test": "Test run: results on the first documents",
   "review-table-metadata": "Data tables: their columns and stored queries",
   "review-table-classes": "New classes for the data tables",
+  "review-prebuilt": "Prebuilt ontology: the classes kept from the filings, before they are saved",
 };
 
 function ProblemPanel({ run }: { run: RunDetail }) {
