@@ -120,7 +120,7 @@
    "provider": "deepinfra",
    "response_format": "json_object",
    "temperature": 0.0,
-   "timeout": 300
+   "timeout": 600
   },
   "class_pair_judge": {
    "max_tokens": 4096,
