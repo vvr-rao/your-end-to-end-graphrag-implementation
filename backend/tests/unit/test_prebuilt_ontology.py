@@ -31,6 +31,12 @@ def finance() -> catalog.Prebuilt:
     return catalog.load("finance")
 
 
+@pytest.fixture(autouse=True)
+def _no_reported_concepts(finance, monkeypatch):
+    """The SEC concepts files are not in the repository; one test brings its own."""
+    monkeypatch.setitem(finance.manifest["build"], "finance_taxonomies", [])
+
+
 # --- the domain folder ------------------------------------------------------------
 
 def test_the_finance_sources_are_the_pinned_ones(finance):
@@ -305,6 +311,33 @@ def test_one_sectors_own_terms_are_dropped_unless_finance(real_folder, finance):
     for label in ("EmissionProvision", "DepreciationExpense", "ConstructionInProgress"):
         assert v[label].sectors == ["batteries"] and v[label].kept and "under the finance parent" in v[label].reason
     assert len(v["AccumulatedAmortization"].sectors) == 2
+
+
+def test_a_reported_concept_is_finance_whatever_its_parent(real_folder, finance, tmp_path, monkeypatch):
+    """Single words count only as a whole tag; the tag names are stored nowhere."""
+    tags = ["ExpenseForRelatedPartyTransactions", "SubsequentEventAmount", "Buildings", "InsuranceExpense",
+            "TransfersIntoLevel3OfFairValueHierarchyAssets"]
+    rc = support.ReportedConcepts(tags)
+    assert all(x in rc for x in ("RelatedParty", "Related parties", "SubsequentEvent", "FairValueHierarchy", "Building"))
+    assert not any(x in rc for x in ("Insurance", "Battery", "EnergyStorageSystem", "PartyTransactionAmount", "Event", ""))
+    v = {x.label: x for x in support.judge(real_folder, finance, reported=rc)}
+    assert v["Building"].kept and v["Building"].reason.endswith("reported in filings as a US GAAP or IFRS concept")
+    assert not v["Battery"].kept and not v["Vehicle"].kept
+    # From the files, in the step itself.
+    monkeypatch.setitem(finance.manifest["build"], "finance_taxonomies", ["us-gaap", "ifrs-full"])
+    root = tmp_path / "check-sources"
+    (root / "sec" / "main").mkdir(parents=True)
+    (root / "sec" / "main" / "concepts.csv").write_text(
+        "taxonomy,tag,label,description\nus-gaap,Buildings,x,y\nus-gaap,XyzSecretTagBuildings,x,y\ndei,Vehicles,x,y\n",
+        encoding="utf-8")
+    assert copycheck.reported_tags(finance.manifest, root) == ["Buildings", "XyzSecretTagBuildings"]
+    out = tmp_path / "out"
+    build.generalize(finance, real_folder, out, check_root=root)
+    assert "XyzSecretTag" not in "".join(f.read_text(encoding="utf-8") for f in out.iterdir())
+    kept = {x["label"] for x in json.loads((out / "verdicts.json").read_text(encoding="utf-8")) if x["kept"]}
+    assert "Building" in kept and "Vehicle" not in kept
+    with pytest.raises(catalog.PrebuiltError, match="check-sources"):
+        build.generalize(finance, real_folder, out)
 
 
 def test_an_ordinary_word_is_not_a_name(real_folder, finance):

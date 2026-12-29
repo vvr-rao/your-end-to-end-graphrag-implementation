@@ -39,11 +39,13 @@ def _read(path: Path) -> Any:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-def generalize(p: Prebuilt, expanded: Path, out: Path, reviewed: Path | None = None) -> dict[str, Any]:
+def generalize(p: Prebuilt, expanded: Path, out: Path, reviewed: Path | None = None,
+               check_root: Path | None = None) -> dict[str, Any]:
     out.mkdir(parents=True, exist_ok=True)
     reviewed = reviewed or expanded
     names = copycheck.person_names(reviewed / "merged.json")
-    verdicts = support.judge(expanded, p, names=set(names), reviewed=reviewed)
+    verdicts = support.judge(expanded, p, names=set(names), reviewed=reviewed,
+                             reported=support.ReportedConcepts(copycheck.reported_tags(p.manifest, check_root)))
     atomic_write_json(out / "verdicts.json", [asdict(v) for v in verdicts])
     s = support.summary(verdicts)
     atomic_write_json(out / "generalize.json", s | {"expanded": str(expanded), "reviewed": str(reviewed)})
@@ -343,7 +345,7 @@ def write_additions(p: Prebuilt, out: Path, verdicts: list[dict[str, Any]], desc
         f"Classes added to the base by YEGI from {c['filings']} financial filings of {c['companies']} companies "
         f"({', '.join(c['sources'])}; {', '.join(c['filing_types'])}; {', '.join(c['years'])}). Method: "
         f"{prov['method']}. A class is kept only when the filings of at least "
-        f"{(p.manifest.get('build') or {}).get('min_companies', 2)} companies, of different sectors or under a finance or reporting parent, proposed it. Names and "
+        f"{(p.manifest.get('build') or {}).get('min_companies', 2)} companies proposed it, from different sectors unless it is a finance or reporting concept. Names and "
         "descriptions are written new; no text, figures or names from the filings are included. Checked "
         f"against: {'; '.join(prov['checks'])}. Models: {', '.join(prov['models']) or 'see the manifest'}. "
         f"YEGI {prov['yegi_version']}, {prov['date']}.", lang="en")))

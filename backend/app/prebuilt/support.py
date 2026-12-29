@@ -6,7 +6,8 @@ its alternative names, and its companies are counted together, over every propos
 dedup merged into them. It is kept when the filings of at least
 `build.min_companies` companies proposed it AND it is not one sector's own term:
 those companies span `build.min_sectors` sectors (`sector` in corpus.yaml), or it
-sits under a finance or reporting parent (`build.finance_parents`).
+sits under a finance or reporting parent (`build.finance_parents`), or filings
+report it as a US GAAP or IFRS concept (ReportedConcepts).
 A class that repeats the core statement set or a class of the base is not kept a
 second time. Labels that are not English, or that name a specific person, are
 dropped (companies: the name check, copycheck.py). Nothing here calls a model.
@@ -17,12 +18,13 @@ import fnmatch
 import json
 import re
 from collections import defaultdict
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 from typing import Any
 
 from backend.app.prebuilt.catalog import Prebuilt
-from backend.app.prebuilt.spelling import is_singular, spelling_key, us_label
+from backend.app.prebuilt.spelling import is_singular, spelling_key, spelling_words, us_label
 from backend.app.prebuilt.statements import statement_iris
 from backend.app.services.ontology_build_store import fold_key
 from backend.app.services.source_class_relations import OWL_THING, VRR_PREFIX, superclass_iris
@@ -161,7 +163,26 @@ class FinanceParents:
         return found
 
 
-def judge(folder: Path, p: Prebuilt, names: set[str] | None = None, reviewed: Path | None = None) -> list[Verdict]:
+class ReportedConcepts:
+    """Whether a label names something companies report under US GAAP or IFRS: the
+    tag names of the SEC company facts (check_sources.definitions, taxonomies in
+    `build.finance_taxonomies`). A label of two words or more matches when a tag
+    has those words in a row ('related party'); a single word only when it is the
+    whole tag, because words such as 'power' occur inside many. The tags are read
+    to decide yes or no: neither a verdict nor a file keeps one."""
+
+    def __init__(self, tags: Iterable[str] = ()) -> None:
+        self._runs = {" ".join(["", *spelling_words(t), ""]) for t in tags}
+        self._all = "|".join(sorted(self._runs))
+
+    def __contains__(self, label: str) -> bool:
+        words = spelling_words(label)
+        run = " ".join(["", *words, ""])
+        return bool(words) and (run in self._all if len(words) > 1 else run in self._runs)
+
+
+def judge(folder: Path, p: Prebuilt, names: set[str] | None = None, reviewed: Path | None = None,
+          reported: ReportedConcepts | None = None) -> list[Verdict]:
     """A verdict for every class the expansion created (stats.json created_classes).
     `reviewed`: the ontology folder after the expanded-ontology review, when the
     user changed it there (classes removed in the review are dropped)."""
@@ -230,9 +251,11 @@ def judge(folder: Path, p: Prebuilt, names: set[str] | None = None, reviewed: Pa
                 v.kept, v.reason = True, f"{n}, {len(v.sectors)} sectors"
             elif under:
                 v.kept, v.reason = True, f"{n}, one sector, under the finance parent '{under}'"
+            elif reported and any(x in reported for x in [v.label, *v.alternative_names]):
+                v.kept, v.reason = True, f"{n}, one sector, reported in filings as a US GAAP or IFRS concept"
             else:
-                v.reason = (f"one sector only ({', '.join(v.sectors) or 'not listed'}), and not under a finance or "
-                            "reporting parent")
+                v.reason = (f"one sector only ({', '.join(v.sectors) or 'not listed'}), not under a finance or "
+                            "reporting parent, and not a US GAAP or IFRS concept")
     if target:
         _cap(out, target)
     reparent(out, by_iri)

@@ -32,10 +32,10 @@ def add_parser(sub: argparse._SubParsersAction) -> None:
         if name == "generalize":
             q.add_argument("--expanded", type=Path, required=True, help="The expand-only output folder.")
             q.add_argument("--reviewed", type=Path, help="The ontology folder after its review, when it was changed there.")
-        if name == "check":
+        if name in ("generalize", "check"):
             q.add_argument("--documents", type=Path, required=True)
             q.add_argument("--check-sources", type=Path, default=None,
-                           help="The copy and name check's files (default: a check-sources folder in or above "
+                           help="The SEC concepts and the name files (default: a check-sources folder in or above "
                                 "--documents).")
         q.set_defaults(func=func)
     a = s.add_parser("approve", help="After the review in Protégé: copy additions.owl into the domain and fix its hash.")
@@ -74,8 +74,10 @@ def _detect(args: argparse.Namespace) -> int:
 
 def _generalize(args: argparse.Namespace) -> int:
     from backend.app.prebuilt import build
+    from backend.app.prebuilt.catalog import check_folder
 
-    s = build.generalize(_load(args), args.expanded, args.output, args.reviewed)
+    s = build.generalize(_load(args), args.expanded, args.output, args.reviewed,
+                         args.check_sources or check_folder(args.documents.resolve()))
     print(json.dumps(s, indent=2))
     supervised.report(folder=str(args.output), **{k: s[k] for k in ("created", "kept", "dropped")})
     return 0

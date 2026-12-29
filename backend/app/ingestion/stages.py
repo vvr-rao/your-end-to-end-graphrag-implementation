@@ -370,7 +370,7 @@ def _prebuilt_step(step: str) -> Callable[[Context], list[str]]:
         out = ["prebuilt", step, "--domain", c.plan["ontology"]["domain"], "--output", str(prebuilt_folder(c))]
         if step == "generalize":
             out += ["--expanded", c.state["expanded"], "--reviewed", c.state["ontology"]]
-        if step == "check":
+        if step in ("generalize", "check"):  # the check-sources folder is beside the documents
             out += ["--documents", c.plan["documents"]]
         return out
     return command
@@ -432,7 +432,7 @@ COMMANDS: dict[str, Stage] = {
     "generate-artifacts": Stage(
         lambda c: ["generate-artifacts", "--batch-size", str(c.plan["batch_size"]), "--max-cost-usd", NO_CAP],
         _artifacts_made),
-    "prebuilt-generalize": Stage(_prebuilt_step("generalize"), _generalized),
+    "prebuilt-generalize": Stage(_prebuilt_step("generalize"), _generalized, reads="documents"),
     "prebuilt-describe": Stage(_prebuilt_step("describe"), _described),
     "prebuilt-check": Stage(_prebuilt_step("check"), _checked, reads="documents"),
     "save-prebuilt": Stage(_prebuilt_step("approve"), _saved),

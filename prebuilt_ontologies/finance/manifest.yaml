@@ -76,6 +76,9 @@ build:
     except:
       - https://spec.edmcouncil.org/fibo/ontology/FND/ProductsAndServices/ProductsAndServices/Product
       - https://spec.edmcouncil.org/fibo/ontology/FND/ProductsAndServices/ProductsAndServices/Service
+  # ... or its name is a concept these taxonomies have in the SEC company facts
+  # (check_sources.definitions). Read to decide only; no tag name is stored.
+  finance_taxonomies: [us-gaap, ifrs-full]
   target_classes: 300
   # Which company / exchange each corpus file comes from. A file not listed counts
   # as its own company; a folder entry covers every file under it.

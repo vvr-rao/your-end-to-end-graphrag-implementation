@@ -2571,6 +2571,20 @@
      }
     },
     "generalize": {
+     "--check-sources": {
+      "action": "StoreAction",
+      "choices": null,
+      "default": "None",
+      "nargs": "None",
+      "required": false
+     },
+     "--documents": {
+      "action": "StoreAction",
+      "choices": null,
+      "default": "None",
+      "nargs": "None",
+      "required": true
+     },
      "--domain": {
       "action": "StoreAction",
       "choices": null,

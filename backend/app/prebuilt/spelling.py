@@ -68,9 +68,13 @@ def _singular(word: str) -> str:
     return word
 
 
+def spelling_words(label: str) -> list[str]:
+    """The words of a label in lower case, US spelling and singular."""
+    return [_singular(_us_word(w.lower())) for w in _TOKEN.findall(_POSSESSIVE.sub("", str(label or "")))]
+
+
 def spelling_key(label: str) -> str:
-    words = _TOKEN.findall(_POSSESSIVE.sub("", str(label or "")))
-    return "".join(_singular(_us_word(w.lower())) for w in words)
+    return "".join(spelling_words(label))
 
 
 def us_label(label: str) -> str:
