@@ -5,6 +5,9 @@
 #
 # `sector` is the company's main business: shown for each class in the review.
 #
+# `source` is where the company files it (EDGAR, HKEX, or "company site" for neither), not where the copy was
+# downloaded: that, with each file's address and terms, is in the folders' sources.json.
+#
 # `file` is matched against the document's file name. A `folder` entry covers every
 # file under that folder. A file not listed counts as its own company.
 files:
@@ -16,8 +19,9 @@ files:
   - {file: ICL_Group_20-F_2025.pdf, company: ICL Group, sector: chemicals, source: EDGAR, filing: 20-F, year: 2025, standard: IFRS}
   - {file: BYD_Annual_Report_2025.pdf, company: BYD, sector: automotive, source: HKEX, filing: annual report, year: 2025, standard: Chinese standards}
   - {file: CATL_Annual_Report_2025.pdf, company: CATL, sector: batteries, source: HKEX, filing: annual report, year: 2025, standard: Chinese standards}
-  - {file: NIO_Annual_Report_2025.pdf, company: NIO, sector: automotive, source: HKEX, filing: annual report, year: 2025, standard: US GAAP}
-  - {file: XPeng_Annual_Report_2025.pdf, company: XPeng, sector: automotive, source: HKEX, filing: annual report, year: 2025, standard: US GAAP}
+  # NIO from EDGAR, not HKEXnews: HKEX's terms forbid data mining (sources.json in corpus/filings/).
+  - {file: NIO_20-F_FY2025.pdf, company: NIO, sector: automotive, source: EDGAR, filing: 20-F, year: 2025, standard: US GAAP}
+  - {file: XPeng_Annual_Report_2025.pdf, company: XPeng, sector: automotive, source: EDGAR, filing: annual report (20-F exhibit), year: 2025, standard: US GAAP}
   - {file: Geely_Automobile_Annual_Report_2025.pdf, company: Geely Automobile, sector: automotive, source: HKEX, filing: annual report, year: 2025, standard: IFRS}
   - {file: Samsung_SDI_Consolidated_Financial_Statements_2024.pdf, company: Samsung SDI, sector: batteries, source: company site, filing: audited financial statements, year: 2024, standard: Korean IFRS}
   - {file: LG_Energy_Solution_Interim_Financial_Statements_2025Q1.pdf, company: LG Energy Solution, sector: batteries, source: company site, filing: interim financial statements, year: 2025, standard: Korean IFRS}
