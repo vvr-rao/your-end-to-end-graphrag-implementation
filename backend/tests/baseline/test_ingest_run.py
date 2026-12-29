@@ -555,6 +555,39 @@ def test_a_run_needs_a_limit_or_the_choice_of_none(short: Short, capsys: pytest.
     assert start("--dry-run") == 0 and "more than $3.00" in capsys.readouterr().out
 
 
+@pytest.mark.parametrize("action", ["plan", "start"])
+def test_a_prebuilt_build_gets_through_its_plan(world: World, action: str, capsys: pytest.CaptureFixture[str]) -> None:
+    """`--build-prebuilt` with the check files in place: `plan` shows the whole plan,
+    and `start` records the run. Stopped there, before the first step."""
+    from backend.app.prebuilt import catalog
+
+    sources = catalog.load("finance").manifest["build"]["check_sources"]
+    for pattern in [*sources["definitions"], *(s["path"] for s in sources["names"])]:
+        file = world.tmp / catalog.CHECK_FOLDER / pattern.replace("*", "main")
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text("name\n", encoding="utf-8")
+    worked: list[str] = []
+
+    async def work(_control: Any, run_id: str) -> int:
+        worked.append(run_id)
+        return 0
+
+    world.patch.setattr("backend.app.ingestion.cli._work", work)
+    code = world.ingest(action, "--build-prebuilt", "finance", "--documents", world.documents, "--ontology-mode",
+                        "expand-only", "--corpus", "full", "--where", "local", "--max-cost-usd", 8,
+                        "--output-dir", world.tmp / "out")
+    out = capsys.readouterr().out
+    assert code == 0 and "Estimated cost" in out and "review-prebuilt" in out and "more than $8.00" in out
+    assert not world.fake.requests and not world.fake.unexpected  # only the rate-limit probes, to the fake
+    if action == "plan":
+        assert not worked
+        return
+    run = world.run()
+    plan = run["plan"] if isinstance(run["plan"], dict) else json.loads(run["plan"])
+    assert worked == [run["id"]] and plan["ontology"]["build"] and plan["ontology_mode"] == "expand-only"
+    assert plan["sample"]["files"] == 3 and len(plan["files"]) == 3  # the survey of the documents, not the check files
+
+
 def test_pausing_lets_the_open_reply_arrive(short: Short) -> None:
     def ask_to_pause(task: str) -> None:
         if task == "class_proposal" and not short.run_was_paused:
