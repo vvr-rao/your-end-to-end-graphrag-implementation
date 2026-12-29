@@ -9,3 +9,6 @@ Dockerfile text eol=lf
 docker/** text eol=lf
 docker-compose*.yml text eol=lf
 .dockerignore text eol=lf
+
+# Pinned ontology sources are checked by checksum: never convert their line endings.
+prebuilt_ontologies/**/sources/** -text
