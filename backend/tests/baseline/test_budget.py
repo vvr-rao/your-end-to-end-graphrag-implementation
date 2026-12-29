@@ -464,11 +464,21 @@ def test_finished_runs_correct_the_estimate(models: Path) -> None:
     rows = [{"stage": "extract-entities", "usd": u, "expected": 1.0} for u in (1.4, 1.5, 9.0)] + [
         {"stage": "enrich-geo", "usd": 5.0, "expected": 0.001}, {"stage": "generate-artifacts", "usd": 50.0, "expected": 1.0}]
     past = estimates.corrections(rows)
-    assert past == {"extract-entities": 1.5, "generate-artifacts": 2.0}
+    # three runs count fully, a single one for a third
+    assert past == {"extract-entities": 1.5, "generate-artifacts": pytest.approx(2.0 ** (1 / 3))}
     plain, corrected = _estimate(10**6, 5), _estimate(10**6, 5, past=past)
     assert corrected["stages"]["extract-entities"]["expected"] == pytest.approx(
         1.5 * plain["stages"]["extract-entities"]["expected"], rel=1e-3)
     assert corrected["stages"]["expand-ontology"] == plain["stages"]["expand-ontology"]
+
+
+def test_the_finance_smoke_build_agrees_with_its_estimate(models: Path) -> None:
+    """$4.20 for 120,958 document tokens over 2,425 source classes (2026-12-29);
+    the estimate before it said $2.50, whatever the size of the ontology."""
+    big = _estimate(120_958, 4, preset=OPENAI, source_classes=2_425)["stages"]["expand-ontology"]
+    small = _estimate(120_958, 4, preset=OPENAI)["stages"]["expand-ontology"]
+    assert big["expected"] == pytest.approx(4.20, rel=0.15) and big["low"] < 4.20 < big["high"]
+    assert small["expected"] < big["expected"]
 
 
 async def test_a_worker_that_stopped_stops_its_parent(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

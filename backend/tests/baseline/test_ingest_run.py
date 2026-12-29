@@ -587,6 +587,18 @@ def test_a_prebuilt_build_gets_through_its_plan(world: World, action: str, capsy
     assert worked == [run["id"]] and plan["ontology"]["build"] and plan["ontology_mode"] == "expand-only"
     assert plan["sample"]["files"] == 3 and len(plan["files"]) == 3  # the survey of the documents, not the check files
 
+    # `resume --redo-prebuilt`: only at review-prebuilt; the expansion (the paid part) is not run again.
+    assert world.ingest("resume", run["id"], "--redo-prebuilt") == 1 and worked == [run["id"]]
+    world.control("UPDATE stages SET status = 'completed' WHERE run_id = :r AND name <> 'save-prebuilt'", r=run["id"])
+    world.control("UPDATE stages SET status = 'awaiting user' WHERE run_id = :r AND name = 'review-prebuilt'", r=run["id"])
+    world.control("UPDATE runs SET status = 'awaiting user', problem = '{\"kind\": \"review\", \"stage\": "
+                  "\"review-prebuilt\"}' WHERE id = :r", r=run["id"])
+    assert world.ingest("resume", run["id"], "--redo-prebuilt") == 0 and len(worked) == 2
+    left = [r["name"] for r in world.control("SELECT name FROM stages WHERE run_id = :r AND status = 'pending' "
+                                              "ORDER BY position", r=run["id"])]
+    assert left == ["prebuilt-generalize", "prebuilt-describe", "prebuilt-check", "review-prebuilt", "save-prebuilt"]
+    assert not world.control("SELECT 1 FROM approvals WHERE run_id = :r AND kind = 'review-prebuilt'", r=run["id"])
+
 
 def test_pausing_lets_the_open_reply_arrive(short: Short) -> None:
     def ask_to_pause(task: str) -> None:

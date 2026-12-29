@@ -179,6 +179,7 @@ what it waits for. Relay it and wait for the user's decision:
 | Table metadata review | Approve the descriptions as they are, or edit them in the browser first | `ingest approve <run> --detach` (with `--apply-edits` after edits) |
 | The subset chosen | Approve it, or choose again with another sigma | `ingest approve <run> --detach`, or `ingest preview-again <run> --outlier-sigma <s>` |
 | The test run's results | Keep them, or reject and run the test again | `ingest approve <run> --detach`, or `ingest reject-test <run>` |
+| A prebuilt ontology's classes (`review-prebuilt`) | Save them, or filter, describe and check them again from the saved expansion after a rule changed (paid, cents) | `ingest approve <run> --detach`, or `ingest resume <run> --redo-prebuilt --detach` |
 | A GPU rental (DeepInfra preset) | Rent it, for at most how many hours | `ingest approve <run> --gpu-hours <h> --detach` |
 | Spending limit reached | Raise it, or stop | `ingest resume <run> --max-cost-usd <usd> --detach`, or `ingest cancel <run>` |
 | Billed or not (a reply never came) | Whether the provider billed it | `ingest resolve <run> --charged` or `--not-charged` |

@@ -267,3 +267,43 @@ async def test_batches_shrink_by_the_models_token_ratio():
     two = await _plan_dedup_batches(merged, [], 8000, token_ratio=2.0)
     assert len(two) >= 2 * len(one) - 1 and len(one) >= 2
     assert sum(len(b["MATCH NOT FOUND"]) for b in two) == 120
+
+
+@pytest.mark.asyncio
+async def test_a_left_out_class_is_merged_only_when_the_model_says_into_what() -> None:
+    """The smoke build's dedup left out 147 of 1,153 classes without a word; they
+    were all restored, near-duplicates included. They are asked about again."""
+    names = ["Emission provision", "Emissions provision", "Lease term", "Going concern"]
+    merged = {"MATCHES FOUND": [], "MATCH NOT FOUND": [
+        {"LABEL": n, "DESCRIPTION": "d", "PARENT_LABEL": "NONE"} for n in names]
+        + [{"LABEL": "Carbon provision", "DESCRIPTION": "d", "PARENT_LABEL": "Emissions provision"}]}
+    asked: list[str] = []
+
+    class Router(_StubRouter):
+        async def chat(self, task: str, *, system: str, user: str, **kw):
+            if not user.startswith("PROPOSALS:"):
+                keep = [e for e in merged["MATCH NOT FOUND"] if e["LABEL"] in ("Emission provision", "Carbon provision")]
+                return _Result(json.dumps({"MATCH NOT FOUND": keep}))
+            asked.append(user)
+            ids = {line.split(". ", 1)[1].split(":")[0]: line.split(".")[0] for line in user.splitlines() if ". " in line}
+            return _Result(json.dumps({"merges": [
+                {"id": ids["Emissions provision"], "into": ids["Emission provision"]}, {"id": "P99", "into": "K1"}]}))
+
+    renames: dict[str, str] = {}
+    out = await _dedup(Router(), merged, renames=renames)
+    labels = {e["LABEL"]: e for e in out["MATCH NOT FOUND"]}
+    assert set(labels) == {"Emission provision", "Lease term", "Going concern", "Carbon provision"}
+    assert labels["Carbon provision"]["PARENT_LABEL"] == "Emission provision"
+    assert renames == {"Emissions provision": "Emission provision"} and len(asked) == 1
+
+
+@pytest.mark.asyncio
+async def test_without_an_answer_the_left_out_classes_are_restored() -> None:
+    class Router(_StubRouter):
+        async def chat(self, task: str, *, system: str, user: str, **kw):
+            if user.startswith("PROPOSALS:"):
+                raise RuntimeError("no reply")
+            return _Result(json.dumps({"MATCH NOT FOUND": []}))
+
+    out = await _dedup(Router(), {"MATCHES FOUND": [], "MATCH NOT FOUND": _proposals(45)})
+    assert len(out["MATCH NOT FOUND"]) == 45

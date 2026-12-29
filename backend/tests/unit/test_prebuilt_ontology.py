@@ -12,13 +12,13 @@ from pathlib import Path
 
 import pytest
 import yaml
-from rdflib import OWL, RDF, RDFS, Graph, URIRef
+from rdflib import OWL, RDF, RDFS, SKOS, Graph, URIRef
 from rdflib.namespace import DCTERMS
 
 from backend.app.core.config import REPO_ROOT
 from backend.app.ingestion import estimates, rules
 from backend.app.ingestion.stages import PREBUILT_STEPS, stage_names
-from backend.app.prebuilt import build, catalog, copycheck, describe, detect, statements, support
+from backend.app.prebuilt import build, catalog, copycheck, describe, detect, spelling, statements, support
 from backend.app.services.structured import class_names
 from backend.app.services.structured.profiler import ClassIndex
 
@@ -207,8 +207,8 @@ def _expand_only_folder(tmp_path: Path) -> Path:
     (folder / "llm_audit.jsonl").write_text("\n".join([
         rec("Tesla_10-K_FY2025.pdf", "Operating segments", "Hedge", "Lease arrangement"),
         rec("Tesla_10-K_FY2024.pdf", "Royalty"),  # same company twice: still one
-        rec("BYD_Annual_Report_2025.pdf", "Segment", "Profit before tax", "Escondida", "营业收入", "Lease arrangement"),
-        rec("BHP_Annual_Report_2025.pdf", "Hedges", "Lease arrangement"),
+        rec("BYD_Annual_Report_2025.pdf", "Profit before tax", "Escondida", "营业收入", "Lease arrangement"),
+        rec("BHP_Annual_Report_2025.pdf", "Segment", "Hedges", "Lease arrangement"),
     ]) + "\n", encoding="utf-8")
     # dedup merged "Segment" into "Operating segment"
     (folder / "proposal_renames.json").write_text(json.dumps({"segment": "Operating segment"}), encoding="utf-8")
@@ -217,12 +217,12 @@ def _expand_only_folder(tmp_path: Path) -> Path:
 
 def test_a_class_needs_the_filings_of_two_companies(tmp_path, finance):
     folder = _expand_only_folder(tmp_path)
-    v = {x.label: x for x in support.judge(folder, finance, names={"Escondida"})}
-    assert v["Operating segment"].kept and v["Operating segment"].companies == ["BYD", "Tesla"]  # via the rename
+    v = {x.label: x for x in support.judge(folder, finance, names={"Royalties"})}
+    assert v["Operating segment"].kept and v["Operating segment"].companies == ["BHP", "Tesla"]  # via the rename
     assert v["Hedge"].kept  # "Hedges" folds to the same key
     assert v["Lease arrangement"].kept and set(v["Lease arrangement"].sources) == {"EDGAR", "HKEX", "company site"}
-    assert not v["Royalty"].kept and "1 company" in v["Royalty"].reason  # Tesla twice is one company
-    assert not v["Escondida"].kept and "names a specific" in v["Escondida"].reason
+    assert not v["Royalty"].kept and "names a specific person" in v["Royalty"].reason
+    assert not v["Escondida"].kept and "1 company" in v["Escondida"].reason
     assert not v["营业收入"].kept and v["营业收入"].reason == "not English"
     assert not v["Profit before tax"].kept and "core statement set" in v["Profit before tax"].reason
     # a kept class under a dropped one moves up
@@ -247,6 +247,146 @@ def test_a_class_removed_in_the_review_is_dropped(tmp_path, finance):
     (reviewed / "merged.json").write_text(json.dumps(data), encoding="utf-8")
     v = {x.iri: x for x in support.judge(folder, finance, names=set(), reviewed=reviewed)}
     assert v["http://x/Hedge"].reason == "removed in the review" and not v["http://x/Hedge"].kept
+
+
+# --- the same rules on classes as the smoke build stored them ----------------------------
+
+REAL = json.loads((REPO_ROOT / "backend/tests/fixtures/prebuilt/finance_expansion.json").read_text(encoding="utf-8"))
+
+
+@pytest.fixture
+def real_folder(tmp_path: Path) -> Path:
+    """Classes of the smoke run's merged.json in its own format (parents are records,
+    not addresses): names and parents only, no text from a filing."""
+    folder = tmp_path / "v2-expand-only"
+    folder.mkdir()
+    (folder / "merged.json").write_text(json.dumps(REAL["merged"]), encoding="utf-8")
+    (folder / "stats.json").write_text(json.dumps({"created_classes": REAL["created_classes"]}), encoding="utf-8")
+    (folder / "llm_audit.jsonl").write_text("".join(
+        json.dumps({"task": "class_proposal", "source": source,
+                    "payload": {"MATCH NOT FOUND": [{"LABEL": x} for x in labels]}}) + "\n"
+        for source, labels in REAL["proposed"].items()), encoding="utf-8")
+    return folder
+
+
+def _real(folder: Path, finance: catalog.Prebuilt) -> dict[str, support.Verdict]:
+    names = set(copycheck.person_names(folder / "merged.json"))
+    return {x.label: x for x in support.judge(folder, finance, names=names)}
+
+
+def test_every_kept_class_has_its_real_parent(real_folder, finance):
+    assert all(isinstance(s, dict) for c in REAL["merged"]["classes_dict"].values() for s in c["superclasses"])
+    v = _real(real_folder, finance)
+    assert v["DepreciationExpense"].parent == DC + "Expense"
+    assert [x.label for x in v.values() if x.kept and not x.parent] == []
+    # its parent repeats a class of the base: it moves to that one
+    assert v["FinancialStatement"].reason == "already in the base as 'FinancialStatements'"
+    assert v["ConsolidatedFinancialStatement"].kept
+    assert v["ConsolidatedFinancialStatement"].parent == DC + "FinancialStatements"
+
+
+@pytest.mark.parametrize(("label", "others"), [
+    ("AccumulatedAmortization", ["AccumulatedAmortisation"]), ("AmortizedCost", ["AmortisedCost"]),
+    ("ShareholderMeeting", ["ShareholdersMeeting"]), ("AccountingStandard", ["AccountingStandards"]),
+    ("ConsolidatedFinancialStatement", ["ConsolidatedFinancialStatements"])])
+def test_spellings_are_one_class_and_their_companies_count_together(real_folder, finance, label, others):
+    v = _real(real_folder, finance)
+    assert v[label].kept and v[label].alternative_names == others and len(v[label].companies) >= 2
+    for other in others:
+        assert not v[other].kept and v[other].reason == f"another spelling of '{label}'"
+
+
+def test_one_sectors_own_terms_are_dropped_unless_finance(real_folder, finance):
+    v = _real(real_folder, finance)
+    for label in ("Battery", "AutomotiveBattery", "EnergyStorageSystem", "Vehicle", "GreenhouseGasEmission"):
+        assert len(v[label].companies) == 2 and v[label].sectors == ["batteries"]
+        assert not v[label].kept and v[label].reason.startswith("one sector only (batteries)"), label
+    # one sector as well, but a liability / an expense / a statement item
+    for label in ("EmissionProvision", "DepreciationExpense", "ConstructionInProgress"):
+        assert v[label].sectors == ["batteries"] and v[label].kept and "under the finance parent" in v[label].reason
+    assert len(v["AccumulatedAmortization"].sectors) == 2
+
+
+def test_an_ordinary_word_is_not_a_name(real_folder, finance):
+    """The ontology has individuals called 'par value' and 'building'; only people count."""
+    assert copycheck.person_names(real_folder / "merged.json") == ["Alex Example"]
+    v = _real(real_folder, finance)
+    for label in ("ParValue", "Building", "SupplierFinanceArrangement"):
+        assert "names a specific" not in v[label].reason
+    assert v["ParValue"].kept
+
+
+def test_every_listed_company_has_a_sector(finance):
+    corpus = finance.corpus()
+    assert [f for f in [*corpus["files"], *(corpus.get("folders") or [])] if not f.get("sector")] == []
+
+
+@pytest.mark.parametrize(("a", "b"), [
+    ("AccumulatedAmortisation", "Accumulated amortization"), ("Shareholders' meeting", "ShareholderMeeting"),
+    ("Labour cost", "LaborCosts"), ("Cancelled lease", "Canceled leases"), ("SubsidiaryCompanies", "Subsidiary company"),
+    ("Analysed segment", "AnalyzedSegment"), ("Centre", "Center"), ("Recognised loss", "RecognizedLosses")])
+def test_spelling_variants_have_one_key(a, b):
+    assert spelling.spelling_key(a) == spelling.spelling_key(b)
+
+
+@pytest.mark.parametrize(("a", "b"), [("Exercise price", "Exercize price"), ("Lease", "Leasing"), ("Basis", "Base"),
+                                      ("Current asset", "Noncurrent asset"), ("Hour", "Hor")])
+def test_other_words_keep_their_own_key(a, b):
+    assert spelling.spelling_key(a) != spelling.spelling_key(b)
+
+
+def test_us_spelling_keeps_the_labels_form():
+    assert spelling.us_label("AmortisedCost") == "AmortizedCost"
+    assert spelling.us_label("Labour and exercise programme") == "Labor and exercise program"
+    assert spelling.us_label("IFRS disclosure") == "IFRS disclosure"
+
+
+def test_synonyms_become_one_class_described_with_its_parent(real_folder, finance, tmp_path):
+    out = tmp_path / "out"
+    build.generalize(finance, real_folder, out)
+    assert "| DepreciationExpense |  | Expense |" in (out / "classes.md").read_text(encoding="utf-8")  # before any payment
+    (out / "descriptions.json").write_text(json.dumps({DC + "x": "old"}), encoding="utf-8")
+    writer = _Writer()
+    writer.names = [("AuditFirm", "AccountingFirm")]
+    r = asyncio.run(build.describe_kept(writer, out))
+    assert r["synonyms_merged"] == 1 and r["described"] == r["kept"]
+    v = {x["label"]: x for x in json.loads((out / "verdicts.json").read_text(encoding="utf-8"))}
+    top, gone = (v[x] for x in (("AuditFirm", "AccountingFirm") if v["AuditFirm"]["kept"] else ("AccountingFirm", "AuditFirm")))
+    assert top["kept"] and gone["label"] in top["alternative_names"]
+    assert not gone["kept"] and gone["reason"] == f"a synonym of '{top['label']}'"
+    assert any("class: DepreciationExpense | parent: Expense" in c for c in writer.calls)
+    # Run again: the same synonyms and descriptions, nothing asked twice.
+    calls, writer.asked_synonyms = len(writer.calls), None
+    build.generalize(finance, real_folder, out)
+    assert asyncio.run(build.describe_kept(writer, out)) == r
+    assert len(writer.calls) == calls and writer.asked_synonyms is None
+    # A class whose parent changed is described again.
+    was = json.loads((out / "described_as.json").read_text(encoding="utf-8"))
+    was[v["DepreciationExpense"]["iri"]][1] = ""
+    (out / "described_as.json").write_text(json.dumps(was), encoding="utf-8")
+    asyncio.run(build.describe_kept(writer, out))
+    assert len(writer.calls) == calls + 1 and writer.calls[-1].count("- id:") == 1
+
+
+def test_a_class_is_never_merged_into_its_own_ancestor():
+    by_iri = {"x:Lease": {"superclasses": [{"iri": "x:Contract"}]}, "x:Contract": {"superclasses": []}}
+    vs = [support.Verdict("x:Lease", "Lease", "x:Contract", kept=True), support.Verdict("x:Contract", "Contract", None, kept=True)]
+    assert build.merge_synonyms(vs, [["x:Lease", "x:Contract"]], by_iri) == 0
+    assert all(v.kept for v in vs)
+
+
+def test_the_saved_file_has_parents_and_alternative_names(real_folder, finance, tmp_path, monkeypatch):
+    monkeypatch.setitem(finance.manifest["build"], "check_sources", {})
+    out, doc = tmp_path / "out", tmp_path / "a.txt"
+    doc.write_text("Nothing in common.", encoding="utf-8")
+    build.generalize(finance, real_folder, out)
+    asyncio.run(build.describe_kept(_Writer(), out))
+    asyncio.run(build.check(finance, _Writer(), out, [doc]))
+    g = Graph().parse(out / "additions.owl")
+    classes = set(g.subjects(RDF.type, OWL.Class))
+    assert classes and all(g.value(c, RDFS.subClassOf) is not None for c in classes)
+    cost = next(c for c in classes if str(g.value(c, RDFS.label)) == "AmortizedCost")
+    assert [str(x) for x in g.objects(cost, SKOS.altLabel)] == ["AmortisedCost"]
 
 
 # --- the copy and name check, and the saved file ------------------------------------------
@@ -300,9 +440,17 @@ class _Writer:
 
     def __init__(self, copy_once: str | None = None) -> None:
         self.copy_once, self.calls = copy_once, []
+        self.names: list[tuple[str, ...]] = []  # groups of labels it calls synonyms
+
+    def synonyms(self, user: str) -> list[list[int]]:
+        number = {m[2]: int(m[1]) for m in re.finditer(r"^(\d+)\. (.+?) \|", user, re.M)}
+        return [[number[x] for x in g] for g in self.names]
 
     async def chat(self, task: str, *, system: str, user: str, **_: object) -> _Reply:
         assert task == describe.TASK and "Escondida" not in user
+        if system == describe.SYNONYMS:
+            self.asked_synonyms = user
+            return _Reply(json.dumps({"groups": self.synonyms(user)}))
         assert "passage" not in user  # only names and parents are sent
         self.calls.append(user)
         out = []
@@ -362,6 +510,8 @@ def test_a_description_that_stays_copied_is_dropped(tmp_path, finance, monkeypat
 
     class Copier(_Writer):
         async def chat(self, task, *, system, user, **_):
+            if system == describe.SYNONYMS:
+                return _Reply('{"groups": []}')
             out_ = [{"id": line.split("id: ", 1)[1].split(" |", 1)[0],
                      "description": "Leases are recognised when the lessee obtains control of the underlying asset."}
                     for line in user.splitlines()[1:]]
@@ -524,4 +674,5 @@ def test_the_review_gets_a_duplicate_report(tmp_path, finance):
     assert s["groups_with_statement_classes"] == 1
     assert s["unlinked_same_name"] == 2  # core x FIBO twice; the two FIBO ones are one ontology
     md = (tmp_path / "out" / "duplicates.md").read_text(encoding="utf-8")
+    assert "| not judged |" in md
     assert "dropped by the 300-pair cap: 10" in md and f"| {revenue} |" in md

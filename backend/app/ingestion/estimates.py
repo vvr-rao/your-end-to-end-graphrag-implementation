@@ -18,6 +18,9 @@ from backend.app.services.dedicated_model import PLACEHOLDER
 from backend.app.services.prices import is_rented, price_of
 
 EMBEDDING = "embeddings"
+# Raised when the token counts below change: finished runs estimated with other
+# counts do not correct them (control.past_costs).
+CALIBRATION = 2
 
 
 @dataclass(frozen=True)
@@ -25,6 +28,7 @@ class Use:
     """Tokens (read, written) of one task."""
     per_token: tuple[float, float] = (0, 0)  # for each token of the documents
     once: tuple[float, float] = (0, 0)
+    per_class: float = 0  # read, for each document token and class of the source ontology
     cached: bool = False  # its result is kept on this computer, so a repeated corpus costs nothing
 
 
@@ -39,7 +43,10 @@ SUMMARIES = {
 CLASSES = {
     "compact_description": Use(once=(76_000, 24_000), cached=True),
     "chunk_classification": Use((1.3, 0.28), (10_000, 2_000)),
-    "class_proposal": Use((7.1, 2.9), (60_000, 5_000)),
+    # Each request carries the part of the ontology near its passage, so what it
+    # reads grows with the ontology: 7.1 per token with about 700 classes, 13.2
+    # with 2,425 (prebuilt Finance smoke build, 121,000 document tokens).
+    "class_proposal": Use((4.6, 2.9), (60_000, 5_000), per_class=0.0035),
     "match_dedup": Use((2.1, 0.9), (20_000, 10_000)),
     "class_synonym_judge": Use((0.05, 0.02)),
     "classification_audit": Use((0.03, 0.02)),
@@ -76,9 +83,10 @@ TABLE_CLASSES = {"class_proposal": Use(once=(15_000, 5_000)), "match_dedup": Use
 QUESTION = {"question_parse": Use(once=(2_000, 500)), "answer_simple_qa": Use(once=(15_000, 1_500))}
 QUESTION_TABLES = {"table_query_select": Use(once=(90_000, 1_500))}
 
-# A prebuilt ontology's build: per kept class (assumed, not measured: about 40
-# classes per request, 1-2 sentences each; the copy check rewrites a few once).
-DESCRIBE = {"class_definition_writer": Use(once=(45, 75))}
+# A prebuilt ontology's build, per kept class: its line in the one synonym request,
+# and its description (measured: $0.05 for 187 classes, 40 per request).
+DESCRIBE = {"class_definition_writer": Use(once=(75, 65))}
+_CLASSES = 700  # of an ontology whose size is not known yet
 
 # The same text is more tokens for Claude, and its replies were longer.
 _PROVIDER = {"anthropic": (1.6, 1.2)}
@@ -101,7 +109,7 @@ def estimate(plan: dict[str, Any], items: list[dict[str, Any]], models: dict[str
 
     if expands and ok:
         part = tuple(t * s for t, s in zip(tokens, share, strict=True))
-        p.add("expand-ontology", SUMMARIES | CLASSES, part)
+        p.add("expand-ontology", SUMMARIES | CLASSES, part, classes=int(plan.get("source_classes") or _CLASSES))
         p.embed("expand-ontology", part, 1.5)
         if plan["pdf_tables"]:
             p.add("expand-ontology", PDF_TABLES, tuple(t * s for t, s in zip(pdf, share, strict=True)))
@@ -144,7 +152,7 @@ def _result(p: _Pricing, past: dict[str, float] | None) -> dict[str, Any]:
     for k, models_of in p.unknown.items():
         stages.setdefault(k, {"low": 0.0, "expected": 0.0, "high": 0.0})["unknown"] = sorted(models_of)
     return {"stages": stages, **{n: round(sum(s[n] for s in stages.values()), 2) for n in ("low", "expected", "high")},
-            "unknown": sorted(set().union(*p.unknown.values())), "rented": sorted(p.rented), "gpu_tokens": {k: [round(v) for v in t] for k, t in p.gpu_tokens.items()}, "from_past_runs": bool(past),
+            "unknown": sorted(set().union(*p.unknown.values())), "rented": sorted(p.rented), "gpu_tokens": {k: [round(v) for v in t] for k, t in p.gpu_tokens.items()}, "from_past_runs": bool(past), "calibration": CALIBRATION,
             "largest_request": {k: v for k, v in p.largest.items() if k in stages}}
 
 
@@ -161,7 +169,8 @@ class _Pricing:
         # never let that request go.
         self.largest: dict[str, dict[str, Any]] = {}
 
-    def add(self, stage: str, uses: dict[str, Use], tokens: tuple[float, ...] = (0, 0, 0), times: int = 1) -> None:
+    def add(self, stage: str, uses: dict[str, Use], tokens: tuple[float, ...] = (0, 0, 0), times: int = 1,
+            classes: int = _CLASSES) -> None:
         for task, use in uses.items():
             spec = self.tasks.get(task) or {}
             if not spec or spec.get("enabled") is False:
@@ -169,7 +178,7 @@ class _Pricing:
             read, written = _PROVIDER.get(spec.get("provider", ""), (1.0, 1.0))
             self._hold(stage, task, spec)
             self._charge(stage, task, str(spec.get("model")), [
-                (factor * times * (use.once[0] + use.per_token[0] * t) * read,
+                (factor * times * (use.once[0] + (use.per_token[0] + use.per_class * classes) * t) * read,
                  factor * times * (use.once[1] + use.per_token[1] * t) * written)
                 for t, factor in zip(tokens, (0.0 if use.cached else _LOW, 1.0, _HIGH), strict=True)])
 
@@ -225,12 +234,13 @@ def questions_in(testset: Path) -> int:
 def corrections(runs: list[dict[str, Any]]) -> dict[str, float]:
     """How much more or less each step really cost, from finished runs: rows of
     run id, stage, what it cost (`usd`) and what had been expected (`expected`).
-    A single odd run cannot move an estimate by more than half or double."""
+    A single odd run cannot move an estimate by more than half or double, and one
+    or two runs count for a third and two thirds of what three do."""
     seen: dict[str, list[float]] = {}
     for r in runs:
         if (r["expected"] or 0) >= 0.02 and r["usd"]:
             seen.setdefault(r["stage"], []).append(r["usd"] / r["expected"])
-    return {stage: min(2.0, max(0.5, median(v[:5]))) for stage, v in seen.items()}
+    return {stage: min(2.0, max(0.5, median(v[:5]))) ** (min(len(v), 3) / 3) for stage, v in seen.items()}
 
 
 def _up(usd: float) -> float:

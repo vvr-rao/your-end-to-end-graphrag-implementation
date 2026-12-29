@@ -37,6 +37,14 @@ core_links:
   - [https://www.omg.org/spec/Commons/DatesAndTimes/TemporalEntity, http://www.w3.org/2006/time#TemporalEntity]
   - [https://www.omg.org/spec/Commons/DatesAndTimes/TimeInstant, http://www.w3.org/2006/time#Instant]
   - [https://www.omg.org/spec/Commons/DatesAndTimes/TimeInterval, http://www.w3.org/2006/time#Interval]
+  # Same name, same thing. The duplicate judge called FIBO's side the broader one, and a core
+  # class never gains a parent, so without these the pairs stay apart.
+  - [https://spec.edmcouncil.org/fibo/ontology/FND/OwnershipAndControl/Ownership/Asset, https://veerla-ramrao.ai/ontology/domain-concepts#Asset]
+  - [https://spec.edmcouncil.org/fibo/ontology/FBC/DebtAndEquities/Debt/Debt, https://veerla-ramrao.ai/ontology/domain-concepts#Debt]
+  - [https://spec.edmcouncil.org/fibo/ontology/LOAN/LoansGeneral/Loans/Loan, https://veerla-ramrao.ai/ontology/domain-concepts#Loan]
+  - [https://spec.edmcouncil.org/fibo/ontology/SEC/Debt/Bonds/Bond, https://veerla-ramrao.ai/ontology/domain-concepts#Bond]
+  - [https://spec.edmcouncil.org/fibo/ontology/FND/Agreements/Agreements/Agreement, https://veerla-ramrao.ai/ontology/domain-concepts#Agreement]
+  - [https://spec.edmcouncil.org/fibo/ontology/FND/Accounting/CurrencyAmount/Price, https://veerla-ramrao.ai/ontology/domain-concepts#Price]
 
 # Building the expansion from a corpus (ingest start --build-prebuilt finance).
 build:
@@ -44,6 +52,30 @@ build:
   # A class from the filings is kept only when filings of at least this many
   # different companies support it (or it is in the core statement set).
   min_companies: 2
+  # ... and is not one sector's own term: those companies span this many sectors
+  # (`sector` in corpus.yaml), or the class sits under a finance or reporting parent.
+  min_sectors: 2
+  finance_parents:
+    # YEGI core: market, monetary or financial things (assets, liabilities, instruments);
+    # rules, standards and governance instruments; financial and reporting documents.
+    roots:
+      - https://veerla-ramrao.ai/ontology/domain-concepts#EconomicConcept
+      - https://veerla-ramrao.ai/ontology/domain-concepts#PolicyConcept
+      - https://veerla-ramrao.ai/ontology/domain-concepts#ReportingDocument
+    # YEGI concept areas a parent may belong to.
+    areas: [FinancialPerformance, FinancialPosition, FinancialReporting, FinancialRisk, FinancialInstruments,
+            FinancingAndCapitalManagement, InvestmentAndPortfolioManagement, Taxation, Valuation,
+            WorkingCapitalManagement, CashFlow]
+    # Statement items, and FIBO.
+    namespaces:
+      - https://veerla-ramrao.ai/ontology/finance#
+      - https://spec.edmcouncil.org/fibo/
+    # A parent named with one of these words.
+    words: [accounting, audit, auditing, financial, governance, hedge, impairment, profit, valuation]
+    # Not finance, though FIBO has it: any product or service a company sells.
+    except:
+      - https://spec.edmcouncil.org/fibo/ontology/FND/ProductsAndServices/ProductsAndServices/Product
+      - https://spec.edmcouncil.org/fibo/ontology/FND/ProductsAndServices/ProductsAndServices/Service
   target_classes: 300
   # Which company / exchange each corpus file comes from. A file not listed counts
   # as its own company; a folder entry covers every file under it.

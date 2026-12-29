@@ -1,12 +1,15 @@
 """Which classes of an expand-only run are generic enough for a prebuilt ontology.
 
-A class the expansion created is kept only when the filings of at least
-`build.min_companies` different companies proposed it (counted over every
-spelling that dedup merged into it). The core statement set is always in the
-ontology (it is part of the base); a created class that repeats one of its
-concepts or alternative names is not kept a second time.
-Labels that are not English, or that name a specific company, person or place
-(see copycheck.names), are dropped. Nothing here calls a model.
+Created classes whose labels differ only in spelling (US / UK, plural, possessive,
+spacing: spelling.py) are one class: the US spelling is its label, the others are
+its alternative names, and its companies are counted together, over every proposal
+dedup merged into them. It is kept when the filings of at least
+`build.min_companies` companies proposed it AND it is not one sector's own term:
+those companies span `build.min_sectors` sectors (`sector` in corpus.yaml), or it
+sits under a finance or reporting parent (`build.finance_parents`).
+A class that repeats the core statement set or a class of the base is not kept a
+second time. Labels that are not English, or that name a specific person, are
+dropped (companies: the name check, copycheck.py). Nothing here calls a model.
 """
 from __future__ import annotations
 
@@ -19,8 +22,12 @@ from pathlib import Path, PurePosixPath
 from typing import Any
 
 from backend.app.prebuilt.catalog import Prebuilt
+from backend.app.prebuilt.spelling import is_singular, spelling_key, us_label
+from backend.app.prebuilt.statements import statement_iris
 from backend.app.services.ontology_build_store import fold_key
+from backend.app.services.source_class_relations import OWL_THING, VRR_PREFIX, superclass_iris
 
+_WORD = re.compile(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+")
 _NON_LATIN = re.compile(r"[^\x00-\x7F\u00C0-\u024F\u2010-\u2019]")
 
 
@@ -42,6 +49,9 @@ class Verdict:
     sources: list[str] = field(default_factory=list)  # EDGAR / HKEX / company site
     kept: bool = False
     reason: str = ""
+    alternative_names: list[str] = field(default_factory=list)
+    sectors: list[str] = field(default_factory=list)
+    merged_into: str | None = None  # the class this one is another spelling, or a synonym, of
 
 
 def source_of(name: str, corpus: dict[str, Any]) -> Source | None:
@@ -69,11 +79,11 @@ def _final(label: str, renames: dict[str, str]) -> str:
     while (k := fold_key(label)) in renames and k not in seen:
         seen.add(k)
         label = renames[k]
-    return fold_key(label)
+    return label
 
 
 def proposers(folder: Path, corpus: dict[str, Any]) -> dict[str, set[str]]:
-    """{fold_key(final label): companies} from the run's class proposals."""
+    """{spelling_key(final label): companies} from the run's class proposals."""
     renames = _renames(folder)
     out: dict[str, set[str]] = defaultdict(set)
     audit = folder / "llm_audit.jsonl"
@@ -91,7 +101,7 @@ def proposers(folder: Path, corpus: dict[str, Any]) -> dict[str, set[str]]:
             payload = rec.get("payload") or {}
             for x in payload.get("MATCH NOT FOUND") or []:
                 if isinstance(x, dict) and x.get("LABEL"):
-                    out[_final(str(x["LABEL"]), renames)].add(src.company)
+                    out[spelling_key(_final(str(x["LABEL"]), renames))].add(src.company)
     return out
 
 
@@ -99,9 +109,56 @@ def _label(c: dict[str, Any]) -> str:
     return (c.get("labels") or [c.get("name") or ""])[0]
 
 
+def _parents(c: dict[str, Any]) -> list[str]:
+    """The addresses of a class's parents. merged.json stores each parent as a
+    record ({"kind": "entity", "iri": ...}), not as a plain address."""
+    return [i for i in superclass_iris(c) if i != OWL_THING]
+
+
 def _parent(c: dict[str, Any]) -> str | None:
-    sup = [s for s in c.get("superclasses") or [] if isinstance(s, str)]
-    return sup[0] if sup else None
+    return next(iter(_parents(c)), None)
+
+
+class FinanceParents:
+    """Whether a class sits under a finance or reporting parent, by the manifest's
+    `build.finance_parents`: `roots` (classes), `areas` (YEGI concept areas),
+    `namespaces` (of the base's classes), `words` (in a parent's label), without the
+    branches in `except` (FIBO's own Product, which a battery is)."""
+
+    def __init__(self, spec: dict[str, Any], by_iri: dict[str, dict[str, Any]], created: set[str]) -> None:
+        self.by_iri, self.created = by_iri, created
+        self.roots, self.areas = set(spec.get("roots") or []), set(spec.get("areas") or [])
+        self.namespaces = tuple(spec.get("namespaces") or [])
+        self.excluded, self.words = set(spec.get("except") or []), {w.lower() for w in spec.get("words") or []}
+
+    def _why(self, iri: str) -> bool:
+        c = self.by_iri.get(iri) or {}
+        if iri in self.roots or iri.rsplit("#", 1)[-1] in self.areas or self.words & {w.lower() for w in _WORD.findall(_label(c))}:
+            return True
+        # An expansion writes a new class into its parent's namespace: only the base's own count.
+        if iri not in self.created and self.namespaces and iri.startswith(self.namespaces):
+            return True
+        values = [str(v) for key, vals in (c.get("annotations") or {}).items() if key.endswith("#inConceptArea")
+                  for v in (vals if isinstance(vals, list) else [vals])]
+        return any(a in v for a in self.areas for v in values)
+
+    def of(self, iri: str) -> str | None:
+        """The label of the nearest such parent, else None."""
+        seen, level = {iri}, _parents(self.by_iri.get(iri) or {})
+        found = None
+        while level:
+            above: list[str] = []
+            for p in level:
+                if p in self.excluded:
+                    return None
+                if p in seen:
+                    continue
+                seen.add(p)
+                if found is None and self._why(p):
+                    found = _label(self.by_iri.get(p) or {}) or p
+                above += _parents(self.by_iri.get(p) or {})
+            level = above
+        return found
 
 
 def judge(folder: Path, p: Prebuilt, names: set[str] | None = None, reviewed: Path | None = None) -> list[Verdict]:
@@ -110,41 +167,75 @@ def judge(folder: Path, p: Prebuilt, names: set[str] | None = None, reviewed: Pa
     user changed it there (classes removed in the review are dropped)."""
     corpus = p.corpus()
     build = p.manifest.get("build") or {}
-    need = int(build.get("min_companies", 2))
+    need, need_sectors = int(build.get("min_companies", 2)), int(build.get("min_sectors", 1))
     target = int(build.get("target_classes") or 0)
     classes = json.loads(((reviewed or folder) / "merged.json").read_text(encoding="utf-8"))["classes_dict"]
     by_iri = {c.get("iri", k): c for k, c in classes.items()}
     created = json.loads((folder / "stats.json").read_text(encoding="utf-8")).get("created_classes") or []
-    statement_keys = {fold_key(n): c["label"] for c in p.statements().get("concepts") or []
+    new = set(created)
+    iris = statement_iris(p)
+    statement_keys = {spelling_key(n): (c["label"], iris[c["id"]]) for c in p.statements().get("concepts") or []
                       for n in [c["label"], *(c.get("alternative_names") or [])]}
+    base_keys: dict[str, tuple[str, str]] = {}
+    for iri in sorted(by_iri, key=lambda i: (not i.startswith(VRR_PREFIX), i)):  # YEGI's own first
+        if iri not in new and iri != OWL_THING:
+            base_keys.setdefault(spelling_key(_label(by_iri[iri])), (_label(by_iri[iri]), iri))
     support = proposers(folder, corpus)
-    source_kind = {f["company"]: f["source"] for f in corpus.get("files") or []} | {
-        f["company"]: f["source"] for f in corpus.get("folders") or []}
-    folded_names = {fold_key(n) for n in names or set()}
+    listed = [*(corpus.get("files") or []), *(corpus.get("folders") or [])]
+    source_kind = {f["company"]: f["source"] for f in listed}
+    sector_of = {f["company"]: f["sector"] for f in listed if f.get("sector")}
+    folded_names = {spelling_key(n) for n in names or set()}
+    finance = FinanceParents(build.get("finance_parents") or {}, by_iri, new)
     out: list[Verdict] = []
+    groups: dict[str, list[Verdict]] = defaultdict(list)
     for iri in created:
         c = by_iri.get(iri)
         if c is None:
             out.append(Verdict(iri, iri.rsplit("#", 1)[-1].rsplit("/", 1)[-1], None, reason="removed in the review"))
             continue
-        label = _label(c)
-        companies = sorted(support.get(fold_key(label), set()))
-        v = Verdict(iri, label, _parent(c), companies, sorted({source_kind.get(x, "unknown") for x in companies}))
-        if _NON_LATIN.search(label):
-            v.reason = "not English"
-        elif fold_key(label) in folded_names:
-            v.reason = "names a specific company, person or place"
-        elif fold_key(label) in statement_keys:  # its name becomes that concept's (it already is one)
-            v.reason = f"already in the core statement set as '{statement_keys[fold_key(label)]}'"
-        elif len(companies) >= need:
-            v.kept, v.reason = True, f"proposed from {len(companies)} companies' filings"
-        else:
-            v.reason = (f"proposed from {len(companies)} company's filings (needs {need})" if companies
-                        else "no proposal found for it in the filings")
+        v = Verdict(iri, _label(c), _parent(c))
         out.append(v)
+        if _NON_LATIN.search(v.label):
+            v.reason = "not English"
+        else:
+            groups[spelling_key(v.label)].append(v)
+    for key, members in groups.items():
+        # The class the group keeps: one already in US spelling, then a singular one.
+        members.sort(key=lambda v: (us_label(v.label) != v.label, not is_singular(v.label), v.label))
+        v = members[0]
+        spellings = [m.label for m in members]
+        v.label = us_label(v.label)
+        v.alternative_names = [x for x in dict.fromkeys(spellings) if x != v.label]
+        v.companies = sorted(support.get(key, set()))
+        v.sources = sorted({source_kind.get(x, "unknown") for x in v.companies})
+        v.sectors = sorted({sector_of[x] for x in v.companies if x in sector_of})
+        for other in members[1:]:
+            other.companies, other.merged_into = v.companies, v.iri
+            other.reason = f"another spelling of '{v.label}'"
+        if key in folded_names:
+            v.reason = "names a specific person"
+        elif key in statement_keys:  # its name becomes that concept's (it already is one)
+            v.reason = f"already in the core statement set as '{statement_keys[key][0]}'"
+            v.merged_into = statement_keys[key][1]
+        elif key in base_keys:
+            v.reason = f"already in the base as '{base_keys[key][0]}'"
+            v.merged_into = base_keys[key][1]
+        elif len(v.companies) < need:
+            v.reason = (f"proposed from {len(v.companies)} company's filings (needs {need})" if v.companies
+                        else "no proposal found for it in the filings")
+        else:
+            under = next(filter(None, (finance.of(m.iri) for m in members)), None)
+            n = f"proposed from {len(v.companies)} companies' filings"
+            if len(v.sectors) >= need_sectors:
+                v.kept, v.reason = True, f"{n}, {len(v.sectors)} sectors"
+            elif under:
+                v.kept, v.reason = True, f"{n}, one sector, under the finance parent '{under}'"
+            else:
+                v.reason = (f"one sector only ({', '.join(v.sectors) or 'not listed'}), and not under a finance or "
+                            "reporting parent")
     if target:
         _cap(out, target)
-    _reparent(out, by_iri)
+    reparent(out, by_iri)
     return out
 
 
@@ -159,20 +250,36 @@ def _cap(verdicts: list[Verdict], target: int) -> None:
         v.kept, v.reason = False, f"over the target of {target} classes (proposed from {len(v.companies)} companies)"
 
 
-def _reparent(verdicts: list[Verdict], by_iri: dict[str, dict[str, Any]]) -> None:
-    """A kept class under a dropped one moves up to the nearest class that stays."""
-    dropped = {v.iri for v in verdicts if not v.kept}
+def reparent(verdicts: list[Verdict], by_iri: dict[str, dict[str, Any]]) -> None:
+    """A kept class under a dropped one moves up to the nearest class that stays;
+    under one merged into another class, it moves to that class."""
+    by_verdict = {v.iri: v for v in verdicts}
     for v in verdicts:
-        seen: set[str] = set()
-        while v.kept and v.parent in dropped and v.parent not in seen:
-            seen.add(v.parent)
-            v.parent = _parent(by_iri.get(v.parent) or {})
+        seen = {v.iri}
+        while v.kept and v.parent and (v.parent in seen or (up := by_verdict.get(v.parent)) and not up.kept):
+            here = v.parent
+            up = by_verdict.get(here)
+            target = up.merged_into if up else None
+            if here not in seen and target and target not in seen:
+                v.parent = target
+            else:
+                above = [x for x in _parents(by_iri.get(here) or {}) if x not in seen and x != here]
+                v.parent = above[0] if above else None
+            seen.add(here)
+    for v in verdicts:  # a merge can turn a parent into its own descendant: leave that class at the top
+        chain, up = {v.iri}, v
+        while v.kept and up and up.parent:
+            if up.parent in chain:
+                v.parent = None
+                break
+            chain.add(up.parent)
+            up = by_verdict.get(up.parent)
 
 
 def summary(verdicts: list[Verdict]) -> dict[str, Any]:
     reasons: dict[str, int] = defaultdict(int)
     for v in verdicts:
-        key = re.sub(r"\(.*\)|\d+", "#", v.reason) if not v.kept else "kept: " + re.sub(r"\d+", "#", v.reason)
+        key = re.sub(r"\(.*\)| '.*'|\d+", "#", v.reason) if not v.kept else "kept: " + re.sub(r" '.*'|\d+", "#", v.reason)
         reasons[key] += 1
     return {"created": len(verdicts), "kept": sum(v.kept for v in verdicts),
             "dropped": sum(not v.kept for v in verdicts), "reasons": dict(sorted(reasons.items()))}

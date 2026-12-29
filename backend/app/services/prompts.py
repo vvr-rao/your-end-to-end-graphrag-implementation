@@ -451,6 +451,25 @@ def class_identification_and_expansion(
     return system, user
 
 
+def match_dedup_omitted(proposals: list[dict[str, Any]], kept: list[dict[str, Any]]) -> tuple[str, str]:
+    """Stage 3, second look: proposed classes the dedup reply left out without
+    saying why. Only a named merge removes one; every other stays."""
+    system = (
+        "You are deduplicating proposed ontology classes. PROPOSALS are new classes; KEPT are classes already "
+        "accepted that look similar. For each proposal that is the SAME concept as a KEPT class or as another "
+        "proposal (another spelling, singular/plural, word order, abbreviation or exact synonym), name the one "
+        "it merges into. A narrower, broader or merely related class is NOT the same concept: do not list it. "
+        "A proposal you do not list stays a class of its own.\n"
+        'Return ONLY one JSON object: {"merges": [{"id": "P3", "into": "K12"}, {"id": "P5", "into": "P4"}]}, '
+        'or {"merges": []}.'
+    )
+
+    def rows(prefix: str, items: list[dict[str, Any]]) -> str:
+        return "\n".join(f"{prefix}{n}. {x.get('LABEL')}: {' '.join(str(x.get('DESCRIPTION') or '').split()[:30])}"
+                         for n, x in enumerate(items, 1))
+    return system, f"PROPOSALS:\n{rows('P', proposals)}\n\nKEPT:\n{rows('K', kept)}"
+
+
 def match_dedup(
     batch: dict[str, Any], existing_concepts: list[str] | None = None
 ) -> tuple[str, str]:

@@ -996,7 +996,7 @@ uv run python -m backend.app.cli ingest start --documents path/to/docs --structu
 | `ingest status [RUN]` | The runs, or the steps, results and spending of one |
 | `ingest approve [RUN]` | Approve what the run waits for: the ontology, the chosen subset, the test run, a long pause. Changes saved in Protégé are found; `--apply-edits` applies them |
 | `ingest reject-test [RUN]` | Reject the test run's results: they are discarded and the test runs again (change the run's settings first if you want it different) |
-| `ingest resume [RUN]` | Continue after a pause, an error or a kill. `--max-cost-usd` sets a new limit for the whole run |
+| `ingest resume [RUN]` | Continue after a pause, an error or a kill. `--max-cost-usd` sets a new limit for the whole run. `--redo-prebuilt`: for a prebuilt ontology's build waiting at `review-prebuilt`, filter, describe (paid) and check its classes again from the saved expansion |
 | `ingest resolve [RUN]` | Requests whose reply never came: say whether the provider billed them |
 | `ingest preview-again --outlier-sigma 1.5` | Choose the subset again before approving it |
 | `ingest pause`, `ingest cancel` | Stop after the replies being written, or end the run and remove its copy |

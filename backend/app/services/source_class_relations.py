@@ -62,6 +62,7 @@ DEFAULT_CORE_PRIORITY: tuple[str, ...] = (
     "skos.rdf",
 )
 
+SKOS_DEFINITION = "http://www.w3.org/2004/02/skos/core#definition"
 RELATIONS = ("equivalent", "a_subclass_of_b", "b_subclass_of_a", "overlap", "different")
 
 
@@ -125,6 +126,9 @@ def class_description(rec: dict[str, Any], limit: int = 240) -> str:
                     break
             if text:
                 break
+    if not text:  # FIBO and Commons define their classes with skos:definition only
+        text = next((v.strip() for v in (rec.get("annotations") or {}).get(SKOS_DEFINITION) or []
+                     if isinstance(v, str) and v.strip()), "")
     return (text or "")[:limit]
 
 

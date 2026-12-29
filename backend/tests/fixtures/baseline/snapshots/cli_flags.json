@@ -2133,6 +2133,13 @@
       "nargs": "0",
       "required": false
      },
+     "--redo-prebuilt": {
+      "action": "StoreTrueAction",
+      "choices": null,
+      "default": "False",
+      "nargs": "0",
+      "required": false
+     },
      "--removed-class": {
       "action": "AppendAction",
       "choices": null,

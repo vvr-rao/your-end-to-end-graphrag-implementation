@@ -4,7 +4,7 @@ A label or description fails when it shares a run of `WORDS` words with the
 text of any corpus document or with a US GAAP / IFRS label or definition
 (the SEC concepts files), or when the label is the name of a company or person
 (GLEIF legal and other names, the company crosswalk, the corpus's companies,
-and the instances the run found in the documents). Free: no model calls.
+and the people the run found in the documents). Free: no model calls.
 Shingles are kept as 64-bit hashes, so memory stays small.
 """
 from __future__ import annotations
@@ -108,12 +108,22 @@ def build_index(documents: list[Path], manifest: dict[str, Any], corpus: dict[st
     return idx
 
 
-def instance_names(merged_json: Path) -> list[str]:
-    """The named things the run found in the documents (its instances)."""
+def person_names(merged_json: Path) -> list[str]:
+    """The people the run found in the documents: its instances typed as a Person.
+    Other instances are not names to refuse: the model also labels things with
+    ordinary words ('par value', 'building', 'common stock')."""
+    from backend.app.services.source_class_relations import _ref_iri, ancestors
+
     data = json.loads(merged_json.read_text(encoding="utf-8"))
-    out = []
+    classes = {c.get("iri", k): c for k, c in data["classes_dict"].items()}
+
+    def person(iri: str | None) -> bool:
+        return bool(iri) and any(re.split(r"[#/]", x)[-1] == "Person" for x in (iri, *ancestors(classes, iri)))
+
+    out: list[str] = []
     for inst in (data.get("instances_dict") or {}).values():
-        out.extend(inst.get("labels") or [inst.get("name") or ""])
+        if any(person(_ref_iri(t)) for t in inst.get("types") or []):
+            out.extend(inst.get("labels") or [inst.get("name") or ""])
     return [x for x in out if x]
 
 

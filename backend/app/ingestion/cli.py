@@ -30,7 +30,7 @@ from backend.app.ingestion import cli_skill, concurrency, databases, estimates, 
 from backend.app.ingestion.control import Control, IngestError, LeaseLost, cost_figures, cost_text, new_run_id
 from backend.app.ingestion.engine import ONTOLOGY_REVIEWS, Engine, cancel, roll_back, settings_for_runs
 from backend.app.ingestion.gpu_steps import gpu_plan
-from backend.app.ingestion.stages import classes_in, stage_names, statistics_lines
+from backend.app.ingestion.stages import PREBUILT_STEPS, classes_in, stage_names, statistics_lines
 from backend.app.services.prices import is_rented, without_price
 
 NEEDS_USER, FAILED = 3, 1
@@ -67,6 +67,9 @@ def add_parser(sub: Any) -> None:
                                 "content.")
             a.add_argument("--removed-class", action="append", metavar="ADDRESS=CHOICE",
                            help="What to do with a class that is in use but no longer in the ontology; see db-init --help.")
+            a.add_argument("--redo-prebuilt", action="store_true",
+                           help="For a prebuilt ontology's build waiting at review-prebuilt: filter, describe (paid) and "
+                                "check its classes again from the saved expansion, then wait for the review again.")
         if name == "resolve":
             billed = a.add_mutually_exclusive_group()
             billed.add_argument("--charged", action="store_true", help="They were billed: count them as spent.")
@@ -333,7 +336,7 @@ async def _start(args: argparse.Namespace) -> int:
         "testset": str(args.testset.resolve()) if args.testset else None, "max_cost_usd": cap,
         "accept_ontologies": args.accept_ontologies, "output": str((args.output_dir / f"run-{run_id}").resolve()),
         "server": _server_limits(config) if decisions.values.get("where") == rules.SERVER else None,
-        "prebuilt_target_classes": _prebuilt_target(ontology)}
+        "prebuilt_target_classes": _prebuilt_target(ontology), "source_classes": facts.source_classes}
     names = stage_names(plan)
     try:
         plan["estimate"] = estimates.estimate(plan, items, settings.models_config, await _past_costs(args.dry_run))
@@ -469,7 +472,7 @@ async def _past_costs(look_only: bool) -> dict[str, float]:
     control = None
     try:
         control = await Control.open(create=not look_only)
-        return estimates.corrections(await control.past_costs())
+        return estimates.corrections(await control.past_costs(estimates.CALIBRATION))
     except Exception:
         if look_only:  # nothing is stored for a look at the plan, so the tables may not be there yet
             return {}
@@ -878,6 +881,9 @@ def _unfinished(run: dict[str, Any]) -> None:
 async def _resume(args: argparse.Namespace) -> int:
     async def use(control: Control, run: dict[str, Any]) -> int:
         _unfinished(run)
+        if args.redo_prebuilt and (run["status"] != "awaiting user" or run["leased"]
+                                   or (run["problem"] or {}).get("stage") != "review-prebuilt"):
+            raise IngestError(f"Run {run['id']} is not waiting at review-prebuilt ({run['status']}).")
         own = Path(run["folder"]) / "models.yaml"  # the models the run started with
         models = (yaml.safe_load(own.read_text(encoding="utf-8")) or {}) if own.exists() else \
             get_settings().models_config
@@ -898,6 +904,11 @@ async def _resume(args: argparse.Namespace) -> int:
                     await control.event(run["id"], "decision", f"the {kind} folder {folder} was accepted on another "
                                                                "device: the files it is recognised by are the same")
         await control.update(run["id"], plan=plan)
+        if args.redo_prebuilt:
+            for name in PREBUILT_STEPS[:PREBUILT_STEPS.index("review-prebuilt") + 1]:
+                await control.end_stage(run["id"], name, "pending")
+            await control.event(run["id"], "decision", "the prebuilt ontology's filter, descriptions and checks run "
+                                                       "again from the saved expansion")
         return await _work(control, run["id"])
 
     return await _with_run(args, use)

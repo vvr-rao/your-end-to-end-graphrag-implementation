@@ -1,7 +1,8 @@
 """The steps that turn an expand-only run into a prebuilt ontology's additions.
 
-1. generalize: keep the generic classes (support.py); write kept.json / dropped.json.
-2. describe:   write fresh descriptions for the kept classes (paid, describe.py).
+1. generalize: keep the generic classes (support.py); write verdicts.json and classes.md.
+2. describe:   merge synonyms among the kept classes (one request), then write fresh
+               descriptions for them (paid, describe.py).
 3. check:      the copy and name check (copycheck.py); a failed class is
                described once more, then dropped; writes additions.owl with the
                ontology-level provenance, and the kept / dropped lists.
@@ -20,13 +21,14 @@ from pathlib import Path
 from typing import Any
 
 import yaml
-from rdflib import OWL, RDF, RDFS, Graph, Literal, Namespace, URIRef
+from rdflib import OWL, RDF, RDFS, SKOS, Graph, Literal, Namespace, URIRef
 from rdflib.namespace import DCTERMS, XSD
 
 from backend.app.core.files import atomic_write_json
 from backend.app.prebuilt import copycheck, describe, statements, support
 from backend.app.prebuilt.catalog import ADDITIONS, FIN_NS, Prebuilt
 from backend.app.prebuilt.statements import FILINGS, _declare_annotations
+from backend.app.services.source_class_relations import ancestors
 
 PROV = Namespace("http://www.w3.org/ns/prov#")
 FIN = Namespace(FIN_NS)
@@ -40,19 +42,44 @@ def _read(path: Path) -> Any:
 def generalize(p: Prebuilt, expanded: Path, out: Path, reviewed: Path | None = None) -> dict[str, Any]:
     out.mkdir(parents=True, exist_ok=True)
     reviewed = reviewed or expanded
-    names = copycheck.instance_names(reviewed / "merged.json")
+    names = copycheck.person_names(reviewed / "merged.json")
     verdicts = support.judge(expanded, p, names=set(names), reviewed=reviewed)
     atomic_write_json(out / "verdicts.json", [asdict(v) for v in verdicts])
     s = support.summary(verdicts)
     atomic_write_json(out / "generalize.json", s | {"expanded": str(expanded), "reviewed": str(reviewed)})
-    return s | {"duplicates": duplicates_report(p, expanded, reviewed, out)}
+    rows = [asdict(v) for v in verdicts]
+    _lists(out, rows, {}, _labels(reviewed, rows))
+    gone = {v.iri for v in verdicts if not v.kept}
+    return s | {"duplicates": duplicates_report(p, expanded, reviewed, out, gone)}
 
 
-def duplicates_report(p: Prebuilt, expanded: Path, reviewed: Path, out: Path) -> dict[str, Any]:
+def _why_unlinked(p: Prebuilt, rel: dict[str, Any]) -> Any:
+    """For a pair of classes, why the expand-only run did not link them."""
+    judged = {frozenset((j.get("a"), j.get("b"))): j for j in rel.get("judged") or []}
+    refused = {frozenset((r.get("child"), r.get("parent"))): r.get("reason") for r in rel.get("subclass_refused") or []}
+    linked = {frozenset(x) for x in p.manifest.get("core_links") or []}
+
+    def why(a: str, b: str) -> str:
+        pair = frozenset((a, b))
+        if pair in linked:
+            return "linked in the manifest (core_links) since this run: the next build has the link"
+        j = judged.get(pair)
+        if j is None:
+            return "not judged"
+        said = {"a_subclass_of_b": "judged narrower / broader", "b_subclass_of_a": "judged narrower / broader"}.get(
+            j["relation"], f"judged {j['relation']}")
+        return (said + (f", refused: {refused[pair]}" if refused.get(pair) else "")
+                + (f" ({j['reason']})" if j.get("reason") else "")).replace("|", "/")
+    return why
+
+
+def duplicates_report(p: Prebuilt, expanded: Path, reviewed: Path, out: Path,
+                      dropped: set[str] = frozenset()) -> dict[str, Any]:  # type: ignore[assignment]
     """How look-alike classes across the source ontologies were handled, for the
     review: the pairs found and judged (from the expand-only run's
     source_class_relations.json), the primary of every group with a core statement
-    set class, and the same-name classes in two source ontologies left unlinked.
+    set class, and the same-name classes in two source ontologies left unlinked,
+    with the reason (without the classes the filter `dropped`).
     Writes duplicates.md; returns the counts."""
     from backend.app.prebuilt import statements as st
     from backend.app.services import source_class_relations as scr
@@ -74,7 +101,7 @@ def duplicates_report(p: Prebuilt, expanded: Path, reviewed: Path, out: Path) ->
     src = scr.source_groups(classes)
     by_key: dict[str, list[str]] = {}
     for iri, c in classes.items():
-        if iri != scr.OWL_THING and isinstance(c, dict):
+        if iri != scr.OWL_THING and iri not in dropped and isinstance(c, dict):
             by_key.setdefault(scr.norm_key(scr.class_label(iri, c)), []).append(iri)
     anc: dict[str, set[str]] = {}
     left: list[tuple[str, str, str]] = []
@@ -108,15 +135,21 @@ def duplicates_report(p: Prebuilt, expanded: Path, reviewed: Path, out: Path) ->
     for g in with_statements:
         lines.append(f"| {g['primary']} | " + "; ".join(f"{m['label']} ({m['iri']})" for m in g["members"]) + " |")
     lines += ["", f"## Same name, two source ontologies, not linked ({len(left)})", "",
-              "| Label | Class | Class |", "|---|---|---|"]
-    lines += [f"| {label} | {a} | {b} |" for label, a, b in left]
+              "| Label | Class | Class | Why |", "|---|---|---|---|"]
+    why = _why_unlinked(p, rel)
+    lines += [f"| {label} | {a} | {b} | {why(a, b)} |" for label, a, b in left]
     (out / "duplicates.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
     return counts
 
 
-def _labels(expanded: Path) -> dict[str, str]:
-    classes = _read(expanded / "merged.json")["classes_dict"]
-    return {c.get("iri", k): (c.get("labels") or [c.get("name") or k])[0] for k, c in classes.items()}
+def _classes(folder: Path) -> dict[str, dict[str, Any]]:
+    return {c.get("iri", k): c for k, c in _read(folder / "merged.json")["classes_dict"].items()}
+
+
+def _labels(expanded: Path, verdicts: list[dict[str, Any]] = ()) -> dict[str, str]:  # type: ignore[assignment]
+    """{iri: label}; a kept class has the label its verdict gave it (US spelling)."""
+    return {i: (c.get("labels") or [c.get("name") or i])[0] for i, c in _classes(expanded).items()} | {
+        v["iri"]: v["label"] for v in verdicts if v["kept"]}
 
 
 def _items(verdicts: list[dict[str, Any]], labels: dict[str, str]) -> list[dict[str, str]]:
@@ -124,15 +157,59 @@ def _items(verdicts: list[dict[str, Any]], labels: dict[str, str]) -> list[dict[
             for v in verdicts if v["kept"]]
 
 
+def merge_synonyms(verdicts: list[support.Verdict], groups: list[list[str]],
+                   by_iri: dict[str, dict[str, Any]]) -> int:
+    """Each group becomes one class: the most widely supported one, with the other
+    names as its alternative names and everyone's companies. A class is never
+    merged into its own ancestor or descendant. Returns how many were merged."""
+    by_id = {v.iri: v for v in verdicts}
+    merged = 0
+    for g in groups:
+        members = sorted((v for i in g if (v := by_id.get(i)) and v.kept),
+                         key=lambda v: (-len(v.sectors), -len(v.companies), len(v.label), v.label))
+        for v in members[1:]:
+            top = members[0]
+            if v.iri in ancestors(by_iri, top.iri) or top.iri in ancestors(by_iri, v.iri):
+                continue
+            top.alternative_names = [x for x in dict.fromkeys([*top.alternative_names, v.label, *v.alternative_names])
+                                     if x != top.label]
+            top.companies = sorted({*top.companies, *v.companies})
+            top.sources, top.sectors = sorted({*top.sources, *v.sources}), sorted({*top.sectors, *v.sectors})
+            v.kept, v.reason, v.merged_into = False, f"a synonym of '{top.label}'", top.iri
+            merged += 1
+    if merged:
+        support.reparent(verdicts, by_iri)
+    return merged
+
+
 async def describe_kept(router: Any, out: Path, concurrency: int = 1) -> dict[str, Any]:
-    verdicts = _read(out / "verdicts.json")
-    labels = _labels(Path(_read(out / "generalize.json")["reviewed"]))
-    items = _items(verdicts, labels)
+    folder = Path(_read(out / "generalize.json")["reviewed"])
+    objs = [support.Verdict(**v) for v in _read(out / "verdicts.json")]
+    kept = {v.iri for v in objs if v.kept}
+    path = out / "synonyms.json"
+    saved = _read(path) if path.is_file() else {}
+    if not kept <= set(saved.get("asked") or []):
+        rows = [asdict(v) for v in objs]
+        groups = await describe.synonyms(router, _items(rows, _labels(folder, rows)))
+        if groups is None:
+            print("[prebuilt] the synonym reply could not be read: no classes were merged as synonyms")
+            groups = []
+        saved = {"asked": sorted(kept), "groups": groups}
+        atomic_write_json(path, saved)
+    merged = merge_synonyms(objs, saved["groups"], _classes(folder))
+    verdicts = [asdict(v) for v in objs]
+    atomic_write_json(out / "verdicts.json", verdicts)
+    items = _items(verdicts, _labels(folder, verdicts))
+    # A description is reused only for the same name under the same parent.
+    basis = {x["id"]: [x["label"], x["parent"]] for x in items}
+    was = _read(out / "described_as.json") if (out / "described_as.json").is_file() else {}
     done = _read(out / "descriptions.json") if (out / "descriptions.json").is_file() else {}
+    done = {i: text for i, text in done.items() if i in basis and was.get(i) == basis[i]}
     todo = [x for x in items if x["id"] not in done]
     done |= await describe.write(router, todo, concurrency=concurrency)
     atomic_write_json(out / "descriptions.json", done)
-    return {"kept": len(items), "described": sum(1 for x in items if x["id"] in done)}
+    atomic_write_json(out / "described_as.json", {i: basis[i] for i in done})
+    return {"kept": len(items), "described": sum(1 for x in items if x["id"] in done), "synonyms_merged": merged}
 
 
 async def check(p: Prebuilt, router: Any, out: Path, documents: list[Path], concurrency: int = 1,
@@ -141,8 +218,8 @@ async def check(p: Prebuilt, router: Any, out: Path, documents: list[Path], conc
     expanded = Path(gen["reviewed"])
     verdicts = _read(out / "verdicts.json")
     descriptions: dict[str, str] = _read(out / "descriptions.json")
-    labels = _labels(expanded)
-    idx = copycheck.build_index(documents, p.manifest, p.corpus(), copycheck.instance_names(expanded / "merged.json"),
+    labels = _labels(expanded, verdicts)
+    idx = copycheck.build_index(documents, p.manifest, p.corpus(), copycheck.person_names(expanded / "merged.json"),
                                  check_root)
     failed = {v["iri"]: why for v in verdicts if v["kept"]
               if (why := copycheck.problem(idx, v["label"], descriptions.get(v["iri"], "")))}
@@ -162,16 +239,16 @@ async def check(p: Prebuilt, router: Any, out: Path, documents: list[Path], conc
             v["kept"], v["reason"] = False, f"failed the copy check: {failed[v['iri']]}"
         elif not descriptions.get(v["iri"]):
             v["kept"], v["reason"] = False, "no description could be written for it"
+        v["alternative_names"] = [x for x in v.get("alternative_names") or [] if not copycheck.problem(idx, x, "")]
     # A kept class under one the check dropped moves up, as in generalize.
-    classes = _read(expanded / "merged.json")["classes_dict"]
     objs = [support.Verdict(**v) for v in verdicts]
-    support._reparent(objs, {c.get("iri", k): c for k, c in classes.items()})
+    support.reparent(objs, _classes(expanded))
     verdicts = [asdict(v) for v in objs]
     atomic_write_json(out / "verdicts.json", verdicts)
     path = write_additions(p, out, verdicts, descriptions, labels, gen, documents)
     _final_gate(idx, path, {v["iri"] for v in verdicts if v["kept"]})
     kept = [v for v in verdicts if v["kept"]]
-    _lists(out, verdicts, descriptions)
+    _lists(out, verdicts, descriptions, labels)
     return {"kept": len(kept), "dropped": len(verdicts) - len(kept), "copy_check_failed": len(failed),
             "texts_indexed": idx.texts, "names_indexed": len(idx.names)}
 
@@ -189,19 +266,23 @@ def _final_gate(idx: copycheck.Index, path: Path, kept: set[str]) -> None:
         raise RuntimeError(f"{path.name} holds classes that were not kept: {sorted(extra)[:5]}")
     for cls in classes:
         label = str(g.value(URIRef(cls), RDFS.label) or "")
+        for alt in g.objects(URIRef(cls), SKOS.altLabel):
+            if why := copycheck.problem(idx, str(alt), ""):
+                raise RuntimeError(f"{path.name}: {alt} fails the copy check after the build: {why}")
         for text in g.objects(URIRef(cls), RDFS.comment):
             if why := copycheck.problem(idx, label, str(text)):
                 raise RuntimeError(f"{path.name}: {label} fails the copy check after the build: {why}")
 
 
-def _lists(out: Path, verdicts: list[dict[str, Any]], descriptions: dict[str, str]) -> None:
+def _lists(out: Path, verdicts: list[dict[str, Any]], descriptions: dict[str, str], labels: dict[str, str]) -> None:
     kept = sorted((v for v in verdicts if v["kept"]), key=lambda v: v["label"].lower())
     dropped = sorted((v for v in verdicts if not v["kept"]), key=lambda v: (v["reason"], v["label"].lower()))
-    lines = [f"# Kept classes ({len(kept)})", "", "| Class | Companies | Sources | Description |", "|---|---|---|---|"]
-    lines += [f"| {v['label']} | {len(v['companies'])} | {', '.join(v['sources'])} | "
+    lines = [f"# Kept classes ({len(kept)})", "", "| Class | Other names | Parent | Companies | Sectors | Why kept | Description |", "|---|---|---|---|---|---|---|"]
+    lines += [f"| {v['label']} | {', '.join(v.get('alternative_names') or [])} | {labels.get(v['parent'] or '', '')} | "
+              f"{', '.join(v['companies'])} | {', '.join(v.get('sectors') or [])} | {v['reason']} | "
               f"{descriptions.get(v['iri'], '')} |" for v in kept]
-    lines += ["", f"# Dropped classes ({len(dropped)})", "", "| Class | Why |", "|---|---|"]
-    lines += [f"| {v['label']} | {v['reason']} |" for v in dropped]
+    lines += ["", f"# Dropped classes ({len(dropped)})", "", "| Class | Why | Companies |", "|---|---|---|"]
+    lines += [f"| {v['label']} | {v['reason']} | {', '.join(v['companies'])} |" for v in dropped]
     (out / "classes.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
@@ -262,7 +343,7 @@ def write_additions(p: Prebuilt, out: Path, verdicts: list[dict[str, Any]], desc
         f"Classes added to the base by YEGI from {c['filings']} financial filings of {c['companies']} companies "
         f"({', '.join(c['sources'])}; {', '.join(c['filing_types'])}; {', '.join(c['years'])}). Method: "
         f"{prov['method']}. A class is kept only when the filings of at least "
-        f"{(p.manifest.get('build') or {}).get('min_companies', 2)} companies proposed it. Names and "
+        f"{(p.manifest.get('build') or {}).get('min_companies', 2)} companies, of different sectors or under a finance or reporting parent, proposed it. Names and "
         "descriptions are written new; no text, figures or names from the filings are included. Checked "
         f"against: {'; '.join(prov['checks'])}. Models: {', '.join(prov['models']) or 'see the manifest'}. "
         f"YEGI {prov['yegi_version']}, {prov['date']}.", lang="en")))
@@ -279,6 +360,8 @@ def write_additions(p: Prebuilt, out: Path, verdicts: list[dict[str, Any]], desc
         g.add((cls, RDF.type, OWL.Class))
         g.add((cls, RDFS.label, Literal(v["label"], lang="en")))
         g.add((cls, RDFS.comment, Literal(descriptions[v["iri"]], lang="en")))
+        for alt in v.get("alternative_names") or []:
+            g.add((cls, SKOS.altLabel, Literal(alt, lang="en")))
         if v.get("parent"):
             g.add((cls, RDFS.subClassOf, URIRef(v["parent"])))
         g.add((cls, FIN.origin, Literal(FILINGS)))
