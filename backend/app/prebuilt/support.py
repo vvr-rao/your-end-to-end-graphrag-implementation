@@ -5,8 +5,9 @@ spacing: spelling.py) are one class: the US spelling is its label, the others ar
 its alternative names, and its companies are counted together, over every proposal
 dedup merged into them. It is kept when the filings of at least
 `build.min_companies` companies proposed it AND it is a finance or business
-concept: filings report it as a US GAAP or IFRS concept (ReportedConcepts), or it
-sits under a finance, reporting or business-entity parent (`build.finance_parents`).
+concept: it sits under a finance, reporting or business-entity parent
+(`build.finance_parents`), filings report it as a US GAAP or IFRS concept
+(ReportedConcepts), or its own name holds a finance word (`build.finance_names`).
 How many sectors those companies span (`sector` in corpus.yaml) is shown, not judged.
 A class that repeats the core statement set or a class of the base is not kept a
 second time. Labels that are not English, or that name a specific person, are
@@ -181,6 +182,13 @@ class ReportedConcepts:
         return bool(words) and (run in self._all if len(words) > 1 else run in self._runs)
 
 
+def finance_word(label: str, names: Iterable[str]) -> str | None:
+    """The first of `names` (words or phrases) that `label` holds as whole words:
+    'lease' is in LeaseAgreement, not in Release; spelling and plurals do not matter."""
+    run = " ".join(["", *spelling_words(label), ""])
+    return next((n for n in names if " ".join(["", *spelling_words(n), ""]) in run), None)
+
+
 def judge(folder: Path, p: Prebuilt, names: set[str] | None = None, reviewed: Path | None = None,
           reported: ReportedConcepts | None = None) -> list[Verdict]:
     """A verdict for every class the expansion created (stats.json created_classes).
@@ -251,9 +259,12 @@ def judge(folder: Path, p: Prebuilt, names: set[str] | None = None, reviewed: Pa
                 v.kept, v.reason = True, f"{n}, under the finance or business parent '{under}'"
             elif reported and any(x in reported for x in [v.label, *v.alternative_names]):
                 v.kept, v.reason = True, f"{n}, reported in filings as a US GAAP or IFRS concept"
+            elif word := next(filter(None, (finance_word(x, build.get("finance_names") or [])
+                                            for x in [v.label, *v.alternative_names])), None):
+                v.kept, v.reason = True, f"{n}, its own name says finance: '{word}'"
             else:
-                v.reason = (f"not a finance or business concept: {len(v.companies)} companies proposed it, but it is under "
-                            "no such parent and is not a US GAAP or IFRS concept")
+                v.reason = (f"not a finance or business concept: {len(v.companies)} companies proposed it, but neither its "
+                            "parent, its name nor the US GAAP and IFRS concepts say so")
     if target:
         _cap(out, target)
     reparent(out, by_iri)

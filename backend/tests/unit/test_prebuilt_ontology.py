@@ -299,7 +299,7 @@ def test_every_kept_class_has_its_real_parent(real_folder, finance):
 def test_spellings_are_one_class_and_their_companies_count_together(real_folder, finance, label, others):
     v = _real(real_folder, finance)
     assert v[label].alternative_names == others and len(v[label].companies) >= 2
-    assert v[label].kept == (label != "ShareholderMeeting")  # an event, not a finance concept
+    assert v[label].kept
     for other in others:
         assert not v[other].kept and v[other].reason == f"another spelling of '{label}'"
 
@@ -424,10 +424,20 @@ def test_the_saved_file_has_parents_and_alternative_names(real_folder, finance, 
     assert [str(x) for x in g.objects(cost, SKOS.altLabel)] == ["AccumulatedAmortisation"]
 
 
+@pytest.mark.parametrize(("label", "word"), [
+    ("LeaseAgreement", "lease"), ("AmortisedAmount", None), ("Shareholders' meeting", "shareholder"),
+    ("GoingConcern", "going concern"), ("Taxes paid", "tax"), ("Foreign exchange loss", "foreign exchange"),
+    ("AuditorIndependence", "auditor"), ("PressRelease", None), ("Taxonomy", None), ("Exchange", None),
+    ("ConcernGoing", None), ("SharedService", None), ("Battery", None), ("Vehicle", None)])
+def test_a_finance_word_in_the_name_counts_as_whole_words(finance, label, word):
+    assert support.finance_word(label, finance.manifest["build"]["finance_names"]) == word
+
+
 def test_nothing_kept_is_not_a_crash(tmp_path, finance):
     folder = _expand_only_folder(tmp_path)
     data = json.loads((folder / "merged.json").read_text(encoding="utf-8"))
     data["classes_dict"]["Thing"]["labels"] = ["Thing"]  # no finance parent left
+    data["classes_dict"]["Lease"]["labels"], data["classes_dict"]["Hedge"]["labels"] = ["Arrangement"], ["Fence"]
     (folder / "merged.json").write_text(json.dumps(data), encoding="utf-8")
     assert build.generalize(finance, folder, tmp_path / "out")["kept"] == 0
     assert asyncio.run(build.describe_kept(_Writer(), tmp_path / "out"))["described"] == 0

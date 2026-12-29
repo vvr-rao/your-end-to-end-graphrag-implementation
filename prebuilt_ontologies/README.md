@@ -29,7 +29,8 @@ One folder per domain. INGESTION lists every folder here that has a
    (or the run-ingestion skill). It merges the base, runs expand-only, keeps
    the classes at least `min_companies` companies support (spellings counted
    together) that are finance or business concepts: they sit under one of
-   `finance_parents` or are a reported concept of `finance_taxonomies`, merges synonyms, writes fresh descriptions, runs the copy
+   `finance_parents`, are a reported concept of `finance_taxonomies`, or hold one
+   of `finance_names` in their own name; merges synonyms, writes fresh descriptions, runs the copy
    and name check, and stops at the
    `review-prebuilt` review: open `classes.md` and `additions.owl` (Protégé).
    Approving saves `additions.owl` and its hash in `manifest.yaml` (the
