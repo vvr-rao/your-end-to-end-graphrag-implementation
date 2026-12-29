@@ -74,6 +74,8 @@ export interface PlanAnswer {
   /** The lowest spending limit that lets every step send its largest request. */
   lowest_limit?: { usd: number; why: string } | null;
   stages?: string[];
+  /** Which reviews the run stops at, and which pass without a person (and why). */
+  review_lines?: string[];
   warnings?: string[];
   decisions?: Decision[];
   estimate_lines?: string[];

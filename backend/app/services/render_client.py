@@ -24,6 +24,10 @@ _API_BASE = "https://api.render.com/v1"
 _DEFAULT_TIMEOUT = 30.0
 
 
+CREATE_KEY = ("Create one at https://dashboard.render.com -> Account Settings -> API Keys, put it in .env as "
+              "RENDER_API_KEY in your editor (never in chat), then run this again.")
+
+
 class RenderApiError(RuntimeError):
     """Raised when the Render API returns a non-2xx response."""
 
@@ -49,10 +53,7 @@ class RenderClient:
             "RENDER_API_KEY"
         )
         if not self._api_key:
-            raise RuntimeError(
-                "RENDER_API_KEY is not set. Add it to .env and re-run, or "
-                "export it before invoking the CLI."
-            )
+            raise RuntimeError("RENDER_API_KEY is not set. " + CREATE_KEY)
         self._owner_id = owner_id or os.environ.get("RENDER_OWNER_ID")
         self._timeout = timeout
         self._service_cache: dict[str, dict[str, Any]] = {}  # name -> service dict
@@ -83,6 +84,29 @@ class RenderClient:
         if not resp.content:
             return None
         return resp.json()
+
+    # --- The key itself -----------------------------------------------------
+
+    async def check_key(self) -> tuple[str, str, list[dict[str, Any]]]:
+        """(state, what to do, owners) from one free call (GET /owners); nothing
+        is changed and the key is never shown. States: refused, no access to the
+        owner, ok, unreachable."""
+        try:
+            owners = await self.list_owners()
+        except RenderApiError as exc:
+            if exc.status_code in (401, 403):
+                return ("refused", "Render refused RENDER_API_KEY. " + CREATE_KEY, [])
+            return ("unreachable", f"Render's API answered {exc.status_code}; try again later.", [])
+        except httpx.HTTPError as exc:
+            return ("unreachable", f"Render's API could not be reached ({type(exc).__name__}).", [])
+        if not owners:
+            return ("no access to the owner", "This key sees no Render workspace. " + CREATE_KEY, [])
+        if self._owner_id and self._owner_id not in {o.get("id") for o in owners}:
+            return ("no access to the owner",
+                    "RENDER_OWNER_ID in .env is not one of the workspaces this key can use: "
+                    + ", ".join(f"{o.get('name')} ({o.get('id')})" for o in owners)
+                    + ". Correct RENDER_OWNER_ID, or create the key in that workspace.", owners)
+        return ("ok", "", owners)
 
     # --- Owners -------------------------------------------------------------
 

@@ -6,6 +6,7 @@ import argparse
 import hashlib
 import importlib.util
 import re
+from pathlib import Path
 
 import pytest
 import yaml
@@ -125,17 +126,57 @@ def test_csv_profiles() -> None:
     check_snapshot("csv_profiles", {s.table_name: profile_table(s).to_dict() for s in discover_tables(DATA / "tables").tables})
 
 
+def _skill_code(text: str) -> list[str]:
+    """The commands of a skill: lines of fenced blocks and inline `code` spans."""
+    out, fenced = [], False
+    for line in text.splitlines():
+        if line.strip().startswith("```"):
+            fenced = not fenced
+            continue
+        out += [line] if fenced else re.findall(r"`([^`]+)`", line)
+    return out
+
+
 def test_every_flag_named_in_a_skill_exists() -> None:
-    """Skills are followed word for word, so a renamed flag breaks them."""
+    """Skills are followed word for word, so a renamed command or flag breaks
+    them: every `backend.app.cli <command>` and every `ingest <command>` (the
+    INGESTION engine's, in any form: docker compose exec / run, uv) with its
+    options must exist in the CLI."""
     from backend.app.cli.main import build_parser
 
     commands = _parser_tree(build_parser())["commands"]
-    seen, missing = 0, []
+    engine = commands["ingest"]["commands"]
+    seen, engine_seen, missing = 0, 0, []
+
+    def check(where: str, tree: dict, cmd: str, rest: str) -> None:
+        known = {o for k in tree.get(cmd, {}) for o in k.split("/")}
+        if cmd not in tree:
+            missing.append(f"{where}: {cmd}")
+        missing.extend(f"{where}: {cmd} {f}" for f in re.findall(r"(?<![\w-])--[a-z][a-z-]+", rest) if f not in known)
+
     for skill in sorted((ROOT / ".claude" / "skills").glob("*/SKILL.md")):
-        for cmd, rest in re.findall(r"backend\.app\.cli ([a-z][a-z-]+)([^`\n#|]*)", skill.read_text(encoding="utf-8")):
-            seen += 1
-            known = {o for k in commands.get(cmd, {}) for o in k.split("/")}
-            missing += [f"{skill.parent.name}: {cmd}"] if cmd not in commands else []
-            missing += [f"{skill.parent.name}: {cmd} {f}" for f in re.findall(r"(?<![\w-])--[a-z][a-z-]+", rest) if f not in known]
-    assert seen > 30
+        text = skill.read_text(encoding="utf-8")
+        for cmd, rest in re.findall(r"backend\.app\.cli ([a-z][a-z-]+)([^`\n#|]*)", text):
+            if cmd != "ingest":  # checked below, against the engine's own commands
+                seen += 1
+                check(skill.parent.name, commands, cmd, rest)
+        for line in _skill_code(text):
+            for cmd, rest in re.findall(r"(?<![\w.-])ingest ([a-z][a-z-]+)([^`\n#|]*)", line):
+                engine_seen += 1
+                check(f"{skill.parent.name} (ingest)", engine, cmd, rest)
+    assert engine_seen > 30, "the skills drive the engine with `ingest` commands"
+    assert seen + engine_seen > 40
     assert not missing
+
+
+def test_a_wrong_ingest_command_in_a_skill_is_caught(tmp_path: Path) -> None:
+    """The check above finds a renamed command and a flag of another command."""
+    from backend.app.cli.main import build_parser
+
+    engine = _parser_tree(build_parser())["commands"]["ingest"]["commands"]
+    lines = _skill_code("```\ndocker compose exec ingestion ingest strat --dry-run\n```\n"
+                        "Then `ingest approve <run> --max-cost-usd 3`.")
+    found = [m for line in lines for m in re.findall(r"(?<![\w.-])ingest ([a-z][a-z-]+)([^`\n#|]*)", line)]
+    assert [c for c, _ in found] == ["strat", "approve"]
+    assert "strat" not in engine
+    assert "--max-cost-usd" not in {o for k in engine["approve"] for o in k.split("/")}

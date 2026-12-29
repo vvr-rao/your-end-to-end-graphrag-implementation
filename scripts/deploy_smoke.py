@@ -169,8 +169,11 @@ def main(argv: list[str] | None = None) -> int:
         ap.error("--doc-question is required unless --list-only (--table-question is optional)")
 
     token = bearer_token()
-    if not token:
-        print("FAIL  BEARER_TOKEN not set in the environment or .env")
+    sys.path.insert(0, str(ROOT))
+    from backend.app.core.token_check import MAKE_ONE, token_problem
+
+    if problem := token_problem(token):
+        print(f"FAIL  {problem} {MAKE_ONE} (On Render, run render-init again after that.)")
         return 1
     c = Checks()
     with httpx.Client(base_url=args.backend.rstrip("/"), timeout=args.timeout,

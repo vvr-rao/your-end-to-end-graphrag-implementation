@@ -125,6 +125,11 @@ def _settings(r: Report) -> None:
     present = [k for k in KEYS if getattr(s, k.lower(), None)]
     r.add(OK if "BEARER_TOKEN" in present else FAIL, "keys set", ", ".join(present) or "none"
           + "  (names only; values are never shown)")
+    from backend.app.core.token_check import MAKE_ONE, token_problem
+
+    problem = token_problem(s.bearer_token)
+    r.add(FAIL if problem else OK, "bearer token", f"{problem} {MAKE_ONE}" if problem else
+          "long enough and not the example's placeholder (the value is never shown)")
 
 
 async def _database(r: Report, what: str, dsn: str | None, *, required: bool, graph: bool = False) -> None:

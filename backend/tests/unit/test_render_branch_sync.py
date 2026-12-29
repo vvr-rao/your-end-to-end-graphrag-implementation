@@ -58,7 +58,7 @@ def test_render_init_sets_only_its_own_variables_and_the_server_database():
     """DATABASE_URL on Render is YEGI_SERVER_DATABASE_URL (the database a publish
     writes to), never .env's own DATABASE_URL (this computer's in the containers)."""
     env_file = {"DATABASE_URL": "postgresql://local", "YEGI_SERVER_DATABASE_URL": "postgresql://server",
-                "BEARER_TOKEN": "t", "OPENAI_API_KEY": "o", "RENDER_API_KEY": "r"}
+                "BEARER_TOKEN": "a-test-token-long-enough-for-the-check-0123", "OPENAI_API_KEY": "o", "RENDER_API_KEY": "r"}
     env = cli._render_backend_env(env_file, "openai", "https://f")
     client = EnvClient()
     changed = asyncio.run(cli._render_apply_env(client, "srv-1", env))
@@ -71,7 +71,7 @@ def test_render_init_sets_only_its_own_variables_and_the_server_database():
 
 def test_render_init_needs_the_server_database(monkeypatch, capsys, tmp_path):
     env = tmp_path / ".env"
-    env.write_text("DATABASE_URL=postgresql://local\nBEARER_TOKEN=t\nOPENAI_API_KEY=o\n", encoding="utf-8")
+    env.write_text("DATABASE_URL=postgresql://local\nBEARER_TOKEN=a-test-token-long-enough-for-the-check-0123\nOPENAI_API_KEY=o\n", encoding="utf-8")
     monkeypatch.setenv("YEGI_ENV_FILE", str(env))
     args = type("A", (), {"llm_mode": "openai", "repo": "r", "branch": "main", "no_deploy": True})()
     assert cli._cmd_render_init(args) == 1

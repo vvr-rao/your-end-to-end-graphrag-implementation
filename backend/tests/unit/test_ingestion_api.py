@@ -63,7 +63,8 @@ def test_the_token_check_takes_constant_time() -> None:
     from backend.app.ingestion import service
 
     assert "compare_digest" in inspect.getsource(auth.token_ok)
-    assert "token_ok" in inspect.getsource(service)
+    assert "guarded" in inspect.getsource(service)
+    assert "token_ok" in inspect.getsource(auth.guarded)
 
 
 def _get(client: TestClient, url: str, **params: str) -> dict:

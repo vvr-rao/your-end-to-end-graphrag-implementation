@@ -37,44 +37,20 @@ them to **fork it on GitHub**, then either clone their fork or
 straightaway; a private fork requires the user to connect GitHub in the Render
 dashboard first.
 
-**(b) YEGI_SERVER_DATABASE_URL is the server's database.** `render-init` gives the
-Render backend `YEGI_SERVER_DATABASE_URL` from `.env` as its `DATABASE_URL` (the same
-database a publish writes to; never `.env`'s own `DATABASE_URL`, which with the
-containers is this computer's). Settings -> Ingestion -> Server (or
-`docker compose run --rm ingestion ingest server-check`) checks it and says what to
-do. A graph built on this computer goes there with `publish-to-server`. For a graph
-built directly against a cloud database the old way, check the build tracker's
-`database` line:
-```bash
-uv run python scripts/build_state.py show
+**(b) The server's database is ready.** `render-init` gives the Render backend
+`YEGI_SERVER_DATABASE_URL` from `.env` as its `DATABASE_URL` (the database a publish
+writes to; never `.env`'s own `DATABASE_URL`, which with the containers is this
+computer's). Check it (writes nothing):
 ```
-If the database step was recorded `kind=local`, **STOP**: a local docker DB won't
-work in production. The user must set `DATABASE_URL` to a cloud Postgres (e.g. a
-Supabase Session Pooler URL) in `.env`; and if the ontology/corpus was built
-against the local DB, the pipeline must be re-run against the cloud DB before
-deploying (see **setup-database**).
-
-**(b1) Database at the latest migration.** The deployed backend expects the
-schema the code was written for; it never migrates the database itself. With
-`DATABASE_URL` pointing at the cloud database:
-```bash
-uv run python -m backend.app.cli db-status
+docker compose exec ingestion ingest server-check
 ```
-If the revision is not at head, run `uv run python -m backend.app.cli db-migrate`
-(with the user's OK -- it changes the live database). Migration
-`0016_chunk_keywords` matters most: the two BM25 keyword routes (corpus-wide
-search and the summary -> full-text source bridge, `qa.keyword_search` /
-`qa.keyword_bridge`, ON by default) are silently skipped on a database without
-it. It fills the keyword column for existing chunks itself: no re-ingest, no
-model calls.
-
-**(b2) Alias table judged.** If the cloud database was built before migration
-0013, its `term_aliases` holds unjudged pairs (on the web-search build ~70%
-were false) and the deployed app will expand queries with them. Check with
-`DATABASE_URL` pointing at it: `uv run python -m backend.app.cli db-status`
-(revision at head) and `mine-aliases --dry-run --show 3` (no `unjudged` line in its report). If not,
-follow **ingest-corpus**, "Upgrading a graph built before the judge", with the
-user's OK -- it rewrites the live alias table.
+It must say OK: the address, the password, encryption, the `vector` and `pg_trgm`
+extensions and the migration are checked, each with what to do (the **setup**
+skill, Step 4). Creating or migrating YEGI's tables there needs the user's own yes:
+**Prepare the server** in Settings → Ingestion → Server, or
+`docker compose exec ingestion ingest prepare-server` typed in their own terminal.
+A graph gets there by a publish (the **run-ingestion** skill, Step 7), before or
+after the deploy.
 
 **(c) Required secrets present** (presence-check only — never print a value):
 ```bash
@@ -103,8 +79,7 @@ one built in DeepInfra mode (Qwen vectors) — the embedding guard refuses an
 OpenAI-embedded database, so every query fails loudly until they match.
 
 **(e) Structured data tables (only if the build loaded them).** If
-`uv run python scripts/build_state.py show` lists `structured-data` /
-`structured-tables`, the tables are already in the database the app uses (they
+`docker compose exec ingestion ingest tables` lists data tables, the tables are already in the database the app uses (they
 live in its `graphrag` schema). Each question chooses whether to read them:
 - **UI:** the **Use data tables** checkbox next to the mode selector (Ask page and
   conversation page). It is remembered per browser and sent with every question.
@@ -118,18 +93,30 @@ live in its `graphrag` schema). Each question chooses whether to read them:
   more (the table step makes extra model calls).
 
 ## Step 1 — BEARER_TOKEN (the app's own API auth)
-This token protects the deployed REST/MCP API and is later pasted into the UI. If
-it's missing, ask the **user** to generate one and add it to `.env` themselves —
-do not run this yourself:
-> In your terminal, run this and paste the result into `.env` as
-> `BEARER_TOKEN=...`:
-> `python -c "import secrets; print(secrets.token_urlsafe(32))"`
+This token protects the deployed REST/MCP API (a public app that spends the
+user's provider keys) and is later pasted into the UI. `render-init` and
+`deploy_smoke.py` refuse an empty token, the example's placeholder and any token
+under 32 characters. If it is missing or weak, ask the **user** to write a fresh
+one into `.env` themselves — do not run this yourself (it is denied here):
+> In your terminal, in the clone: `python3 scripts/new_token.py`
+> (without Python: `docker run --rm -v "${PWD}:/w" -w /w python:3.12-slim python scripts/new_token.py`).
+> It changes only the BEARER_TOKEN line and does not show the token; open `.env`
+> in your editor to copy it into the browser.
+
+On Render (`ENV=production`), an address that sends 10 wrong tokens within a
+minute is refused for 5 minutes (HTTP 429); the backend log shows the count, the
+address and the header it was read from (`cf-connecting-ip`, set by Cloudflare in
+front of Render; else the last `x-forwarded-for` entry, which on Render can be a
+proxy shared by everyone; `YEGI_CLIENT_IP_HEADER` names another), never the token.
 
 ## Step 2 — RENDER_API_KEY (auth to Render)
 If missing, point the user to
 https://dashboard.render.com/u/settings#api-keys → create a key → add
 `RENDER_API_KEY=...` to `.env`. If they belong to more than one Render team/owner,
 `render-init` will ask for `RENDER_OWNER_ID` — have them add that too.
+Before it changes anything, `render-init` checks the key with one free Render call
+and prints `RENDER_API_KEY: ok`, `refused` (create a new key) or `no access to the
+owner` (the key's workspace is not `RENDER_OWNER_ID`); the key is never shown.
 
 ## Step 3 — Create the services with render-init
 ```bash
@@ -164,26 +151,21 @@ do themselves — you cannot. Tell them to:
    There is no INGESTION tab on Render. Profile and CHAT settings need the
    deployed database at the newest migration (Step 0, b1).
 
-## Step 6 — Record + confirm
-Once both services are live, read the URLs from `render-status` and record the
-step for the cross-session tracker:
-```bash
-uv run python scripts/build_state.py record deploy backend=<backend-url> frontend=<frontend-url>
-```
-Report both URLs and note the backend serves REST at `/`, MCP at `/mcp`, and a
+## Step 6 — Confirm
+Once both services are live, read the URLs from `render-status`. Report both URLs and note the backend serves REST at `/`, MCP at `/mcp`, and a
 health check at `/health`, and that the UI needs the bearer token pasted (Step 5).
 
 ## Step 7 — Check the live app (REST + MCP)
 Once the backend is live, run the smoke check against it. The bearer token is
 read from `.env` and never printed. The free part first (health + MCP tools):
 ```bash
-uv run python scripts/deploy_smoke.py --backend <backend-url> --list-only
+docker compose run --rm --no-deps --entrypoint python ingestion scripts/deploy_smoke.py --backend <backend-url> --list-only
 ```
 Then, with the user's OK (a few cents to under a dollar per question, depending
 on the mode), one question the documents answer and one the data tables answer
 -- take them from the corpus's test set if there is one:
 ```bash
-uv run python scripts/deploy_smoke.py --backend <backend-url> --doc-question "<document question>" --table-question "<table question>"
+docker compose run --rm --no-deps --entrypoint python ingestion scripts/deploy_smoke.py --backend <backend-url> --doc-question "<document question>" --table-question "<table question>"
 ```
 It checks the document answer cites document passages, and that the table
 question returns table rows (`sql_result` evidence) over REST and over MCP

@@ -2,13 +2,12 @@
 CLAUDE.local.md
 
 # Environment + real config (use .example versions as templates)
+# Every .env file anywhere (they hold keys), except the shipped example.
 .env
-.env.local
-.env.*.local
-.env.bak*
-.env-bak*
-.env-backup
-.env.backup
+.env.*
+.env-*
+*.env
+!.env.example
 config/config.yaml
 config/models.yaml
 config/*.bak
@@ -139,6 +138,8 @@ benchmarks/
 .ci/
 # Backups made by `docker compose --profile tools run --rm backup`
 backups/
+# The ontology copied out for Protégé by the run-ingestion skill
+protege/
 
 # scripts/e2e_sweep.py results (local only)
 .e2e_*.json

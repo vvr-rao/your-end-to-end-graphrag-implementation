@@ -26,9 +26,9 @@ from backend.app.core.config import (
     get_settings,
     models_config_path,
 )
-from backend.app.ingestion import concurrency, databases, estimates, inputs, keys, readiness, rules
+from backend.app.ingestion import cli_skill, concurrency, databases, estimates, inputs, keys, readiness, rules
 from backend.app.ingestion.control import Control, IngestError, LeaseLost, cost_figures, cost_text, new_run_id
-from backend.app.ingestion.engine import Engine, cancel, roll_back, settings_for_runs
+from backend.app.ingestion.engine import ONTOLOGY_REVIEWS, Engine, cancel, roll_back, settings_for_runs
 from backend.app.ingestion.gpu_steps import gpu_plan
 from backend.app.ingestion.stages import classes_in, stage_names, statistics_lines
 from backend.app.services.prices import is_rented, without_price
@@ -41,45 +41,9 @@ def add_parser(sub: Any) -> None:
                                       "resuming, and CHAT on the old graph until the new one is ready.")
     actions = p.add_subparsers(dest="action", required=True)
 
-    s = actions.add_parser("start", help="Plan and start a run.")
-    s.add_argument("--documents", type=Path, help="Folder with .pdf and .txt files (subfolders included).")
-    s.add_argument("--structured-data", type=Path, help="Folder with data tables (CSV, TSV, JSON, Parquet).")
-    s.add_argument("--tables-txt", action="store_true",
-                   help="Also read .txt files in the tables folder as tables (they are documents otherwise).")
-    o = s.add_mutually_exclusive_group(required=True)
-    o.add_argument("--ontology", action="append", type=Path, help="Your ontology file, merged with the core ontologies. Repeatable.")
-    o.add_argument("--core-only", action="store_true", help="Only the core ontologies.")
-    o.add_argument("--ontology-folder", type=Path, help="An ontology folder you have already reviewed.")
-    o.add_argument("--current-ontology", action="store_true", help="The ontology already in the graph, unchanged.")
-    s.add_argument("--choose-for-me", action="store_true",
-                   help="Let the rules decide everything you do not say, except the spending limit. Without it every choice is asked.")
-    s.add_argument("--ontology-mode", choices=[rules.KEEP, rules.EXPAND, rules.PRUNE],
-                   help="keep: use the ontology unchanged. expand-only: add classes from the documents, remove none. "
-                        "prune-expand: also remove classes the documents do not use.")
-    s.add_argument("--corpus", choices=[rules.FULL, rules.SUBSET],
-                   help="Documents used for new classes: all, or a chosen subset. Every document is loaded either way.")
-    s.add_argument("--confirm-prune-from-subset", action="store_true",
-                   help="Accept that pruning from a subset removes classes that only the other documents need.")
-    s.add_argument("--outlier-sigma", type=float, help="For a subset: lower keeps more unusual documents.")
-    s.add_argument("--tables", action=argparse.BooleanOptionalAction, default=None, help="Also read the tables in PDFs (paid).")
-    s.add_argument("--financial", action="store_true", help="These are financial documents: with --tables, take classes from their tables too.")
-    s.add_argument("--testset", type=Path, help="Questions to evaluate the finished graph with (paid).")
-    s.add_argument("--where", choices=["local", "server"],
-                   help="Where the graph will be used. local: this computer only. server: this computer and a server "
-                        "(its quota, server.quota_mb, then limits the graph; publish it with publish-to-server).")
-    _add_limit(s, "The run pauses before it can cost more than this. Without it you are asked.")
-    s.add_argument("--accept-ontologies", action="store_true",
-                   help="With --choose-for-me: continue without your review of the ontology.")
-    s.add_argument("--skip-unreadable", action="store_true", help="Start although many files cannot be read.")
-    s.add_argument("--start-anyway", action="store_true",
-                   help="Start although the readiness check says this machine lacks memory or disk space.")
-    s.add_argument("--output-dir", type=Path, default=Path("output_ontologies"))
-    s.add_argument("--dry-run", action="store_true", help="Show the plan and stop. Nothing is paid for or stored.")
-    s.add_argument("--json", action="store_true",
-                   help="With --dry-run: print the plan as JSON (for the UI); questions GUIDED still needs answered "
-                        "are listed instead of refused.")
-    s.add_argument("--run-id", help=argparse.SUPPRESS)  # the ingestion service names the run it starts
-    s.add_argument("--yes", action="store_true", help="Do not ask before starting.")
+    _start_args(actions.add_parser("start", help="Plan and start a run."), plan=False)
+    _start_args(actions.add_parser("plan", help="Show the plan of a run and stop (the same as start --dry-run). "
+                                                "Nothing is paid for or stored."), plan=True)
 
     for name, text in (("status", "List the runs, or show one."), ("resume", "Continue a paused, stopped or failed run."),
                        ("approve", "Approve what a run is waiting for, and continue it."),
@@ -93,6 +57,8 @@ def add_parser(sub: Any) -> None:
         a = actions.add_parser(name, help=text)
         a.add_argument("run", nargs="?" if name != "rollback" else None,
                        help="Run id; without it, the unfinished run." if name != "rollback" else "Run id.")
+        if name in cli_skill.DETACHABLE:
+            cli_skill.add_detach(a)
         if name == "resume":
             _add_limit(a, "A new spending limit for the whole run, including what is already spent.")
             a.add_argument("--accept-folder", action="store_true",
@@ -139,6 +105,7 @@ def add_parser(sub: Any) -> None:
                                             "password, extensions and migration, and say what to do. Writes nothing.")
     actions.add_parser("prepare-server", help="Create or migrate YEGI's tables on the server (an older server is backed "
                                               "up first). Asks for your typed yes.")
+    cli_skill.add_parsers(actions)
     p.set_defaults(func=run_command)
 
 
@@ -146,6 +113,58 @@ def _add_limit(p: argparse.ArgumentParser, text: str) -> None:
     limit = p.add_mutually_exclusive_group()
     limit.add_argument("--max-cost-usd", type=_dollars, metavar="USD", help=text)
     limit.add_argument("--no-cost-limit", action="store_true", help="No spending limit.")
+
+
+
+def _start_args(s: Any, *, plan: bool) -> None:
+    """The options of `start`; `plan` takes the same ones and only shows the plan."""
+    s.add_argument("--documents", type=Path, help="Folder with .pdf and .txt files (subfolders included).")
+    s.add_argument("--structured-data", type=Path, help="Folder with data tables (CSV, TSV, JSON, Parquet).")
+    s.add_argument("--tables-txt", action="store_true",
+                   help="Also read .txt files in the tables folder as tables (they are documents otherwise).")
+    o = s.add_mutually_exclusive_group(required=True)
+    o.add_argument("--ontology", action="append", type=Path, help="Your ontology file, merged with the core ontologies. Repeatable.")
+    o.add_argument("--core-only", action="store_true", help="Only the core ontologies.")
+    o.add_argument("--ontology-folder", type=Path, help="An ontology folder you have already reviewed.")
+    o.add_argument("--current-ontology", action="store_true", help="The ontology already in the graph, unchanged.")
+    s.add_argument("--choose-for-me", action="store_true",
+                   help="Let the rules decide everything you do not say, except the spending limit. Without it every choice is asked.")
+    s.add_argument("--ontology-mode", choices=[rules.KEEP, rules.EXPAND, rules.PRUNE],
+                   help="keep: use the ontology unchanged. expand-only: add classes from the documents, remove none. "
+                        "prune-expand: also remove classes the documents do not use.")
+    s.add_argument("--corpus", choices=[rules.FULL, rules.SUBSET],
+                   help="Documents used for new classes: all, or a chosen subset. Every document is loaded either way.")
+    s.add_argument("--confirm-prune-from-subset", action="store_true",
+                   help="Accept that pruning from a subset removes classes that only the other documents need.")
+    s.add_argument("--outlier-sigma", type=float, help="For a subset: lower keeps more unusual documents.")
+    s.add_argument("--tables", action=argparse.BooleanOptionalAction, default=None, help="Also read the tables in PDFs (paid).")
+    s.add_argument("--financial", action="store_true", help="These are financial documents: with --tables, take classes from their tables too.")
+    s.add_argument("--testset", type=Path, help="Questions to evaluate the finished graph with (paid).")
+    s.add_argument("--where", choices=["local", "server"],
+                   help="Where the graph will be used. local: this computer only. server: this computer and a server "
+                        "(its quota, server.quota_mb, then limits the graph; publish it with publish-to-server).")
+    _add_limit(s, "The run pauses before it can cost more than this. Without it you are asked.")
+    s.add_argument("--accept-ontologies", action="store_true",
+                   help="With --choose-for-me: continue without your review of the ontology.")
+    s.add_argument("--skip-unreadable", action="store_true", help="Start although many files cannot be read.")
+    s.add_argument("--start-anyway", action="store_true",
+                   help="Start although the readiness check says this machine lacks memory or disk space.")
+    s.add_argument("--output-dir", type=Path, default=Path("output_ontologies"))
+    if plan:
+        s.set_defaults(dry_run=True)
+    else:
+        s.add_argument("--dry-run", action="store_true", help="Show the plan and stop. Nothing is paid for or stored.")
+    s.add_argument("--json", action="store_true",
+                   help="With --dry-run (or plan): print the plan as JSON (for the UI); questions GUIDED still needs answered "
+                        "are listed instead of refused.")
+    if plan:
+        s.set_defaults(run_id=None, yes=False, detach=False)
+        return
+    s.add_argument("--run-id", help=argparse.SUPPRESS)  # the ingestion service names the run it starts
+    s.add_argument("--yes", action="store_true", help="Do not ask before starting.")
+    cli_skill.add_detach(s)
+
+ACTION_FROM = "YEGI_ACTION_FROM"  # set to "browser" by the ingestion service
 
 
 def _dollars(value: str) -> float:
@@ -157,7 +176,13 @@ def _dollars(value: str) -> float:
 def run_command(args: argparse.Namespace) -> int:
     if getattr(args, "json", False):
         return _as_json(args)
-    action = {"start": _start, "status": _status, "resume": _resume, "approve": _approve, "pause": _pause,
+    if getattr(args, "detach", False):
+        try:
+            return cli_skill.detach(args)
+        except IngestError as exc:
+            print(f"\n{exc}", file=sys.stderr)
+            return FAILED
+    action = cli_skill.COMMANDS.get(args.action) or {"start": _start, "plan": _start, "status": _status, "resume": _resume, "approve": _approve, "pause": _pause,
               "reject-test": _reject_test,
               "preview-again": _preview_again, "cancel": _cancel, "resolve": _resolve, "rollback": _rollback,
               "publish-to-server": _publish, "server-rollback": _server_rollback,
@@ -197,6 +222,10 @@ async def _start(args: argparse.Namespace) -> int:
     if not args.documents and not args.structured_data:
         raise IngestError("Give --documents, --structured-data or both.")
     mode = rules.CHOOSE_FOR_ME if args.choose_for_me else rules.GUIDED
+    # Started here (or from a Claude Code skill): the preset and Settings saved in
+    # the browser, as for a run started there.
+    if preset := await cli_skill.apply_saved_settings(getattr(args, "run_id", None) or f"cli-{new_run_id()}", mode):
+        print(f"Model preset {preset} and the saved Settings, as in the browser.")
     settings = get_settings()
     config = settings.app_config
     saved = settings_for_runs().get("max_cost_usd")
@@ -292,6 +321,7 @@ async def _start(args: argparse.Namespace) -> int:
             args.result = {"plan": {k: v for k, v in plan.items() if k not in ("files", "sources")} | {
                                "files_count": len(plan["files"])},
                            "stages": names, "warnings": decisions.warnings, "no_copy": reason,
+                           "review_lines": _review_lines(plan, names),
                            "decisions": decisions.record,
                            "estimate_lines": estimates.lines(plan["estimate"], plan["max_cost_usd"], _stage_limits())
                            if plan.get("estimate") else [],
@@ -679,6 +709,19 @@ def _stage_limits() -> dict[str, float]:
     return {k: float(v) for k, v in (settings_for_runs().get("stage_limits_usd") or {}).items()}
 
 
+def _review_lines(plan: dict[str, Any], names: list[str]) -> list[str]:
+    """Which reviews the run stops at: the engine's rule (Engine._passes_alone)."""
+    reviews = [n for n in names if n.startswith("review-")]
+    alone = [n for n in reviews if plan.get("accept_ontologies") and plan["mode"] == rules.CHOOSE_FOR_ME
+             and n in ONTOLOGY_REVIEWS]
+    out = []
+    if waits := [n for n in reviews if n not in alone]:
+        out.append("Reviews: the run stops and waits for you at " + ", ".join(waits) + " (also with CHOOSE FOR ME).")
+    if alone:
+        out.append("Passed without you (--accept-ontologies; the run log says so): " + ", ".join(alone) + ".")
+    return out
+
+
 def _show_plan(plan: dict[str, Any], decisions: rules.Decisions, names: list[str], no_copy: str | None) -> None:
     print("\nChoices:")
     for d in decisions.record:
@@ -686,6 +729,8 @@ def _show_plan(plan: dict[str, Any], decisions: rules.Decisions, names: list[str
     if plan["data_tables"]:
         print(f"  data tables: {plan['data_tables']}")
     print("Steps: " + ", ".join(n for n in names if not n.startswith("test: ")))
+    for line in _review_lines(plan, names):
+        print(line)
     if no_copy:
         print(f"CHAT will be stopped while the graph is written: {no_copy}, so there can be no working copy, "
               "no separate test and no rollback.")
@@ -849,6 +894,14 @@ async def _preview_again(args: argparse.Namespace) -> int:
     return await _with_run(args, use)
 
 
+def _who() -> str:
+    """Who gave an approval, as the run log says it: the ingestion service marks
+    the commands it starts for the browser; anything else was typed (by the user,
+    or by Claude Code after the user's yes)."""
+    return ("the user, in the browser" if os.environ.get(ACTION_FROM) == "browser"
+            else "the user, with `ingest` (a terminal or Claude Code)")
+
+
 async def _approve(args: argparse.Namespace) -> int:
     async def use(control: Control, run: dict[str, Any]) -> int:
         problem = run["problem"] or {}
@@ -860,11 +913,11 @@ async def _approve(args: argparse.Namespace) -> int:
         if problem["kind"] == "gpu":
             return await _approve_gpu(control, run, args)
         if problem["kind"] == "pause":
-            await control.approve(run["id"], stage, "pause", by="the user")
+            await control.approve(run["id"], stage, "pause", by=_who())
             return await _work(control, run["id"])
         await _review_edits(control, run, stage, args.apply_edits)
         engine = Engine(control, await control.run(run["id"]))
-        await control.approve(run["id"], stage, engine.subject_of(stage)[0], by="the user")
+        await control.approve(run["id"], stage, engine.subject_of(stage)[0], by=_who())
         return await _work(control, run["id"])
 
     return await _with_run(args, use)
@@ -875,7 +928,7 @@ async def _reject_test(args: argparse.Namespace) -> int:
         problem = run["problem"] or {}
         if run["status"] != "awaiting user" or problem.get("stage") != "review-test" or run["leased"]:
             raise IngestError(f"Run {run['id']} is not waiting for the review of its test ({run['status']}).")
-        await control.approve(run["id"], "review-test", "test", by="the user", decision="rejected")
+        await control.approve(run["id"], "review-test", "test", by=_who(), decision="rejected")
         await control.update(run["id"], state={"retest": "you rejected its results"})
         return await _work(control, run["id"])
 
@@ -889,7 +942,7 @@ async def _approve_while_waiting(control: Control, run: dict[str, Any], args: ar
     # The waiting session claims the same row when its time is up: one of the two wins.
     won = await control.one("UPDATE runs SET problem = problem - 'gpu_wait_until' WHERE id = :r "
                             "AND problem ? 'gpu_wait_until' RETURNING id", r=run["id"])
-    await control.approve(run["id"], stage, subject, by="the user")
+    await control.approve(run["id"], stage, subject, by=_who())
     print("Approved. The running session continues with the GPU." if won else
           f"Approved, but the GPU was just released. Continue with `ingest resume {run['id']}` when that session ends.")
     return 0
@@ -916,7 +969,7 @@ async def _approve_gpu(control: Control, run: dict[str, Any], args: argparse.Nam
     print("\n".join(terms_lines(t)))
     if sys.stdin.isatty() and not _yes("\nRent this GPU?"):
         return NEEDS_USER
-    await Rentals(control, {}).approve(run["id"], t, by="the user")
+    await Rentals(control, {}).approve(run["id"], t, by=_who())
     return await _work(control, run["id"])
 
 
@@ -998,6 +1051,8 @@ async def _status(args: argparse.Namespace) -> int:
         if run["status"] == "running" and not run["leased"]:
             working = " (its program was stopped; continue with `ingest resume`)"
         print(f"Run {run['id']}: {run['status']}{working}\nFolder: {run['folder']}")
+        if ontology := (run["state"] or {}).get("ontology"):
+            print(f"Ontology: {ontology} (open its merged.owl in Protégé; see `ingest ontology-file`)")
         if run["problem"]:
             print(run["problem"]["message"])
             if run["problem"].get("log"):

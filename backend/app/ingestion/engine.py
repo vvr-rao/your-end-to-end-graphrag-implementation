@@ -59,6 +59,10 @@ _DISK_FULL = re.compile(r"No space left on device|DiskFullError|could not extend
 DATABASE_TRIES = 5
 
 
+# The reviews --accept-ontologies lets CHOOSE FOR ME pass; every other review waits for a person.
+ONTOLOGY_REVIEWS = ("review-merged-ontology", "review-expanded-ontology", "review-table-classes")
+
+
 class Stop(Exception):
     """End this session; the run can be continued. `status`: paused, failed or awaiting user."""
 
@@ -582,18 +586,25 @@ class Engine:
         if not await self.control.approved(self.id, name, subject):
             if await self._wait_with_the_gpu(name, subject, what):
                 return await self._done(name, Check(True, "approved"))
-            if not await self._may_continue_alone(name):
+            if not (why := self._passes_alone(name)):
                 await self.control.end_stage(self.id, name, "awaiting user")
                 raise Stop("awaiting user", "review", what + f" Then continue with `ingest approve {self.id}`.", stage=name)
-            await self.control.approve(self.id, name, subject, by="the authorization given at the start")
-        await self._done(name, Check(True, "approved"))
+            await self.control.approve(self.id, name, subject, by=f"nobody: {why}")
+            await self.control.event(self.id, "review", f"passed without a person: {why}", stage=name)
+            return await self._done(name, Check(True, f"passed without a person: {why}"))
+        row = await self.control.one("SELECT decided_by FROM approvals WHERE run_id = :r AND kind = :k AND subject = :s "
+                                     "AND decision = 'approved' ORDER BY decided_at DESC LIMIT 1",
+                                     r=self.id, k=name, s=subject)
+        who = (row or {}).get("decided_by") or "the user"
+        await self.control.event(self.id, "review", f"approved by {who}", stage=name)
+        await self._done(name, Check(True, f"approved by {who}"))
 
     async def _wait_with_the_gpu(self, name: str, subject: str, what: str) -> bool:
         """A review while the GPU is rented and still needed: wait for the approval at most
         `idle_seconds`, then release it. Approval and expiry claim the same row; one wins."""
         gpu = self.gpu
         if gpu is None or gpu.rental is None or not gpu.needed_after(gpu.pending[1:]) or (
-                self.plan["mode"] == CHOOSE_FOR_ME and await self._may_continue_alone(name)):
+                self._passes_alone(name)):
             return False
         idle = gpu.g["idle_seconds"]
         if idle > 0:
@@ -641,14 +652,14 @@ class Engine:
             f"Open {folder / 'merged.owl'} in Protégé and check the classes. To use changes you saved there, add "
             "--apply-edits; without it they are only listed.")
 
-    async def _may_continue_alone(self, name: str) -> bool:
-        if self.plan["mode"] != CHOOSE_FOR_ME:
-            return False
-        if name == "review-subset":
-            return True
-        if name == "review-test":
-            return all(s["status"] == "completed" for s in await self.control.stages(self.id) if s["name"].startswith(TEST))
-        return bool(self.plan.get("accept_ontologies"))
+    def _passes_alone(self, name: str) -> str | None:
+        """Why this review may pass without a person, or None: it waits. Every
+        review waits, also with CHOOSE FOR ME, except the two ontology reviews
+        when the user gave --accept-ontologies at the start."""
+        if (self.plan["mode"] == CHOOSE_FOR_ME and self.plan.get("accept_ontologies")
+                and name in ONTOLOGY_REVIEWS):
+            return "--accept-ontologies was given when the run was started (CHOOSE FOR ME)"
+        return None
 
     # --- databases ---
 

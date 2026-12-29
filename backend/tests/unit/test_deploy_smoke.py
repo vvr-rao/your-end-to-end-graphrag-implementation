@@ -43,13 +43,13 @@ def test_missing_token_fails_without_a_request(monkeypatch, capsys):
     monkeypatch.setenv("BEARER_TOKEN", "")
     monkeypatch.setattr(smoke, "ROOT", Path("/nonexistent-dir-for-test"))
     assert smoke.main(["--backend", "http://127.0.0.1:9", "--list-only"]) == 1
-    assert "BEARER_TOKEN not set" in capsys.readouterr().out
+    assert "BEARER_TOKEN is not set" in capsys.readouterr().out
 
 
 def _questions_asked(monkeypatch, argv):
     """Which questions main() asks, with the network calls stubbed."""
     asked = []
-    monkeypatch.setenv("BEARER_TOKEN", "t")
+    monkeypatch.setenv("BEARER_TOKEN", "a-test-token-long-enough-for-the-check-0123")
 
     class Client:
         def __init__(self, **kw):

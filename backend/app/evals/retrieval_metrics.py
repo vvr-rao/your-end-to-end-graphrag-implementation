@@ -11,7 +11,9 @@ not counted. Gold = the test set's `gold_documents`. Ported from
 
 Passage level, for questions with `answer_strings` (`answer_metrics`):
 
-  answer_recall  = answer strings found in the evidence / strings needed
+  answer_recall  = answer strings found in the evidence / strings needed (the
+                   evidence: passages in rank order, then data-table results
+                   that returned rows)
                    (needed = all of them, or 1 when answer_match is "any")
   answer_found   = 1 when every needed string was found, else 0
   answer_mrr     = 1 / rank of the first evidence chunk holding any string, else 0

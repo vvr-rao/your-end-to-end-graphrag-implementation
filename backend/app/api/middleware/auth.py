@@ -15,6 +15,10 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.responses import JSONResponse, Response
 
 from backend.app.core.config import get_settings
+from backend.app.core.token_check import FailureLimiter, client_address
+
+# Wrong tokens per address, on a server only (ENV=production).
+LIMITER = FailureLimiter()
 
 
 _PUBLIC_PATHS: frozenset[str] = frozenset({
@@ -40,13 +44,27 @@ class BearerAuthMiddleware(BaseHTTPMiddleware):
         # Middleware can't raise HTTPException because the global
         # exception handler doesn't run on raw ASGI middleware errors.
         # Return JSONResponse(401) directly.
-        if not token_ok(_extract_bearer(request)):
-            return JSONResponse(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                content={"detail": "Missing or invalid bearer token."},
-                headers={"WWW-Authenticate": 'Bearer realm="api"'},
-            )
-        return await call_next(request)
+        return await guarded(request, call_next, "api")
+
+
+async def guarded(request: Request, call_next, realm: str) -> Response:
+    """The token check. On a server, an address that keeps sending wrong tokens
+    is refused for a while (429), whatever it sends meanwhile."""
+    server = get_settings().env == "production"
+    address, source = client_address(request) if server else ("", "")
+    if server and (wait := LIMITER.blocked_for(address)):
+        return JSONResponse(status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                            content={"detail": "Too many wrong tokens from this address. Try again later."},
+                            headers={"Retry-After": str(int(wait) + 1)})
+    if not token_ok(_extract_bearer(request)):
+        if server:
+            LIMITER.failed(address, source)
+        return JSONResponse(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            content={"detail": "Missing or invalid bearer token."},
+            headers={"WWW-Authenticate": f'Bearer realm="{realm}"'},
+        )
+    return await call_next(request)
 
 
 def token_ok(token: str | None) -> bool:

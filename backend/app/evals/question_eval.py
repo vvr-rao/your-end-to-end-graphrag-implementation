@@ -92,6 +92,10 @@ def trace_from_result(question: str, result: Any) -> dict[str, Any]:
     return {"question": question, "answer": result.answer or "",
             "run_id": str(result.retrieval_run_id) if result.retrieval_run_id else None,
             "evidence_chunk_ids": [str(ev["node_id"]) for ev in chunks],
+            # data-table results that returned rows: an answer found there is recalled too
+            "table_texts": [ev.get("text") or "" for ev in sorted(
+                (ev for ev in result.evidence if ev.get("kind") == "sql_result" and (ev.get("row_count") or 0) > 0),
+                key=lambda ev: ev.get("rank") or 0)],
             **({"structured_calls": [
                 {k: c.get(k) for k in ("table", "query_id", "params", "listing", "row_count", "error",
                                        "retry", "unranked_rows", "unsupported_identifiers", "from_calls",
@@ -235,12 +239,23 @@ async def traces_from_runs(runs: list[tuple[str, str]]) -> list[dict[str, Any]]:
         evidence: dict[str, list[str]] = {}
         for rid, cid in ev.all():
             evidence.setdefault(rid, []).append(cid)
+        # Data-table results with rows (saved against the table's metadata node).
+        tv = await session.execute(text("""
+            SELECT retrieval_run_id::text, snippet
+              FROM graphrag.retrieval_evidence
+             WHERE retrieval_run_id = ANY(CAST(:ids AS uuid[])) AND evidence_iri LIKE '%#SqlResult\\_%'
+               AND jsonb_array_length(coalesce(details->'rows', '[]'::jsonb)) > 0
+             ORDER BY retrieval_run_id, rank
+        """), {"ids": ids})
+        tables: dict[str, list[str]] = {}
+        for rid, snippet in tv.all():
+            tables.setdefault(rid, []).append(snippet or "")
     out = []
     for rid, answer in runs:
         q, t, mode = found.get(rid, ("", None, None))
         out.append({"question": q, "run_id": rid, "answer": answer, "mode": mode,
                     "missing_trace": t is None, "evidence_chunk_ids": evidence.get(rid, []),
-                    **(t or {})})
+                    "table_texts": tables.get(rid, []), **(t or {})})
     return out
 
 
@@ -331,8 +346,9 @@ def _row(t: dict[str, Any], tq: Any, kinds: dict, levels: dict, names: dict,
                              "structured_selection", "usage_by_task") if k in t},
         "gold_documents": gold,
         "retrieval": retrieval_metrics(ranked, gold, k) if gold else None,
+        # Passages in rank order, then the data-table results that returned rows.
         "answers": (answer_metrics(
-            [(text_of or {}).get(c, "") for c in t.get("evidence_chunk_ids") or []],
+            [(text_of or {}).get(c, "") for c in t.get("evidence_chunk_ids") or []] + list(t.get("table_texts") or []),
             tq.answer_strings, match=tq.answer_match, reply=t.get("answer", ""),
             aliases=tq.answer_aliases)
             if tq and tq.answer_strings else None),
