@@ -4449,6 +4449,9 @@ async def _run(
             json.dumps(scr_report, indent=2), encoding="utf-8"
         )
         _append_audit(audit_path, -1, "source_class_relations", None, scr_report["counts"])
+        from backend.app.services import supervised
+
+        supervised.report(source_class_relations=scr_report["counts"])  # the run page shows what the cap dropped
         if source_class_relations_report:
             print(
                 f"\n[{operation}] REPORT ONLY -- no ontology was built.\n"

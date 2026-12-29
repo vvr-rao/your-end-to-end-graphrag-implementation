@@ -50,18 +50,17 @@ build:
   corpus: prebuilt_ontologies/finance/corpus.yaml
   # Read by the copy and name check (prebuilt/copycheck.py); nothing of them is stored.
   # Paths are relative to the repository; a missing one is reported, not skipped silently.
+  # The copy and name check's files, under a `check-sources` folder in or above the
+  # build's documents folder (so the ingestion container reads them from its
+  # read-only documents mount). They are read, never stored or shipped.
   check_sources:
-    definitions:
-      - source_documents/ev-battery-supplychain/tables/sec*/companyfacts/*/normalized/concepts.csv
-    names:
-      - {path: source_documents/ev-battery-supplychain/tables/gleif/lei-records/*/normalized/entities.csv,
-         columns: [entity__legalName__name]}
-      - {path: source_documents/ev-battery-supplychain/tables/gleif/lei-records/*/normalized/entities__entity__otherNames.csv,
-         columns: [name]}
-      - {path: source_documents/ev-battery-supplychain/tables/gleif/lei-records/*/normalized/entities__entity__transliteratedOtherNames.csv,
-         columns: [name]}
-      - {path: source_documents/ev-battery-supplychain/tables/companies/company-crosswalk/*/normalized/companies.csv,
-         columns: [company]}
+    definitions:                       # SEC company facts: US GAAP and IFRS labels and definitions
+      - sec/*/concepts.csv
+    names:                             # GLEIF legal and other names, the company crosswalk
+      - {path: gleif/entities.csv, columns: [entity__legalName__name]}
+      - {path: gleif/entities__entity__otherNames.csv, columns: [name]}
+      - {path: gleif/entities__entity__transliteratedOtherNames.csv, columns: [name]}
+      - {path: companies/companies.csv, columns: [company]}
   # The datasets used only as checks (nothing of them is stored).
   checks:
     - SEC EDGAR company facts (US GAAP and IFRS items), 19 companies, snapshot 2026-11-12/28
@@ -109,9 +108,15 @@ licences:
   - name: OMG Commons Ontology Library
     licence: MIT
     copyright: Copyright (c) 2014-2025 EDM Council, Inc., Object Management Group, Inc. and the other holders listed in its files
-  - name: YEGI core statement set, links and the classes added from the filings
-    licence: CC BY 4.0
-    copyright: Copyright 2026 Veerla Venkata Ram Rao
+  - name: YEGI's additions (new classes, the core statement set, descriptions, other names, links to the core ontologies)
+    licence: CC BY 4.0, attribution required
+    copyright: (c) Veerla Venkata Ram Rao
+# Said exactly this way in the ontology files, NOTICE, New run and the README
+# (backend/app/prebuilt/catalog.py ADDITIONS_LICENCE).
+licence_statement: >-
+  YEGI's additions (new classes, the core statement set, descriptions, other names, links to the core
+  ontologies) are licensed under CC BY 4.0, (c) Veerla Venkata Ram Rao, attribution required. The FIBO and
+  OMG Commons parts stay under the MIT License, with their notices (LICENSES.txt).
 
 # approved: set by `prebuilt approve finance` after the review in Protégé (hash of additions.owl).
 approved: null

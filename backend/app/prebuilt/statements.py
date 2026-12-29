@@ -71,9 +71,18 @@ def _header(g: Graph, iri: str, title: str, description: str) -> URIRef:
     g.add((onto, RDF.type, OWL.Ontology))
     g.add((onto, DCTERMS.title, Literal(title, lang="en")))
     g.add((onto, DCTERMS.description, Literal(description, lang="en")))
-    g.add((onto, DCTERMS.license, URIRef("https://creativecommons.org/licenses/by/4.0/")))
-    g.add((onto, DCTERMS.rightsHolder, Literal("Veerla Venkata Ram Rao")))
+    license_additions(g, onto)
     return onto
+
+
+def license_additions(g: Graph, onto: URIRef) -> None:
+    """CC BY 4.0, (c) the author, attribution required; FIBO and Commons stay MIT."""
+    from backend.app.prebuilt.catalog import ADDITIONS_LICENCE, AUTHOR, CC_BY
+
+    g.add((onto, DCTERMS.license, URIRef(CC_BY)))
+    g.add((onto, DCTERMS.rightsHolder, Literal(AUTHOR)))
+    g.add((onto, DCTERMS.creator, Literal(AUTHOR)))
+    g.add((onto, DCTERMS.rights, Literal(ADDITIONS_LICENCE, lang="en")))
 
 
 def statement_iris(p: Prebuilt) -> dict[str, str]:

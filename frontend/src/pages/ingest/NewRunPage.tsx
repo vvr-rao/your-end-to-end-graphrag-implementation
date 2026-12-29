@@ -646,7 +646,7 @@ function PrebuiltAbout({ p }: { p: import("../../api/ingestTypes").Prebuilt }) {
           </p>
         </>
       )}
-      <p>Licences: {p.licences.join("; ")}.</p>
+      <p>{p.licence_statement || `Licences: ${p.licences.join("; ")}.`}</p>
     </div>
   );
 }

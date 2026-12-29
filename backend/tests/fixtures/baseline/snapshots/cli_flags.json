@@ -2509,6 +2509,13 @@
      }
     },
     "check": {
+     "--check-sources": {
+      "action": "StoreAction",
+      "choices": null,
+      "default": "None",
+      "nargs": "None",
+      "required": false
+     },
      "--documents": {
       "action": "StoreAction",
       "choices": null,

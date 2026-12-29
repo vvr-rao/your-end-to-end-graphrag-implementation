@@ -154,6 +154,9 @@ services:
       - ${YEGI_STAGING:-yegi_staging}:/data/staging
       # Backups of a server taken before a publish (they hold its conversations).
       - ${YEGI_BACKUPS:-./backups}:/backups
+      # The prebuilt ontologies of this working copy: a build's last step saves the
+      # approved additions.owl and its hash here, for you to commit.
+      - ./prebuilt_ontologies:/app/prebuilt_ontologies
     depends_on:
       migrate:
         condition: service_completed_successfully

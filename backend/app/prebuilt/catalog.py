@@ -18,7 +18,16 @@ import yaml
 from backend.app.core.config import REPO_ROOT
 
 ROOT = REPO_ROOT / "prebuilt_ontologies"
-ADDITIONS = "additions.owl"  # the classes taken from the corpus, once built and approved
+ADDITIONS = "additions.owl"
+# The licence of what YEGI adds to a prebuilt ontology: in every file it writes
+# (dcterms:license, dcterms:rightsHolder, dcterms:creator, dcterms:rights), the
+# manifest, NOTICE, New run and the README say exactly this.
+AUTHOR = "Veerla Venkata Ram Rao"
+CC_BY = "https://creativecommons.org/licenses/by/4.0/"
+ADDITIONS_LICENCE = (
+    "YEGI's additions (new classes, the core statement set, descriptions, other names, links to the core "
+    f"ontologies) are licensed under CC BY 4.0, (c) {AUTHOR}, attribution required. The FIBO and OMG Commons "
+    "parts stay under the MIT License, with their notices (LICENSES.txt).")  # the classes taken from the corpus, once built and approved
 FIN_NS = "https://veerla-ramrao.ai/ontology/finance#"  # annotation properties shared by every domain
 
 
@@ -191,3 +200,23 @@ def class_count(p: Prebuilt, cache: Path, *, additions: bool = True) -> int:
     base_files(p, cache, additions=False)
     n = json.loads((cache / f"{p.id}-{fingerprint(p)}" / "counts.json").read_text(encoding="utf-8"))["classes"]
     return int(n) + (int((p.approved or {}).get("classes_added") or 0) if additions else 0)
+
+
+CHECK_FOLDER = "check-sources"
+
+
+def check_folder(documents: Path) -> Path | None:
+    """The folder of the copy and name check's files: `check-sources` in the
+    documents folder or the nearest folder above it. Inside the container it is
+    under the read-only documents mount, next to the build's documents."""
+    for folder in (documents, *documents.parents):
+        if (folder / CHECK_FOLDER).is_dir():
+            return folder / CHECK_FOLDER
+    return None
+
+
+def missing_check_files(p: Prebuilt, root: Path) -> list[str]:
+    """The manifest's check patterns that match no file under `root`."""
+    sources = (p.manifest.get("build") or {}).get("check_sources") or {}
+    patterns = [*(sources.get("definitions") or []), *(s["path"] for s in sources.get("names") or [])]
+    return [pat for pat in patterns if not list(root.glob(pat))]

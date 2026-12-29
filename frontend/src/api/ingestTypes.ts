@@ -426,5 +426,6 @@ export interface Prebuilt {
     date: string;
   } | null;
   licences: string[];
+  licence_statement: string;
   problem: string | null;
 }

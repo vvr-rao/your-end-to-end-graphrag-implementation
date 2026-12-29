@@ -271,6 +271,15 @@ async def _start(args: argparse.Namespace) -> int:
         if args.ontology_mode not in (None, rules.EXPAND):
             raise IngestError("A prebuilt ontology is built with expand-only, never prune-expand.")
         args.ontology_mode = rules.EXPAND
+        from backend.app.prebuilt import catalog as prebuilt_catalog
+
+        found = prebuilt_catalog.check_folder(args.documents.resolve())
+        if found is None:
+            raise IngestError(f"The copy and name check needs a {prebuilt_catalog.CHECK_FOLDER} folder in or above "
+                              f"{args.documents} (see prebuilt_ontologies/README.md). Nothing was started.")
+        if missing := prebuilt_catalog.missing_check_files(prebuilt_catalog.load(ontology["domain"]), found):
+            raise IngestError(f"{found} lacks files the copy and name check needs: {', '.join(missing)}. "
+                              "Nothing was started.")
     quota = settings_for_runs().get("database_quota_gb")
     if getattr(args, "where", None) == "server":  # the server's database must hold it
         server_quota_mb = float((config.get("server") or {}).get("quota_mb") or 500)

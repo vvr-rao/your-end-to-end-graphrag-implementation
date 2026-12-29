@@ -105,6 +105,22 @@ def test_statement_concepts_reuse_the_core_classes(finance):
     assert iris["EarningsPerShareBasic"] == FIN + "EarningsPerShareBasic"  # two concepts share the core EPS class
 
 
+def test_the_licence_is_said_the_same_way_everywhere(tmp_path, finance):
+    """CC BY 4.0, (c) the author, attribution required; FIBO and Commons stay MIT."""
+    text = " ".join(catalog.ADDITIONS_LICENCE.split())
+    assert " ".join(str(finance.manifest["licence_statement"]).split()) == text
+    for path in (REPO_ROOT / "NOTICE", REPO_ROOT / "README.md"):
+        flat = " ".join(path.read_text(encoding="utf-8").split())
+        assert "licensed under CC BY 4.0, (c) Veerla Venkata Ram Rao, attribution required" in flat, path.name
+    statements.write_statements(finance, tmp_path / "s.owl")
+    statements.write_links(finance, tmp_path / "l.owl")
+    for f in ("s.owl", "l.owl"):
+        g = Graph().parse(tmp_path / f)
+        onto = next(g.subjects(RDF.type, OWL.Ontology))
+        assert str(g.value(onto, DCTERMS.rights)) == catalog.ADDITIONS_LICENCE
+        assert str(g.value(onto, DCTERMS.creator)) == catalog.AUTHOR
+
+
 def test_the_statements_file(tmp_path, finance):
     path = tmp_path / "s.owl"
     statements.write_statements(finance, path)
@@ -169,13 +185,15 @@ def _expand_only_folder(tmp_path: Path) -> Path:
     folder = tmp_path / "v1-expand-only"
     folder.mkdir()
     classes = {
-        "Thing": {"iri": "http://x/Thing", "labels": ["Thing"], "superclasses": []},
+        "Thing": {"iri": "http://x/Thing", "labels": ["Thing"], "superclasses": [],
+                  "descriptions": ["Appended by a loose match: copied from the filing word for word."]},
         "Segment": {"iri": "http://x/OperatingSegment", "labels": ["Operating segment"], "superclasses": ["http://x/Thing"]},
         "Royalty": {"iri": "http://x/Royalty", "labels": ["Royalty"], "superclasses": ["http://x/Thing"]},
         "Mine": {"iri": "http://x/OneMine", "labels": ["Escondida"], "superclasses": ["http://x/Thing"]},
         "Chinese": {"iri": "http://x/Zh", "labels": ["营业收入"], "superclasses": ["http://x/Thing"]},
         "Profit": {"iri": "http://x/PBT", "labels": ["Profit before tax"], "superclasses": ["http://x/Thing"]},
-        "Lease": {"iri": "http://x/LeaseArrangement", "labels": ["Lease arrangement"], "superclasses": ["http://x/Royalty"]},
+        "Lease": {"iri": "http://x/LeaseArrangement", "labels": ["Lease arrangement"], "superclasses": ["http://x/Royalty"],
+                  "descriptions": ["The model's text, copied from the filing."]},
         "Hedge": {"iri": "http://x/Hedge", "labels": ["Hedge"], "superclasses": ["http://x/Thing"]},
     }
     (folder / "merged.json").write_text(json.dumps({"classes_dict": classes, "instances_dict": {
@@ -233,11 +251,32 @@ def test_a_class_removed_in_the_review_is_dropped(tmp_path, finance):
 
 # --- the copy and name check, and the saved file ------------------------------------------
 
-def test_a_missing_check_source_stops_the_build(finance):
+def test_a_missing_check_source_stops_the_build(tmp_path, finance):
     manifest = json.loads(json.dumps(finance.manifest))
     manifest["build"]["check_sources"] = {"definitions": ["nowhere/*/concepts.csv"]}
     with pytest.raises(catalog.PrebuiltError, match="nowhere"):
-        copycheck.build_index([], manifest, {})
+        copycheck.build_index([], manifest, {}, check_root=tmp_path)
+    with pytest.raises(catalog.PrebuiltError, match="check-sources"):
+        copycheck.build_index([], manifest, {})  # no folder found at all
+
+
+def test_the_check_files_are_found_beside_the_documents_inside_the_mount(tmp_path, finance):
+    """In the container the build's documents and the check files are both under
+    the read-only documents mount: <mount>/smoke and <mount>/check-sources."""
+    mount = tmp_path / "data" / "documents"
+    (mount / "smoke").mkdir(parents=True)
+    assert catalog.check_folder(mount / "smoke") is None
+    root = mount / "check-sources"
+    for pattern, header in (("sec/main/concepts.csv", "label,description"), ("gleif/entities.csv", "entity__legalName__name"),
+                            ("gleif/entities__entity__otherNames.csv", "name"),
+                            ("gleif/entities__entity__transliteratedOtherNames.csv", "name"),
+                            ("companies/companies.csv", "company")):
+        (root / pattern).parent.mkdir(parents=True, exist_ok=True)
+        (root / pattern).write_text(header + "\n", encoding="utf-8")
+    assert catalog.check_folder(mount / "smoke") == root
+    assert catalog.missing_check_files(finance, root) == []
+    (root / "companies" / "companies.csv").unlink()
+    assert catalog.missing_check_files(finance, root) == ["companies/companies.csv"]
 
 
 def test_eight_words_in_a_row_is_a_copy():
@@ -294,15 +333,21 @@ def test_the_build_steps_write_additions_with_their_provenance(tmp_path, finance
     assert any("refused" in c for c in writer.calls)
     g = Graph().parse(out / "additions.owl")
     onto = next(g.subjects(RDF.type, OWL.Ontology))
-    assert g.value(onto, DCTERMS.license) == URIRef(build.CC_BY)
-    assert "3 financial filings" not in str(g.value(onto, DCTERMS.description))
+    assert g.value(onto, DCTERMS.license) == URIRef(catalog.CC_BY)
+    assert str(g.value(onto, DCTERMS.creator)) == str(g.value(onto, DCTERMS.rightsHolder)) == catalog.AUTHOR
+    assert str(g.value(onto, DCTERMS.rights)) == catalog.ADDITIONS_LICENCE
+    assert "1 financial filings of 1 companies" in str(g.value(onto, DCTERMS.description))  # what it read
     assert "gpt-6.1-terra" in str(g.value(onto, DCTERMS.description))
     assert {str(s) for s in g.objects(onto, DCTERMS.source)} >= {"YEGI core ontologies"}
     assert g.value(onto, URIRef("http://www.w3.org/ns/prov#wasDerivedFrom")) is not None
     lease = URIRef("http://x/LeaseArrangement")
     assert str(g.value(lease, URIRef(FIN + "origin"))) == statements.FILINGS
     assert int(g.value(lease, URIRef(FIN + "supportingCompanies"))) == 3
-    assert "Escondida" not in (out / "additions.owl").read_text(encoding="utf-8")
+    saved = (out / "additions.owl").read_text(encoding="utf-8")
+    assert "Escondida" not in saved
+    # Text the expand-only run read from a filing (a proposal's description, or one
+    # appended to an existing class it matched loosely) never reaches the file.
+    assert "copied from the filing" not in saved and "Appended by a loose match" not in saved
     md = (out / "classes.md").read_text(encoding="utf-8")
     assert "# Kept classes (3)" in md and "# Dropped classes (4)" in md
 
@@ -341,6 +386,24 @@ def test_approve_fixes_the_hash_and_a_changed_file_is_refused(tmp_path, finance)
     assert build.verify_approved(p) is None
     (domain / "additions.owl").write_text("<rdf:RDF><x/></rdf:RDF>", encoding="utf-8")
     assert "changed after it was approved" in build.verify_approved(p)
+
+
+@pytest.mark.skipif(not hasattr(__import__("os"), "geteuid") or __import__("os").geteuid() == 0,
+                    reason="a read-only folder is writable for root, and Windows has no such mode bits")
+def test_a_domain_folder_that_cannot_be_written_saves_nothing(tmp_path, finance):
+    domain = tmp_path / "finance"
+    shutil.copytree(finance.folder, domain, ignore=shutil.ignore_patterns("sources"))
+    p = catalog.Prebuilt("finance", domain, yaml.safe_load((domain / "manifest.yaml").read_text(encoding="utf-8")))
+    out = tmp_path / "out"
+    out.mkdir()
+    (out / "additions.owl").write_text("<rdf:RDF/>", encoding="utf-8")
+    domain.chmod(0o555)
+    try:
+        with pytest.raises(catalog.PrebuiltError, match="10001"):
+            build.approve(p, out)
+        assert not (domain / "additions.owl").exists()
+    finally:
+        domain.chmod(0o755)
 
 
 # --- detection ----------------------------------------------------------------------------
@@ -421,3 +484,44 @@ def test_every_preset_can_write_the_descriptions(preset):
     spec = yaml.safe_load(preset.read_text(encoding="utf-8"))["tasks"][describe.TASK]
     assert spec["response_format"] == "json_object"
     assert price_of(spec["model"]) is not None
+
+
+def test_the_base_annotation_files_are_the_ones_duplicate_pairing_ignores():
+    """source_class_relations groups classes by source ontology and leaves out the
+    files that only annotate; the base must keep writing them under those names."""
+    from backend.app.services.source_class_relations import ANNOTATION_ONLY_SUFFIXES
+
+    text = (REPO_ROOT / "backend" / "app" / "prebuilt" / "catalog.py").read_text(encoding="utf-8")
+    for suffix in ANNOTATION_ONLY_SUFFIXES:
+        assert f'f"{{p.id}}{suffix}"' in text
+
+
+def test_the_review_gets_a_duplicate_report(tmp_path, finance):
+    """Pairs found and dropped by the cap, judged relations, the primary of groups
+    with a statement class, and same-name classes left unlinked."""
+    folder = _expand_only_folder(tmp_path)
+    data = json.loads((folder / "merged.json").read_text(encoding="utf-8"))
+    data["classes_dict"] |= {
+        "A": {"iri": "http://core.org/Swap", "labels": ["Swap"], "superclasses": [], "sources": ["core.owl"]},
+        "B": {"iri": "http://fibo.org/Swap", "labels": ["swap"], "superclasses": [],
+              "sources": ["f.zip::fibo/x.rdf", "finance-origins.owl"]},
+        "C": {"iri": "http://fibo.org/Other/Swap", "labels": ["Swap"], "superclasses": [],
+              "sources": ["f.zip::fibo/y.rdf"]},  # same source ontology as B: not a duplicate
+    }
+    (folder / "merged.json").write_text(json.dumps(data), encoding="utf-8")
+    revenue = DC + "Revenue"
+    (folder / "source_class_relations.json").write_text(json.dumps({
+        "candidates": {"same_name": 2, "embedding_found": 310, "max_pairs": 300},
+        "counts": {"candidates_found": 312, "dropped_by_cap": 10},
+        "declared_equivalent": [{"a": "x", "b": "y"}],
+        "judged": [{"relation": "equivalent"}, {"relation": "different"}, {"relation": "different"}],
+        "groups": [{"primary": revenue, "members": [{"iri": revenue, "label": "Revenue"},
+                                                     {"iri": "http://fibo.org/Revenue", "label": "revenue"}]}],
+        "subclass_added": [{}], "subclass_refused": [],
+    }), encoding="utf-8")
+    s = build.generalize(finance, folder, tmp_path / "out")["duplicates"]
+    assert s["dropped_by_cap"] == 10 and s["judged"] == {"different": 2, "equivalent": 1}
+    assert s["groups_with_statement_classes"] == 1
+    assert s["unlinked_same_name"] == 2  # core x FIBO twice; the two FIBO ones are one ontology
+    md = (tmp_path / "out" / "duplicates.md").read_text(encoding="utf-8")
+    assert "dropped by the 300-pair cap: 10" in md and f"| {revenue} |" in md

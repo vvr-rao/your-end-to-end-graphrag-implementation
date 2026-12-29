@@ -1115,6 +1115,7 @@ test("GUIDED offers the prebuilt Finance ontology, says what it was built on, an
     id: "finance", title: "Prebuilt Finance ontology", summary: "Financial statements and the entities that report them.",
     approved: true, classes_added: 300, problem: null,
     licences: ["FIBO: MIT", "YEGI additions: CC BY 4.0"],
+    licence_statement: "YEGI's additions (new classes, the core statement set, descriptions, other names, links to the core ontologies) are licensed under CC BY 4.0, (c) Veerla Venkata Ram Rao, attribution required. The FIBO and OMG Commons parts stay under the MIT License, with their notices (LICENSES.txt).",
     built_on: { base: ["FIBO 2026Q1", "OMG Commons"], corpora: { sources: ["EDGAR", "HKEX"], filing_types: ["10-K", "annual report"],
       companies: 20, filings: 24, years: ["2024", "2025"] }, checks: ["SEC company facts"], method: "merge + expand-only",
       models: ["gpt-6.1-terra"], yegi_version: "0.9", date: "2026-12-30" },
@@ -1126,7 +1127,7 @@ test("GUIDED offers the prebuilt Finance ontology, says what it was built on, an
   await page.getByRole("radio", { name: "GUIDED" }).click();
   await page.getByText("The prebuilt Finance ontology").click();
   await expect(page.getByText(/Classes added from 24 filings of 20 companies/)).toBeVisible();
-  await expect(page.getByText(/Licences: FIBO: MIT; YEGI additions: CC BY 4.0/)).toBeVisible();
+  await expect(page.getByText(/CC BY 4.0, \(c\) Veerla Venkata Ram Rao, attribution required/)).toBeVisible();
   await expect(page.getByText(/Recommended with a prebuilt ontology: expand-only/)).toBeVisible();
   await page.getByRole("button", { name: "reports" }).first().click();
   await page.getByRole("button", { name: "Make the plan" }).click();

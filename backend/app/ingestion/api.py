@@ -485,6 +485,7 @@ async def prebuilt() -> list[dict[str, Any]]:
                         "approved": p.approved is not None, "built_on": (p.approved or {}).get("provenance"),
                         "classes_added": (p.approved or {}).get("classes_added"),
                         "licences": [f"{x['name']}: {x['licence']}" for x in p.manifest.get("licences") or []],
+                        "licence_statement": " ".join(str(p.manifest.get("licence_statement") or "").split()),
                         "problem": problem})
         return out
 

@@ -28,13 +28,16 @@ files:
   - {file: 2025_4Q_Interim_Report.pdf, company: Samsung Electronics, source: company site, filing: business report, year: 2025, standard: Korean IFRS}
   - {file: integrated-annual-report_2025.pdf, company: Enel, source: company site, filing: integrated annual report, year: 2025, standard: IFRS}
   - {file: bep-2025-annual-report.pdf, company: Brookfield Renewable, source: company site, filing: annual report, year: 2025, standard: IFRS}
-  # The three downloads (put them in source_documents/finance-build/downloads/): add their
+  # The three downloads (put them in source_documents/finance-build/corpus/downloads/): add their
   # lines here (company, source, filing, year) before the build.
   # - {file: <bank 10-K file>, company: <bank>, source: EDGAR, filing: 10-K, year: 2025, standard: US GAAP}
   # - {file: <HKEX interim report file>, company: <company>, source: HKEX, filing: interim report, year: 2025, standard: <standard>}
   # - {file: <10-Q file>, company: <company>, source: EDGAR, filing: 10-Q, year: 2025, standard: US GAAP}
-folders:
-  - {folder: finqa, company: FinQA pages (S&P 500 10-Ks), source: EDGAR, filing: 10-K pages, year: 1999-2019, standard: US GAAP}
-# The build reads source_documents/finance-build/ (filings/, finqa/, downloads/).
+  # The smoke test's five-page excerpt (bilingual pages: tests the English-only rule).
+  - {file: BYD_Annual_Report_2025_excerpt.pdf, company: BYD, source: HKEX, filing: annual report (excerpt), year: 2025, standard: Chinese standards}
+# Layout under source_documents/finance-build/ (mounted read-only as YEGI_DOCUMENTS):
+#   corpus/filings/, corpus/downloads/  the full build's documents
+#   smoke/                              the smoke test's documents
+#   check-sources/                      the copy and name check's files (see manifest.yaml)
 # Never part of the corpus: news, research papers, and 2025 Annual Report.pdf (unreadable).
 exclude: [2025 Annual Report.pdf]

@@ -10,7 +10,6 @@ Shingles are kept as 64-bit hashes, so memory stays small.
 from __future__ import annotations
 
 import csv
-import glob
 import hashlib
 import json
 import re
@@ -19,7 +18,6 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from backend.app.core.config import REPO_ROOT
 from backend.app.services.ontology_build_store import fold_key
 
 WORDS = 8
@@ -58,23 +56,24 @@ class Index:
         return fold_key(label) in self.names
 
 
-def _paths(patterns: list[str]) -> list[Path]:
-    """The files of the check sources. One that matches nothing stops the build:
-    the check would be weaker without saying so."""
+def _paths(patterns: list[str], root: Path) -> list[Path]:
+    """The files of the check sources, under `root` (the check-sources folder).
+    One that matches nothing stops the build: the check would be weaker without
+    saying so."""
     found: set[Path] = set()
     for pat in patterns:
-        hits = glob.glob(str(REPO_ROOT / pat), recursive=True)
+        hits = sorted(root.glob(pat))
         if not hits:
             from backend.app.prebuilt.catalog import PrebuiltError
 
-            raise PrebuiltError(f"the copy and name check needs {pat} (build.check_sources in the manifest); "
-                                f"put those files there and run the step again")
-        found.update(Path(p) for p in hits)
+            raise PrebuiltError(f"the copy and name check needs {pat} in {root} (build.check_sources in the "
+                                f"manifest); put those files there and run the step again")
+        found.update(hits)
     return sorted(found)
 
 
 def build_index(documents: list[Path], manifest: dict[str, Any], corpus: dict[str, Any],
-                found_names: Iterable[str] = ()) -> Index:
+                found_names: Iterable[str] = (), check_root: Path | None = None) -> Index:
     from backend.app.services.document_io import load_document
 
     idx = Index()
@@ -84,14 +83,19 @@ def build_index(documents: list[Path], manifest: dict[str, Any], corpus: dict[st
         except Exception as exc:  # an unreadable file is reported by the build, not fatal here
             print(f"[copycheck] {path.name}: not read ({type(exc).__name__})")
     sources = (manifest.get("build") or {}).get("check_sources") or {}
-    for path in _paths(sources.get("definitions") or []):
+    if sources and check_root is None:
+        from backend.app.prebuilt.catalog import PrebuiltError
+
+        raise PrebuiltError("the copy and name check needs its files: a check-sources folder in or above the "
+                            "documents folder")
+    for path in _paths(sources.get("definitions") or [], check_root):
         with path.open(encoding="utf-8", newline="") as fh:
             for row in csv.DictReader(fh):
                 for key in ("label", "description"):
                     if row.get(key):
                         idx.add_text(row[key])
     for spec in sources.get("names") or []:
-        for path in _paths([spec["path"]]):
+        for path in _paths([spec["path"]], check_root):
             with path.open(encoding="utf-8", newline="") as fh:
                 for row in csv.DictReader(fh):
                     for col in spec["columns"]:

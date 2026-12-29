@@ -24,13 +24,12 @@ from rdflib import OWL, RDF, RDFS, Graph, Literal, Namespace, URIRef
 from rdflib.namespace import DCTERMS, XSD
 
 from backend.app.core.files import atomic_write_json
-from backend.app.prebuilt import copycheck, describe, support
+from backend.app.prebuilt import copycheck, describe, statements, support
 from backend.app.prebuilt.catalog import ADDITIONS, FIN_NS, Prebuilt
 from backend.app.prebuilt.statements import FILINGS, _declare_annotations
 
 PROV = Namespace("http://www.w3.org/ns/prov#")
 FIN = Namespace(FIN_NS)
-CC_BY = "https://creativecommons.org/licenses/by/4.0/"
 MIT = "https://opensource.org/licenses/MIT"
 
 
@@ -46,7 +45,73 @@ def generalize(p: Prebuilt, expanded: Path, out: Path, reviewed: Path | None = N
     atomic_write_json(out / "verdicts.json", [asdict(v) for v in verdicts])
     s = support.summary(verdicts)
     atomic_write_json(out / "generalize.json", s | {"expanded": str(expanded), "reviewed": str(reviewed)})
-    return s
+    return s | {"duplicates": duplicates_report(p, expanded, reviewed, out)}
+
+
+def duplicates_report(p: Prebuilt, expanded: Path, reviewed: Path, out: Path) -> dict[str, Any]:
+    """How look-alike classes across the source ontologies were handled, for the
+    review: the pairs found and judged (from the expand-only run's
+    source_class_relations.json), the primary of every group with a core statement
+    set class, and the same-name classes in two source ontologies left unlinked.
+    Writes duplicates.md; returns the counts."""
+    from backend.app.prebuilt import statements as st
+    from backend.app.services import source_class_relations as scr
+
+    rel = _read(expanded / "source_class_relations.json") if (expanded / "source_class_relations.json").is_file() else {}
+    classes = {c.get("iri", k): c for k, c in _read(reviewed / "merged.json")["classes_dict"].items()}
+    origin = st.FIN["origin"]
+    statement = set(st.statement_iris(p).values()) | {
+        iri for iri, c in classes.items()
+        if st.STATEMENT_SET in [str(x.get("value", x)) if isinstance(x, dict) else str(x)
+                                for x in ((c.get("annotations") or {}).get(str(origin)) or [])]}
+    relations: dict[str, int] = {}
+    for j in rel.get("judged") or []:
+        relations[j["relation"]] = relations.get(j["relation"], 0) + 1
+    groups = rel.get("groups") or []
+    with_statements = [g for g in groups if any(m["iri"] in statement for m in g["members"])]
+
+    # Same name, two source ontologies, neither equivalent nor one under the other.
+    src = scr.source_groups(classes)
+    by_key: dict[str, list[str]] = {}
+    for iri, c in classes.items():
+        if iri != scr.OWL_THING and isinstance(c, dict):
+            by_key.setdefault(scr.norm_key(scr.class_label(iri, c)), []).append(iri)
+    anc: dict[str, set[str]] = {}
+    left: list[tuple[str, str, str]] = []
+    for key, members in sorted(by_key.items()):
+        if not key or len(members) < 2 or len(members) > 12:
+            continue
+        for i, a in enumerate(sorted(members)):
+            for b in sorted(members)[i + 1:]:
+                if scr._same_source(src, a, b) or b in scr._equivalent_iris(classes[a]) or \
+                        a in scr._equivalent_iris(classes[b]) or scr._related(classes, a, b, anc):
+                    continue
+                left.append((scr.class_label(a, classes[a]), a, b))
+
+    cand = (rel.get("candidates") or {})
+    counts = {"candidates_found": (rel.get("counts") or {}).get("candidates_found"),
+              "dropped_by_cap": (rel.get("counts") or {}).get("dropped_by_cap"),
+              "declared_equivalent": len(rel.get("declared_equivalent") or []), "judged": relations,
+              "equivalence_groups": len(groups), "subclass_added": len(rel.get("subclass_added") or []),
+              "subclass_refused": len(rel.get("subclass_refused") or []),
+              "groups_with_statement_classes": len(with_statements), "unlinked_same_name": len(left)}
+    lines = ["# Duplicate handling", "",
+             f"Pairs found: {counts['candidates_found']} (same name {cand.get('same_name', '?')}, look-alike "
+             f"{cand.get('embedding_found', '?')}); dropped by the {cand.get('max_pairs', '?')}-pair cap: "
+             f"{counts['dropped_by_cap']}.",
+             f"Declared equivalent by the sources: {counts['declared_equivalent']}. Judged: "
+             + (", ".join(f"{k} {v}" for k, v in sorted(relations.items())) or "none") + ".",
+             f"Equivalence groups: {len(groups)}. Subclass links added: {counts['subclass_added']}, refused: "
+             f"{counts['subclass_refused']}.", "",
+             f"## Groups with a core statement set class ({len(with_statements)})", "",
+             "| Primary | Members |", "|---|---|"]
+    for g in with_statements:
+        lines.append(f"| {g['primary']} | " + "; ".join(f"{m['label']} ({m['iri']})" for m in g["members"]) + " |")
+    lines += ["", f"## Same name, two source ontologies, not linked ({len(left)})", "",
+              "| Label | Class | Class |", "|---|---|---|"]
+    lines += [f"| {label} | {a} | {b} |" for label, a, b in left]
+    (out / "duplicates.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return counts
 
 
 def _labels(expanded: Path) -> dict[str, str]:
@@ -70,13 +135,15 @@ async def describe_kept(router: Any, out: Path, concurrency: int = 1) -> dict[st
     return {"kept": len(items), "described": sum(1 for x in items if x["id"] in done)}
 
 
-async def check(p: Prebuilt, router: Any, out: Path, documents: list[Path], concurrency: int = 1) -> dict[str, Any]:
+async def check(p: Prebuilt, router: Any, out: Path, documents: list[Path], concurrency: int = 1,
+                check_root: Path | None = None) -> dict[str, Any]:
     gen = _read(out / "generalize.json")
     expanded = Path(gen["reviewed"])
     verdicts = _read(out / "verdicts.json")
     descriptions: dict[str, str] = _read(out / "descriptions.json")
     labels = _labels(expanded)
-    idx = copycheck.build_index(documents, p.manifest, p.corpus(), copycheck.instance_names(expanded / "merged.json"))
+    idx = copycheck.build_index(documents, p.manifest, p.corpus(), copycheck.instance_names(expanded / "merged.json"),
+                                 check_root)
     failed = {v["iri"]: why for v in verdicts if v["kept"]
               if (why := copycheck.problem(idx, v["label"], descriptions.get(v["iri"], "")))}
     # Once more for the ones whose description failed (a label that fails cannot be fixed by rewriting).
@@ -101,11 +168,30 @@ async def check(p: Prebuilt, router: Any, out: Path, documents: list[Path], conc
     support._reparent(objs, {c.get("iri", k): c for k, c in classes.items()})
     verdicts = [asdict(v) for v in objs]
     atomic_write_json(out / "verdicts.json", verdicts)
-    write_additions(p, out, verdicts, descriptions, labels, gen, documents_read=idx.texts)
+    path = write_additions(p, out, verdicts, descriptions, labels, gen, documents)
+    _final_gate(idx, path, {v["iri"] for v in verdicts if v["kept"]})
     kept = [v for v in verdicts if v["kept"]]
     _lists(out, verdicts, descriptions)
     return {"kept": len(kept), "dropped": len(verdicts) - len(kept), "copy_check_failed": len(failed),
             "texts_indexed": idx.texts, "names_indexed": len(idx.names)}
+
+
+def _final_gate(idx: copycheck.Index, path: Path, kept: set[str]) -> None:
+    """Every text in the saved file passes the copy and name check, and it holds
+    only the kept classes. The expand-only run itself may have appended the
+    model's description (read from the filings) to an existing class it matched
+    loosely; that stays in the run's own merged.json: additions.owl is written
+    only from the fresh descriptions, and the base is rebuilt from pinned
+    sources. This gate makes sure of it."""
+    g = Graph().parse(path)
+    classes = {str(c) for c in g.subjects(RDF.type, OWL.Class)}
+    if extra := classes - kept:
+        raise RuntimeError(f"{path.name} holds classes that were not kept: {sorted(extra)[:5]}")
+    for cls in classes:
+        label = str(g.value(URIRef(cls), RDFS.label) or "")
+        for text in g.objects(URIRef(cls), RDFS.comment):
+            if why := copycheck.problem(idx, label, str(text)):
+                raise RuntimeError(f"{path.name}: {label} fails the copy check after the build: {why}")
 
 
 def _lists(out: Path, verdicts: list[dict[str, Any]], descriptions: dict[str, str]) -> None:
@@ -119,10 +205,17 @@ def _lists(out: Path, verdicts: list[dict[str, Any]], descriptions: dict[str, st
     (out / "classes.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
-def provenance(p: Prebuilt, gen: dict[str, Any], documents_read: int) -> dict[str, Any]:
-    """What the ontology was built on: in the file, the manifest, GUIDED and the README."""
+def provenance(p: Prebuilt, gen: dict[str, Any], documents: list[Path]) -> dict[str, Any]:
+    """What the ontology was built on (the documents this build read, described
+    by corpus.yaml): in the file, the manifest, GUIDED and the README."""
     corpus = p.corpus()
-    files = corpus.get("files") or []
+    names = {d.name for d in documents}
+    parts = {part for d in documents for part in d.parts}
+    files = [f for f in corpus.get("files") or [] if f["file"] in names]
+    folders = [f for f in corpus.get("folders") or [] if f["folder"] in parts]
+    in_folders = {f["folder"] for f in folders}
+    unlisted = sum(1 for d in documents if d.name not in {f["file"] for f in files} and not in_folders & set(d.parts))
+    corpus = {**corpus, "folders": folders}
     base = p.manifest.get("base") or {}
     expanded = Path(gen["expanded"])
     manifest = _read(expanded / "manifest.json") if (expanded / "manifest.json").is_file() else {}
@@ -141,8 +234,8 @@ def provenance(p: Prebuilt, gen: dict[str, Any], documents_read: int) -> dict[st
         "corpora": {
             "sources": sorted({f["source"] for f in files}),
             "filing_types": sorted({f["filing"] for f in [*files, *(corpus.get("folders") or [])]}),
-            "companies": len({f["company"] for f in files}) + len(corpus.get("folders") or []),
-            "filings": len(files), "years": years, "documents_read_by_the_check": documents_read,
+            "companies": len({f["company"] for f in files}) + len(folders) + unlisted,
+            "filings": len(documents), "years": years,
         },
         "checks": (p.manifest.get("build") or {}).get("checks") or [],
         "method": (p.manifest.get("build") or {}).get("method"),
@@ -154,8 +247,8 @@ def provenance(p: Prebuilt, gen: dict[str, Any], documents_read: int) -> dict[st
 
 
 def write_additions(p: Prebuilt, out: Path, verdicts: list[dict[str, Any]], descriptions: dict[str, str],
-                    labels: dict[str, str], gen: dict[str, Any], documents_read: int) -> Path:
-    prov = provenance(p, gen, documents_read)
+                    labels: dict[str, str], gen: dict[str, Any], documents: list[Path]) -> Path:
+    prov = provenance(p, gen, documents)
     atomic_write_json(out / "provenance.json", prov)
     g = Graph()
     g.bind("fin", FIN)
@@ -177,10 +270,7 @@ def write_additions(p: Prebuilt, out: Path, verdicts: list[dict[str, Any]], desc
         g.add((onto, DCTERMS.source, Literal(b)))
     g.add((onto, PROV.wasDerivedFrom, Literal(f"{c['filings']} financial filings ({', '.join(c['sources'])})")))
     g.add((onto, DCTERMS.created, Literal(prov["date"], datatype=XSD.date)))
-    g.add((onto, DCTERMS.license, URIRef(CC_BY)))
-    g.add((onto, DCTERMS.rightsHolder, Literal("Veerla Venkata Ram Rao")))
-    for line in prov["licences"]:
-        g.add((onto, DCTERMS.rights, Literal(line)))
+    statements.license_additions(g, onto)
     _declare_annotations(g)
     for v in verdicts:
         if not v["kept"]:
@@ -208,6 +298,16 @@ def approve(p: Prebuilt, out: Path) -> dict[str, Any]:
     if not src.is_file():
         raise FileNotFoundError(f"{src} does not exist: run the build's check step first.")
     dst = p.folder / ADDITIONS
+    import os
+
+    if not os.access(p.folder, os.W_OK) or not os.access(p.folder / "manifest.yaml", os.W_OK):
+        from backend.app.prebuilt.catalog import PrebuiltError
+
+        raise PrebuiltError(
+            f"{p.folder} cannot be written here, so nothing was saved (the reviewed file stays in {out}). In the "
+            "containers it is your working copy's prebuilt_ontologies folder; on Linux the containers' user (10001) "
+            "needs it: `docker compose run --rm --user root --entrypoint chown ingestion -R 10001 "
+            "/app/prebuilt_ontologies`, then run this step again.")
     dst.write_bytes(src.read_bytes())
     prov = _read(out / "provenance.json") if (out / "provenance.json").is_file() else {}
     kept = sum(1 for v in _read(out / "verdicts.json") if v["kept"])

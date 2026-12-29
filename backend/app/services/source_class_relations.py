@@ -145,6 +145,38 @@ def _source_files(rec: dict[str, Any]) -> list[str]:
     return out
 
 
+def _source_key(source: str) -> str:
+    """One source ontology: a file, or an archive's top folder ('x.zip::fibo/a/b.rdf'
+    -> 'x.zip::fibo', so FIBO's many modules and namespaces count as one)."""
+    archive, _, member = str(source).partition("::")
+    name = Path(archive).name
+    return f"{name}::{member.split('/')[0]}" if member else name
+
+
+# Files that only annotate classes defined elsewhere: a prebuilt ontology's base
+# writes the origin of every class and its links to the core ontologies into
+# these (backend/app/prebuilt/catalog.base_files). They define nothing.
+ANNOTATION_ONLY_SUFFIXES = ("-origins.owl", "-links.owl")
+
+
+def source_groups(classes: dict[str, Any]) -> dict[str, frozenset[str]]:
+    """{iri: the source ontologies that define it}: a file, or an archive's top
+    folder. Annotation-only files are left out. A class with no defining source
+    falls back to its namespace (classes added by a build)."""
+    out: dict[str, frozenset[str]] = {}
+    for iri, rec in classes.items():
+        if not isinstance(rec, dict):
+            continue
+        keys = {_source_key(x) for x in (rec.get("sources") or [])}
+        keys = {k for k in keys if not k.endswith(ANNOTATION_ONLY_SUFFIXES)}
+        out[iri] = frozenset(keys) or frozenset({"ns:" + namespace_of(iri, rec)})
+    return out
+
+
+def _same_source(groups: dict[str, frozenset[str]], a: str, b: str) -> bool:
+    return bool(groups.get(a, frozenset()) & groups.get(b, frozenset()))
+
+
 def superclass_iris(rec: dict[str, Any]) -> list[str]:
     return [i for i in (_ref_iri(s) for s in rec.get("superclasses") or []) if i]
 
@@ -243,6 +275,10 @@ def _related(classes: dict[str, Any], a: str, b: str, anc_cache: dict[str, set[s
 
 
 def label_candidates(classes: dict[str, Any]) -> list[tuple[str, str]]:
+    """Same-name pairs from DIFFERENT source ontologies (not namespaces: FIBO
+    alone spans dozens of namespaces, and keeps its own look-alikes apart on
+    purpose)."""
+    groups = source_groups(classes)
     by_key: dict[str, list[str]] = {}
     for iri, rec in classes.items():
         if iri == OWL_THING or not isinstance(rec, dict):
@@ -258,7 +294,7 @@ def label_candidates(classes: dict[str, Any]) -> list[tuple[str, str]]:
             continue
         for i, a in enumerate(members):
             for b in members[i + 1:]:
-                if namespace_of(a, classes[a]) != namespace_of(b, classes[b]):
+                if not _same_source(groups, a, b):
                     pairs.add((a, b))
     return sorted(pairs)
 
@@ -282,8 +318,8 @@ def _vector_cache_path(model: str, texts: list[str]) -> Path:
 
 
 async def embedding_candidates(classes: dict[str, Any], *, embedder: Any, threshold: float,
-                               max_pairs: int, log: Callable[[str], None] = print
-                               ) -> list[tuple[str, str, float]]:
+                               max_pairs: int, log: Callable[[str], None] = print,
+                               counts: dict[str, Any] | None = None) -> list[tuple[str, str, float]]:
     import numpy as np
 
     from backend.app.services.class_synonym_merge import candidate_pairs
@@ -300,7 +336,7 @@ async def embedding_candidates(classes: dict[str, Any], *, embedder: Any, thresh
             vectors = np.load(path)
             if len(vectors) != len(iris):
                 vectors = None
-        except Exception:  # noqa: BLE001 -- corrupt cache: re-embed
+        except Exception:
             vectors = None
     if vectors is None:
         from backend.app.services.semantic_grouping import _embed_compact
@@ -313,16 +349,25 @@ async def embedding_candidates(classes: dict[str, Any], *, embedder: Any, thresh
             pass
     else:
         log(f"[source-classes] class embeddings: cache hit ({len(iris)} classes)")
-    # Over-fetch: same-namespace pairs are filtered out afterwards.
-    raw = candidate_pairs(vectors, threshold, max_pairs * 4)
-    out: list[tuple[str, str, float]] = []
+    # Over-fetch: pairs within one source ontology are left out afterwards, and
+    # the rest are counted, so the report says how many the cap dropped.
+    fetch = max_pairs * 20
+    raw = candidate_pairs(vectors, threshold, fetch)
+    groups = source_groups(classes)
+    found: list[tuple[str, str, float]] = []
     for i, j, sim in raw:
         a, b = sorted((iris[i], iris[j]))
-        if namespace_of(a, classes[a]) == namespace_of(b, classes[b]):
-            continue
-        out.append((a, b, float(sim)))
-        if len(out) >= max_pairs:
-            break
+        if not _same_source(groups, a, b):
+            found.append((a, b, float(sim)))
+    out = found[:max_pairs]
+    if counts is not None:
+        counts.update({"embedding_found": len(found), "embedding_kept": len(out),
+                       "embedding_dropped_by_cap": len(found) - len(out), "max_pairs": max_pairs,
+                       "found_is_a_lower_bound": len(raw) >= fetch})
+    if len(found) > len(out):
+        log(f"[source-classes] WARNING: {len(found)}{'+' if len(raw) >= fetch else ''} look-alike pairs across "
+            f"source ontologies, only the {max_pairs} most similar are judged (max_pairs of task {TASK}); "
+            f"{len(found) - len(out)} dropped")
     return out
 
 
@@ -401,7 +446,7 @@ async def judge_pairs(router: Any, spec: dict[str, Any], classes: dict[str, Any]
         try:
             res = await router.chat(TASK, system=system, user=user)
             decisions = _parse_json(res.text).get("decisions") or []
-        except Exception as exc:  # noqa: BLE001 -- a failed call relates nothing
+        except Exception as exc:
             log(f"[source-classes] judge call failed ({type(exc).__name__}: {exc}); "
                 f"{len(chunk)} pair(s) left unrelated")
             continue
@@ -560,9 +605,11 @@ async def run_source_class_relations(
         try:
             if embedder is None:
                 embedder = _default_embedder()
+            cap_counts: dict[str, Any] = {}
             emb_pairs = await embedding_candidates(classes, embedder=embedder, threshold=threshold,
-                                                   max_pairs=max_pairs, log=log)
-        except Exception as exc:  # noqa: BLE001 -- labels alone still work
+                                                   max_pairs=max_pairs, log=log, counts=cap_counts)
+            report["candidates"] = cap_counts
+        except Exception as exc:
             log(f"[source-classes] embedding candidates failed ({type(exc).__name__}: {exc}); "
                 f"using same-name candidates only")
             emb_pairs = []
@@ -574,6 +621,8 @@ async def run_source_class_relations(
                 continue
             seen.add((a, b))
             to_judge.append((a, b))
+        report.setdefault("candidates", {}).update({"declared": len(declared), "same_name": len(label_pairs),
+                                                    "to_judge": len(to_judge)})
         log(f"[source-classes] candidates: {len(declared)} declared equivalent, "
             f"{len(label_pairs)} same-name, {len(emb_pairs)} embedding >= {threshold}; "
             f"{len(to_judge)} pair(s) to judge")
@@ -608,7 +657,10 @@ async def run_source_class_relations(
     counts: dict[str, int] = {}
     for v in judged.values():
         counts[v["relation"]] = counts.get(v["relation"], 0) + 1
+    cand = report.get("candidates") or {}
     report["counts"] = {
+        "candidates_found": cand.get("embedding_found", 0) + cand.get("same_name", 0),
+        "dropped_by_cap": cand.get("embedding_dropped_by_cap", 0),
         "judged": len(judged), **counts,
         "equivalence_groups": len(result["groups"]),
         "subclass_added": len(result["subclass_added"]),

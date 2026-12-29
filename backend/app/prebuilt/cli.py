@@ -34,6 +34,9 @@ def add_parser(sub: argparse._SubParsersAction) -> None:
             q.add_argument("--reviewed", type=Path, help="The ontology folder after its review, when it was changed there.")
         if name == "check":
             q.add_argument("--documents", type=Path, required=True)
+            q.add_argument("--check-sources", type=Path, default=None,
+                           help="The copy and name check's files (default: a check-sources folder in or above "
+                                "--documents).")
         q.set_defaults(func=func)
     a = s.add_parser("approve", help="After the review in Protégé: copy additions.owl into the domain and fix its hash.")
     a.add_argument("--domain", required=True)
@@ -104,10 +107,12 @@ def _describe(args: argparse.Namespace) -> int:
 
 def _check(args: argparse.Namespace) -> int:
     from backend.app.prebuilt import build
+    from backend.app.prebuilt.catalog import check_folder
     from backend.app.services.ontology_io import iter_documents
 
     documents = list(iter_documents(args.documents))
-    s = asyncio.run(build.check(_load(args), _router(), args.output, documents, _concurrency()))
+    root = args.check_sources or check_folder(args.documents.resolve())
+    s = asyncio.run(build.check(_load(args), _router(), args.output, documents, _concurrency(), root))
     print(json.dumps(s, indent=2))
     print(f"Kept and dropped classes: {args.output / 'classes.md'}")
     supervised.report(folder=str(args.output), **s)

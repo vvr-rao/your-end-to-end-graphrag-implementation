@@ -351,3 +351,60 @@ def test_protected_class_never_gains_a_parent():
     assert DC_EVENT not in scr.superclass_iris(c[VIAO_EVENT])
     # a protected class may still be the PARENT
     assert VIAO_EVENT in scr.superclass_iris(c[TRIAL_EVENT])
+
+
+# --- source ontologies, not namespaces (M9) ----------------------------------------
+
+def _src(label: str, *sources: str) -> dict:
+    return {"labels": [label], "sources": list(sources), "superclasses": []}
+
+
+def test_one_archive_folder_is_one_source_ontology_whatever_its_namespaces():
+    from backend.app.services import source_class_relations as scr
+
+    classes = {
+        "https://spec.edmcouncil.org/fibo/ontology/FND/A/Party": _src("Party", "f.zip::fibo/FND/A.rdf", "finance-origins.owl"),
+        "https://spec.edmcouncil.org/fibo/ontology/BE/B/Party": _src("Party", "f.zip::fibo/BE/B.rdf", "finance-origins.owl"),
+        "https://www.omg.org/spec/Commons/Parties/Party": _src("Party", "f.zip::commons/Parties.rdf", "finance-origins.owl"),
+        "https://example.org/core#Party": _src("Party", "core.owl", "finance-origins.owl"),
+    }
+    groups = scr.source_groups(classes)
+    assert groups["https://spec.edmcouncil.org/fibo/ontology/FND/A/Party"] == {"f.zip::fibo"}  # origins only annotates
+    pairs = scr.label_candidates(classes)
+    fibo = [p for p in pairs if all("edmcouncil" in x for x in p)]
+    assert fibo == []  # FIBO's own look-alikes are kept apart
+    assert ("https://example.org/core#Party", "https://www.omg.org/spec/Commons/Parties/Party") in pairs
+    assert len(pairs) == 5  # 2 FIBO x (Commons, core) + Commons x core
+
+
+def test_the_report_says_how_many_look_alikes_the_cap_dropped():
+    import asyncio
+
+    import numpy as np
+
+    from backend.app.services import source_class_relations as scr
+
+    classes = {f"https://a.org/{i}": _src(f"A{i}", "a.owl") for i in range(4)}
+    classes |= {f"https://b.org/{i}": _src(f"B{i}", "b.owl") for i in range(4)}
+
+    class Same:
+        model = "fake"
+
+        async def embed(self, texts):
+            return [np.ones(4, dtype=np.float32) / 2 for _ in texts]
+
+    counts: dict = {}
+    import backend.app.services.semantic_grouping as sg
+
+    async def embed_compact(embedder, texts):
+        return await embedder.embed(texts)
+
+    old = sg._embed_compact
+    sg._embed_compact = embed_compact
+    try:
+        out = asyncio.run(scr.embedding_candidates(classes, embedder=Same(), threshold=0.5, max_pairs=3,
+                                                   log=lambda _: None, counts=counts))
+    finally:
+        sg._embed_compact = old
+    assert len(out) == 3
+    assert counts["embedding_found"] == 16 and counts["embedding_dropped_by_cap"] == 13  # 4 x 4 across, none within
