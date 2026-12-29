@@ -70,11 +70,18 @@ def test_a_gpu_is_rented_only_after_approval_and_released_after_the_last_step(wo
     assert world.alone() == NEEDS_USER and world.waiting_for() == "awaiting user: gpu"
     assert "$0.72 per hour" in world.run()["problem"]["message"]
     assert not any(c.startswith("create") for c in world.gpu.calls)
-    assert world.ingest("approve") == 0, world.run()["problem"]
+    # CHOOSE FOR ME waits at the test review too: the GPU, the review, the GPU again.
+    waited = []
+    for _ in range(4):
+        if (code := world.ingest("approve")) != NEEDS_USER:
+            break
+        waited.append(world.waiting_for())
+    assert code == 0, world.run()["problem"]
+    assert waited == ["awaiting user: review", "awaiting user: gpu"]
     assert world.run()["status"].startswith("completed")
     rented = world.rentals()
-    assert [r["state"] for r in rented] == ["stopped"] and world.gpu.running() == []
-    assert rented[0]["note"] == "no step left needs it" and rented[0]["usd"] > 0
+    assert {r["state"] for r in rented} == {"stopped"} and world.gpu.running() == []
+    assert rented[-1]["note"] == "no step left needs it" and all(r["usd"] > 0 for r in rented)
     assert any(t == "entity_extract" for t, _ in world.fake.requests) and not world.fake.unexpected
     assert (Path(world.run()["folder"]) / "models.rented.yaml").exists()
     assert world.gpu.keys and world.gpu.keys[0] and world.gpu.keys[0] not in (
