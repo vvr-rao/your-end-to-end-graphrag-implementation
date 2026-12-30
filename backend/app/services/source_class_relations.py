@@ -161,6 +161,9 @@ def _source_key(source: str) -> str:
 # writes the origin of every class and its links to the core ontologies into
 # these (backend/app/prebuilt/catalog.base_files). They define nothing.
 ANNOTATION_ONLY_SUFFIXES = ("-origins.owl", "-links.owl")
+# A prebuilt ontology's additions define their own classes and only mention the
+# base's (as parents, or linked), so they are the source of a class only alone.
+ADDITIONS_FILE = "additions.owl"
 
 
 def source_groups(classes: dict[str, Any]) -> dict[str, frozenset[str]]:
@@ -173,6 +176,8 @@ def source_groups(classes: dict[str, Any]) -> dict[str, frozenset[str]]:
             continue
         keys = {_source_key(x) for x in (rec.get("sources") or [])}
         keys = {k for k in keys if not k.endswith(ANNOTATION_ONLY_SUFFIXES)}
+        if len(keys) > 1:
+            keys.discard(ADDITIONS_FILE)
         out[iri] = frozenset(keys) or frozenset({"ns:" + namespace_of(iri, rec)})
     return out
 
@@ -558,6 +563,18 @@ def apply_relations(ontology: dict[str, Any], *, equivalent: list[tuple[str, str
         classes[child]["superclasses"] = sup
         added.append(rec)
     return {"groups": groups_out, "subclass_added": added, "subclass_refused": refused}
+
+
+def link_declared(ontology: dict[str, Any]) -> int:
+    """Only the links the sources declare (owl:equivalentClass), without a model:
+    what an ontology used as it is needs, since the full pass runs in expand-only.
+    Returns the number of groups."""
+    from backend.app.core.config import get_settings
+
+    cfg = get_settings().app_config.get("ontology") or {}
+    done = apply_relations(ontology, equivalent=declared_pairs(ontology.get("classes_dict") or {}), subclass=[],
+                           core_priority=tuple(cfg.get("core_ontology_priority") or DEFAULT_CORE_PRIORITY))
+    return len(done["groups"])
 
 
 # ---------------------------------------------------------------- entry point

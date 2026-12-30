@@ -5,8 +5,9 @@
                descriptions for them (paid, describe.py).
 3. check:      the copy and name check (copycheck.py); a failed class is
                described once more, then dropped; writes additions.owl with the
-               ontology-level provenance, and the kept / dropped lists.
-4. approve:    after the review in Protégé, copy additions.owl into the domain
+               ontology-level provenance and the links judged between the base's own
+               classes, and the kept / dropped lists.
+4. approve:    after the review (the run's page shows review.json), copy additions.owl into the domain
                folder and fix its hash in the manifest.
 
 Every step reads and writes one folder (`--output`), so it can be repeated.
@@ -15,7 +16,10 @@ from __future__ import annotations
 
 import datetime as dt
 import hashlib
+import itertools
 import json
+import re
+from collections.abc import Iterable
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any
@@ -53,6 +57,20 @@ def generalize(p: Prebuilt, expanded: Path, out: Path, reviewed: Path | None = N
     _lists(out, rows, {}, _labels(reviewed, rows))
     gone = {v.iri for v in verdicts if not v.kept}
     return s | {"duplicates": duplicates_report(p, expanded, reviewed, out, gone)}
+
+
+def judged_links(gen: dict[str, Any]) -> list[dict[str, str]]:
+    """The links the expand-only run judged between classes of the base (FIBO,
+    Commons, core): equivalent, or narrower / broader. They are saved with the
+    additions: a run that uses the ontology as it is judges nothing itself."""
+    path = Path(gen["expanded"]) / "source_class_relations.json"
+    rel = _read(path) if path.is_file() else {}
+    known = _classes(Path(gen["reviewed"]))
+    declared = {frozenset((x["a"], x["b"])) for x in rel.get("declared_equivalent") or []}
+    out = [{"a": m["iri"], "relation": "equivalent", "b": g["primary"]} for g in rel.get("groups") or []
+           for m in g["members"] if m["iri"] != g["primary"] and frozenset((m["iri"], g["primary"])) not in declared]
+    out += [{"a": x["child"], "relation": "a kind of", "b": x["parent"]} for x in rel.get("subclass_added") or []]
+    return [x for x in out if x["a"] in known and x["b"] in known]
 
 
 def _why_unlinked(p: Prebuilt, rel: dict[str, Any]) -> Any:
@@ -247,25 +265,44 @@ async def check(p: Prebuilt, router: Any, out: Path, documents: list[Path], conc
     support.reparent(objs, _classes(expanded))
     verdicts = [asdict(v) for v in objs]
     atomic_write_json(out / "verdicts.json", verdicts)
-    path = write_additions(p, out, verdicts, descriptions, labels, gen, documents)
-    _final_gate(idx, path, {v["iri"] for v in verdicts if v["kept"]})
+    links = judged_links(gen)
+    path = write_additions(p, out, verdicts, descriptions, labels, gen, documents, links)
+    base = (set(labels) | {v["parent"] for v in verdicts if v["parent"]}) - {v["iri"] for v in verdicts}
+    _final_gate(idx, path, set(saved_iris(verdicts, base).values()), base, p)
     kept = [v for v in verdicts if v["kept"]]
-    _lists(out, verdicts, descriptions, labels)
+    _lists(out, verdicts, descriptions, labels, links)
     return {"kept": len(kept), "dropped": len(verdicts) - len(kept), "copy_check_failed": len(failed),
             "texts_indexed": idx.texts, "names_indexed": len(idx.names)}
 
 
-def _final_gate(idx: copycheck.Index, path: Path, kept: set[str]) -> None:
-    """Every text in the saved file passes the copy and name check, and it holds
-    only the kept classes. The expand-only run itself may have appended the
+# Everything additions.owl may say about a class.
+_ALLOWED = {RDF.type, RDFS.label, RDFS.comment, RDFS.subClassOf, SKOS.altLabel, OWL.equivalentClass, FIN.origin,
+            FIN.supportingCompanies}
+
+
+def _final_gate(idx: copycheck.Index, path: Path, kept: set[str], base: set[str], p: Prebuilt) -> None:
+    """Every text in the saved file passes the copy and name check, it holds
+    only the kept classes (and links between classes of the `base`), and it
+    names no company or file of the corpus. The expand-only run itself may have appended the
     model's description (read from the filings) to an existing class it matched
     loosely; that stays in the run's own merged.json: additions.owl is written
     only from the fresh descriptions, and the base is rebuilt from pinned
     sources. This gate makes sure of it."""
     g = Graph().parse(path)
     classes = {str(c) for c in g.subjects(RDF.type, OWL.Class)}
-    if extra := classes - kept:
+    if extra := classes - kept - base:
         raise RuntimeError(f"{path.name} holds classes that were not kept: {sorted(extra)[:5]}")
+    if texts := {c for c in classes & base for q in _ALLOWED - {RDF.type, RDFS.subClassOf, OWL.equivalentClass}
+                 if g.value(URIRef(c), q) is not None}:
+        raise RuntimeError(f"{path.name} adds text to classes of the base: {sorted(texts)[:5]}")
+    if other := {str(q) for c in classes for q in g.predicates(URIRef(c))} - {str(q) for q in _ALLOWED}:
+        raise RuntimeError(f"{path.name} holds more about its classes than it may: {sorted(other)}")
+    if things := set(g.subjects(RDF.type, OWL.NamedIndividual)):
+        raise RuntimeError(f"{path.name} holds individuals: {sorted(map(str, things))[:5]}")
+    listed = [str(f[k]) for f in p.corpus().get("files") or [] for k in ("company", "file") if f.get(k)]
+    names = re.compile(r"(?<!\w)(" + "|".join(map(re.escape, sorted(set(listed), key=len, reverse=True))) + r")(?!\w)")
+    if listed and (found := {m.group(1) for o in g.objects() if isinstance(o, Literal) and (m := names.search(str(o)))}):
+        raise RuntimeError(f"{path.name} names companies or files of the corpus: {sorted(found)}")
     for cls in classes:
         label = str(g.value(URIRef(cls), RDFS.label) or "")
         for alt in g.objects(URIRef(cls), SKOS.altLabel):
@@ -276,7 +313,9 @@ def _final_gate(idx: copycheck.Index, path: Path, kept: set[str]) -> None:
                 raise RuntimeError(f"{path.name}: {label} fails the copy check after the build: {why}")
 
 
-def _lists(out: Path, verdicts: list[dict[str, Any]], descriptions: dict[str, str], labels: dict[str, str]) -> None:
+def _lists(out: Path, verdicts: list[dict[str, Any]], descriptions: dict[str, str], labels: dict[str, str],
+           links: list[dict[str, str]] = ()) -> None:  # type: ignore[assignment]
+    """classes.md to read, and review.json for the run's page."""
     kept = sorted((v for v in verdicts if v["kept"]), key=lambda v: v["label"].lower())
     dropped = sorted((v for v in verdicts if not v["kept"]), key=lambda v: (v["reason"], v["label"].lower()))
     lines = [f"# Kept classes ({len(kept)})", "", "| Class | Other names | Parent | Companies | Sectors | Why kept | Description |", "|---|---|---|---|---|---|---|"]
@@ -286,6 +325,15 @@ def _lists(out: Path, verdicts: list[dict[str, Any]], descriptions: dict[str, st
     lines += ["", f"# Dropped classes ({len(dropped)})", "", "| Class | Why | Companies |", "|---|---|---|"]
     lines += [f"| {v['label']} | {v['reason']} | {', '.join(v['companies'])} |" for v in dropped]
     (out / "classes.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    iris = saved_iris(verdicts, set(labels) - {v["iri"] for v in verdicts})
+    atomic_write_json(out / "review.json", {
+        "kept": [{"iri": iris[v["iri"]], "label": v["label"], "other_names": v.get("alternative_names") or [],
+                  "parent": labels.get(v["parent"] or "", ""), "description": descriptions.get(v["iri"], ""),
+                  "companies": v["companies"], "why": v["reason"]} for v in kept],
+        "dropped": [{"iri": v["iri"], "label": v["label"], "why": v["reason"], "companies": v["companies"]}
+                    for v in dropped],
+        "links": [{"a": labels.get(x["a"], x["a"]), "a_iri": x["a"], "relation": x["relation"],
+                   "b": labels.get(x["b"], x["b"]), "b_iri": x["b"]} for x in links]})
 
 
 def provenance(p: Prebuilt, gen: dict[str, Any], documents: list[Path]) -> dict[str, Any]:
@@ -321,7 +369,8 @@ def provenance(p: Prebuilt, gen: dict[str, Any], documents: list[Path]) -> dict[
             "filings": len(documents), "years": years,
         },
         "checks": (p.manifest.get("build") or {}).get("checks") or [],
-        "method": (p.manifest.get("build") or {}).get("method"),
+        "method": f"{(p.manifest.get('build') or {}).get('method')}, "
+                  + ("representative subset" if (expanded / "selection.json").is_file() else "every document"),
         "models": models,
         "yegi_version": yegi,
         "date": dt.date.today().isoformat(),
@@ -329,8 +378,22 @@ def provenance(p: Prebuilt, gen: dict[str, Any], documents: list[Path]) -> dict[
     }
 
 
+def saved_iris(verdicts: list[dict[str, Any]], known: Iterable[str]) -> dict[str, str]:
+    """{the expand-only run's IRI: the saved one} of every kept class. The run
+    names a new class in its parent's namespace, which may be FIBO's or OMG's, or
+    in the configured placeholder one. These classes are YEGI's: finance#<Name>."""
+    taken, out = set(known), {}
+    for v in sorted((v for v in verdicts if v["kept"]), key=lambda v: (v["label"], v["iri"])):
+        name = "".join(w[:1].upper() + w[1:] for w in re.findall(r"[A-Za-z0-9]+", v["label"])) or "Class"
+        iri = next(i for n in itertools.count(1) if (i := FIN_NS + name + (str(n) if n > 1 else "")) not in taken)
+        taken.add(iri)
+        out[v["iri"]] = iri
+    return out
+
+
 def write_additions(p: Prebuilt, out: Path, verdicts: list[dict[str, Any]], descriptions: dict[str, str],
-                    labels: dict[str, str], gen: dict[str, Any], documents: list[Path]) -> Path:
+                    labels: dict[str, str], gen: dict[str, Any], documents: list[Path],
+                    links: list[dict[str, str]] = ()) -> Path:  # type: ignore[assignment]
     prov = provenance(p, gen, documents)
     atomic_write_json(out / "provenance.json", prov)
     g = Graph()
@@ -355,19 +418,28 @@ def write_additions(p: Prebuilt, out: Path, verdicts: list[dict[str, Any]], desc
     g.add((onto, DCTERMS.created, Literal(prov["date"], datatype=XSD.date)))
     statements.license_additions(g, onto)
     _declare_annotations(g)
+    iris = saved_iris(verdicts, set(labels) - {v["iri"] for v in verdicts})
     for v in verdicts:
         if not v["kept"]:
             continue
-        cls = URIRef(v["iri"])
+        cls = URIRef(iris[v["iri"]])
         g.add((cls, RDF.type, OWL.Class))
         g.add((cls, RDFS.label, Literal(v["label"], lang="en")))
         g.add((cls, RDFS.comment, Literal(descriptions[v["iri"]], lang="en")))
         for alt in v.get("alternative_names") or []:
             g.add((cls, SKOS.altLabel, Literal(alt, lang="en")))
         if v.get("parent"):
-            g.add((cls, RDFS.subClassOf, URIRef(v["parent"])))
+            g.add((cls, RDFS.subClassOf, URIRef(iris.get(v["parent"], v["parent"]))))
         g.add((cls, FIN.origin, Literal(FILINGS)))
         g.add((cls, FIN.supportingCompanies, Literal(len(v["companies"]), datatype=XSD.integer)))
+    for x in links:
+        g.add((URIRef(x["a"]), OWL.equivalentClass if x["relation"] == "equivalent" else RDFS.subClassOf, URIRef(x["b"])))
+    # Every class it mentions is declared, or the merge drops the link or cannot
+    # read the file at all (owlready2: "metaclass conflict").
+    for prop in (RDFS.subClassOf, OWL.equivalentClass):
+        for a, b in list(g.subject_objects(prop)):
+            g.add((a, RDF.type, OWL.Class))
+            g.add((b, RDF.type, OWL.Class))
     path = out / ADDITIONS
     g.serialize(destination=str(path), format="xml")
     return path

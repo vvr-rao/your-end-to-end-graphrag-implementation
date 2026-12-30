@@ -131,7 +131,8 @@ def _start_args(s: Any, *, plan: bool) -> None:
     o.add_argument("--ontology-folder", type=Path, help="An ontology folder you have already reviewed.")
     o.add_argument("--current-ontology", action="store_true", help="The ontology already in the graph, unchanged.")
     o.add_argument("--prebuilt", metavar="DOMAIN",
-                   help="A prebuilt ontology (see `prebuilt list`), e.g. finance, used with expand-only.")
+                   help="A prebuilt ontology (see `prebuilt list`), e.g. finance: used as it is (keep, no ontology cost), "
+                        "or extended with your documents (--ontology-mode expand-only).")
     o.add_argument("--build-prebuilt", metavar="DOMAIN",
                    help="Build a prebuilt ontology's additions from these documents (expand-only, the generic "
                         "classes only; no graph is changed). See prebuilt_ontologies/README.md.")
@@ -302,8 +303,8 @@ async def _start(args: argparse.Namespace) -> int:
             "source": "rule" if ontology.get("suggested") else "this run",
             "why": ontology.get("suggested") or "chosen by the user"})
     if decisions.questions:  # --json: listed instead of asked
-        args.result = {"questions": [{"key": q, "flag": _QUESTIONS[q][0], "text": _QUESTIONS[q][1],
-                                      "options": _QUESTIONS[q][2]} for q in decisions.questions],
+        args.result = {"questions": [dict(zip(("key", "flag", "text", "options"), (q, *_question(q, facts)), strict=True))
+                                     for q in decisions.questions],
                        "figures": figures, "data_tables": tables, "decisions": decisions.record}
         return NEEDS_USER
 
@@ -623,13 +624,24 @@ _QUESTIONS = {
 }
 
 
+def _question(name: str, facts: rules.Facts) -> tuple[str, str, list[str]]:
+    """(flag, text, options). A prebuilt ontology is used as it is or extended, never pruned."""
+    if name == "ontology_mode" and facts.prebuilt:
+        return ("--ontology-mode",
+                f"How should the {facts.prebuilt} be used?\n"
+                "  keep         use it as it is (recommended): no ontology is built, so it costs nothing\n"
+                "  expand-only  expand it with my documents: classes they need are added (paid), none removed",
+                [rules.KEEP, rules.EXPAND])
+    return _QUESTIONS[name]
+
+
 def _answered(mode: str, facts: rules.Facts, told: rules.Choices, config: dict[str, Any], *,
               listed: bool = False) -> rules.Decisions:
     while True:
         try:
             decisions = rules.decide(mode, facts, told, config)
         except ValueError as exc:
-            where = "" if "CHOOSE FOR ME" in str(exc) else "config.yaml, ingestion.ontology_mode: "
+            where = "" if "CHOOSE FOR ME" in str(exc) or facts.prebuilt else "config.yaml, ingestion.ontology_mode: "
             raise IngestError(f"{where}{exc}") from exc
         if not decisions.questions or listed:
             return decisions
@@ -637,7 +649,7 @@ def _answered(mode: str, facts: rules.Facts, told: rules.Choices, config: dict[s
             flags = [_QUESTIONS[q][0] for q in decisions.questions]
             raise IngestError("This run needs your decision. Add " + " and ".join(flags) + ", or use --choose-for-me.")
         question = decisions.questions[0]
-        _, text, options = _QUESTIONS[question]
+        _, text, options = _question(question, facts)
         answer = ""
         while answer not in options:
             answer = input(f"\n{text}\n[{' / '.join(options)}] ").strip().lower()

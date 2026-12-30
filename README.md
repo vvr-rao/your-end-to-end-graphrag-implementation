@@ -1886,7 +1886,9 @@ The Stage 1 → Stage 2 narrowing is the whole reason this scales. Without it ev
 
 ## Prebuilt ontologies
 
-A prebuilt ontology is a reviewed starting point for one kind of document, so a run does not have to grow one from the core ontologies alone. New run lists it under "Ontology to start from"; with it, expand-only is recommended: every class it has stays, and the classes your documents need are added. Neither GUIDED nor CHOOSE FOR ME ever chooses prune-expand by itself.
+A prebuilt ontology is a reviewed starting point for one kind of document, so a run does not have to grow one from the core ontologies alone. New run lists it under "Ontology to start from"; choose it and go straight to loading your documents. CHOOSE FOR ME uses it as it is (`keep`): no ontology is built, so there is no ontology cost, and no ontology review. GUIDED offers two ways: use it as it is (recommended), or expand it with your documents (expand-only: classes they need are added, paid, and none is removed). It is never pruned.
+
+The first use merges its sources on your computer (free, no model calls; from seconds to a few minutes) and puts its classes into the graph (a fraction of a cent for their embeddings).
 
 CHOOSE FOR ME suggests one only when it reads a sample of your documents (up to 10, the first pages of each) and most of them are clearly of its kind, and the plan says why. "Do not suggest a prebuilt ontology" (`--no-prebuilt`) turns that off.
 
@@ -1897,7 +1899,7 @@ CHOOSE FOR ME suggests one only when it reads a sample of your documents (up to 
 | Base | FIBO production release 2026Q1 (6 modules: FND, BE, FBC, SEC, IND, LOAN; code lists, examples and individuals left out), the OMG Commons library FIBO imports (20 modules), and YEGI's core ontologies, linked where they name the same thing |
 | Core statement set | 68 financial-statement concepts (revenue, cost of sales, gross profit, operating income, net income, EPS, total assets, cash, debt, equity, operating cash flow, capital expenditure, ...), under income-statement, balance-sheet and cash-flow item classes, each with its period type (duration or instant), unit kind (monetary, shares, per share or ratio) and balance (debit or credit). Chosen from the facts 19 companies report to the SEC; each concept is reported by at least 5 of them |
 | Other names | Each statement concept has other names (e.g. Revenue: sales, net sales, turnover, total revenues), so a data table's columns reach the right class whatever they are called |
-| Classes from the filings | Proposed by expand-only from annual reports, 10-Ks, a 10-Q, a 20-F and interim reports (EDGAR and HKEX, US GAAP and IFRS); one is kept only when the filings of at least two companies support it. What it was built on is in the ontology file (`owl:Ontology` annotations), in `prebuilt_ontologies/finance/manifest.yaml` and in New run |
+| Classes from the filings | Proposed by expand-only from annual reports, 10-Ks, a 10-Q, a 20-F and interim reports (EDGAR and HKEX, US GAAP and IFRS); one is kept only when the filings of at least two companies support it. What it was built on is in the ontology file (`additions.owl`, `owl:Ontology` annotations), in `prebuilt_ontologies/finance/manifest.yaml` and in New run |
 | Origin | Every class says where it comes from: core, FIBO, Commons, the core statement set, or the filings |
 | Size | About 2,400 classes before the classes from the filings; about 40 MB in the graph database |
 | Licences | YEGI's additions (new classes, the core statement set, descriptions, other names, links to the core ontologies) are licensed under CC BY 4.0, (c) Veerla Venkata Ram Rao, attribution required. The FIBO and OMG Commons parts stay under the MIT License, with their notices: every copyright holder is in [LICENSES.txt](prebuilt_ontologies/finance/LICENSES.txt) |

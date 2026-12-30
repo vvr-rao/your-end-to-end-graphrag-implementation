@@ -2438,6 +2438,13 @@
    }
   },
   "merge": {
+   "--link-equivalents": {
+    "action": "StoreTrueAction",
+    "choices": null,
+    "default": "False",
+    "nargs": "0",
+    "required": false
+   },
    "--ontology": {
     "action": "AppendAction",
     "choices": null,

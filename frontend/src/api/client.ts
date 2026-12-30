@@ -224,6 +224,7 @@ export const ingestion = {
   editOntology: (id: string, edits: import("./ingestTypes").Edit[]) =>
     ingest<{ folder: string; changes: string[] }>(`/runs/${id}/ontology/edits`, post({ edits })),
   owlAddress: (id: string) => `${getIngestionBase().replace(/\/$/, "")}/runs/${id}/ontology/merged.owl`,
+  additionsAddress: (id: string) => `${getIngestionBase().replace(/\/$/, "")}/runs/${id}/prebuilt/additions.owl`,
   uploadOwl: (id: string, file: File) =>
     ingest<{ changes: string[]; unsupported: string[] }>(`/runs/${id}/ontology/merged.owl`, {
       method: "PUT",
@@ -268,6 +269,7 @@ export const ingestion = {
   checkKeys: () => ingest<import("./ingestTypes").KeysAnswer>("/keys/check", post()),
   review: (id: string) =>
     ingest<import("./ingestTypes").SubsetReview | import("./ingestTypes").TestReview>(`/runs/${id}/review`),
+  prebuiltReview: (id: string) => ingest<import("./ingestTypes").PrebuiltReview>(`/runs/${id}/review`),
   evaluation: (id: string) => ingest<import("./ingestTypes").Evaluation>(`/runs/${id}/evaluation`),
   tableMetadata: (id: string) =>
     ingest<{ folder: string; files: { name: string; table: string; changed: boolean; text: string }[] }>(

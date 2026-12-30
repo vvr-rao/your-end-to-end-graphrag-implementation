@@ -12,7 +12,9 @@ the browser is closed; what it does is read from the control database.
     POST /runs                       start a run; returns its id at once
     GET  /runs, GET /runs/{id}       runs, and one with its stages, events, costs, GPUs
     POST /runs/{id}/{action}         approve, reject-test, resume, preview-again, pause, cancel, resolve, rollback
-    GET  /runs/{id}/review           the chosen subset, or the test run's cost and the revised estimate
+    GET  /runs/{id}/review           the chosen subset, the test run's cost and the revised estimate, or a
+                                     prebuilt ontology's kept and dropped classes
+    GET  /runs/{id}/prebuilt/additions.owl   what a prebuilt ontology's review would save
     GET  /runs/{id}/evaluation       the results of the run's test set
     GET  /runs/{id}/table-metadata   the tables' metadata under review (Markdown, one file per table)
     PUT  /runs/{id}/table-metadata/{file}  save one edited file (used when approved with apply_edits)
@@ -853,8 +855,9 @@ async def _test_details(row: dict[str, Any], control: Control) -> dict[str, Any]
 
 @router.get("/runs/{run_id}/review")
 async def review_details(run_id: str) -> dict[str, Any]:
-    """The details of the review the run waits for: the chosen subset, or the
-    test run's results. Other reviews have their own pages."""
+    """The details of the review the run waits for: the chosen subset, the test
+    run's results, or the classes of a prebuilt ontology. Other reviews have
+    their own pages."""
     control = await Control.open()
     try:
         row = await control.one("SELECT * FROM runs WHERE id = :r", r=run_id)
@@ -865,9 +868,44 @@ async def review_details(run_id: str) -> dict[str, Any]:
             return await _subset_details(row, control)
         if stage == "review-test":
             return await _test_details(row, control)
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "The run waits for no subset or test review.")
+        if stage == "review-prebuilt":
+            return await run_in_threadpool(_prebuilt_details, row)
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "The run waits for no subset, test or prebuilt review.")
     finally:
         await control.close()
+
+
+def _prebuilt_out(row: dict[str, Any]) -> Path:
+    from backend.app.ingestion.stages import Context, prebuilt_folder
+
+    if not (row["plan"].get("ontology") or {}).get("build"):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "This run builds no prebuilt ontology.")
+    return prebuilt_folder(Context(row["plan"], row["state"], output=Path(row["plan"]["output"])))
+
+
+def _prebuilt_details(row: dict[str, Any]) -> dict[str, Any]:
+    out = _prebuilt_out(row)
+    if not (out / "review.json").is_file():
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "The classes are not ready for the review yet.")
+    look_alikes = out / "duplicates.md"
+    return {"kind": "prebuilt", "title": row["plan"]["ontology"].get("title"),
+            **json.loads((out / "review.json").read_text(encoding="utf-8")),
+            "duplicates": look_alikes.read_text(encoding="utf-8") if look_alikes.is_file() else ""}
+
+
+@router.get("/runs/{run_id}/prebuilt/additions.owl")
+async def download_additions(run_id: str) -> FileResponse:
+    control = await Control.open()
+    try:
+        row = await control.one("SELECT * FROM runs WHERE id = :r", r=run_id)
+    finally:
+        await control.close()
+    if row is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f"There is no run {run_id}.")
+    path = _prebuilt_out(row) / "additions.owl"
+    if not path.is_file():
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "There is no additions.owl yet.")
+    return FileResponse(path, media_type="application/rdf+xml", filename="additions.owl")
 
 
 @router.get("/runs/{run_id}/evaluation")

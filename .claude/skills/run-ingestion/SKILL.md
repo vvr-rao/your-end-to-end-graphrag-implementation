@@ -72,8 +72,13 @@ Open with this question, CHOOSE FOR ME first:
 - the **spending limit** (`--max-cost-usd <usd>`; suggest the plan's "lowest limit
   that works" when it shows one).
 
-Then run the plan (Step 3) with `--choose-for-me --core-only` (or their ontology
-file) and relay its **Choices** lines as they are: each choice with its value and
+**Financial documents:** offer the prebuilt Finance ontology (`--prebuilt finance` in
+place of `--core-only`). It is used as it is: no ontology is built, no ontology cost
+and no ontology review; the run goes straight to loading the documents. With
+`--core-only` the engine suggests it by itself when a sample is clearly financial.
+
+Then run the plan (Step 3) with `--choose-for-me --core-only` (or `--prebuilt finance`,
+or their ontology file) and relay its **Choices** lines as they are: each choice with its value and
 its reason ("rule: ..."), as the browser shows them. The user may change any of
 them (add that choice's flag and plan again). The reviews and the publish still
 wait for the user's yes: CHOOSE FOR ME decides settings, never an approval. The
@@ -89,6 +94,7 @@ trade-off of each choice. Each answer becomes a flag of `ingest start`.
    are documents unless the user says to read them as tables (`--tables-txt`).
 2. **Ontology** — one of: their own file(s) merged with the core ontologies
    (`--ontology <file>`, repeatable), the core ontologies only (`--core-only`), a
+   prebuilt ontology (`--prebuilt finance`, for financial documents), a
    folder they already reviewed (`--ontology-folder <folder>`), or the ontology
    already in the graph, unchanged (`--current-ontology`).
 3. **What happens to the ontology** (`--ontology-mode keep|expand-only|prune-expand`):
@@ -109,6 +115,11 @@ trade-off of each choice. Each answer becomes a flag of `ingest start`.
       subset needs `--confirm-prune-from-subset`).
 
    Otherwise recommend **prune-expand**. Ask and confirm; never pick silently.
+
+   **With a prebuilt ontology** there are only two answers: **use it as it is**
+   (`keep`, recommended: no ontology cost, no ontology review) or **expand it with
+   their documents** (`expand-only`, paid). It is never pruned. With `keep`, skip
+   question 4.
 4. **Which documents shape the ontology** (`--corpus full|subset`; every document is
    loaded either way):
 

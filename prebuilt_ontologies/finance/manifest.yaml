@@ -48,7 +48,7 @@ core_links:
 
 # Building the expansion from a corpus (ingest start --build-prebuilt finance).
 build:
-  method: merge + expand-only (never prune-expand), representative subset
+  method: merge + expand-only (never prune-expand)
   # A class from the filings is kept only when filings of at least this many
   # different companies support it (or it is in the core statement set).
   min_companies: 2
@@ -159,5 +159,5 @@ licence_statement: >-
   ontologies) are licensed under CC BY 4.0, (c) Veerla Venkata Ram Rao, attribution required. The FIBO and
   OMG Commons parts stay under the MIT License, with their notices (LICENSES.txt).
 
-# approved: set by `prebuilt approve finance` after the review in Protégé (hash of additions.owl).
+# approved: set by `prebuilt approve finance` after the review on the run's page (hash of additions.owl).
 approved: null

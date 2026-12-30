@@ -56,24 +56,30 @@ def decide(mode: str, facts: Facts, told: Choices, settings: dict[str, Any]) -> 
     max_documents = int(limits.get("small_corpus_max_documents", 50))
     max_tokens = int(limits.get("small_corpus_max_tokens", 2_000_000))
 
+    if facts.prebuilt and told.ontology_mode == PRUNE:
+        raise ValueError(f"The {facts.prebuilt} is used as it is (keep) or with expand-only: pruning would remove the "
+                         "classes it was chosen for")
+
     if not facts.documents:
         # Adding classes needs text. Classes found in the tables are added after they are loaded.
-        keep = (told.ontology_mode or saved.get("ontology_mode")) == KEEP
+        keep = (told.ontology_mode or (KEEP if facts.prebuilt else saved.get("ontology_mode"))) == KEEP
         d.set("ontology_mode", KEEP, "this run" if told.ontology_mode == KEEP else "rule",
               "there are no documents to take classes from")
         d.set("corpus", FULL, "rule", "there are no documents")
-        d.set("classes_from_tables", not keep, "rule", "Keep was chosen" if keep else "classes the tables need are added")
+        d.set("classes_from_tables", not keep, "rule", (
+            f"the {facts.prebuilt} is used as it is" if facts.prebuilt and not told.ontology_mode else "Keep was chosen") if keep else "classes the tables need are added")
         d.set("pdf_tables", False, "rule", "there are no PDFs")
         d.set("table_mining", False, "rule", "there are no PDFs")
         _where(d, mode, told, settings)
         return d
 
-    if facts.prebuilt and mode == CHOOSE_FOR_ME:
-        if told.ontology_mode not in (None, EXPAND):
-            raise ValueError(f"CHOOSE FOR ME uses the {facts.prebuilt} with expand-only; choose {told.ontology_mode} "
-                             "in GUIDED")
-        d.set("ontology_mode", EXPAND, "rule", f"the {facts.prebuilt} is used whole, with the classes from your "
-                                               "documents added (expand-only)")
+    if facts.prebuilt and not told.ontology_mode:
+        # The saved setting is for ontologies that still have to grow; this one is finished.
+        if mode == CHOOSE_FOR_ME:
+            d.set("ontology_mode", KEEP, "rule", f"the {facts.prebuilt} is ready to use as it is: no ontology is built, "
+                                                 "so it costs nothing")
+        else:
+            d.questions.append("ontology_mode")
     elif mode == CHOOSE_FOR_ME and told.ontology_mode == PRUNE:
         raise ValueError("CHOOSE FOR ME never prunes the ontology; choose prune-expand in GUIDED")
     elif (value := told.ontology_mode) or (value := saved.get("ontology_mode")):

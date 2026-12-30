@@ -646,9 +646,9 @@ class Engine:
 
             where = prebuilt_folder(Context(self.plan, self.state, output=Path(self.plan["output"])))
             return sha256_of_file(where / "additions.owl"), (
-                f"Check the classes kept and dropped in {where / 'classes.md'} (with the reason for each), and open "
-                f"{where / 'additions.owl'} in Protégé together with the merged ontology. When you approve, it is saved "
-                f"into prebuilt_ontologies/{self.plan['ontology']['domain']}/ with its hash; nothing in the graph changes.")
+                "Check the classes kept and dropped on the run's page in the browser: parents, other names, descriptions "
+                f"and reasons (also in {where / 'classes.md'}). Protégé is not needed. When you approve, additions.owl is "
+                f"saved into prebuilt_ontologies/{self.plan['ontology']['domain']}/ with its hash; nothing in the graph changes.")
         if name == "review-table-metadata":
             files = table_metadata_files(self.folder)
             subject = hashlib.sha256(json.dumps(files, sort_keys=True).encode()).hexdigest()

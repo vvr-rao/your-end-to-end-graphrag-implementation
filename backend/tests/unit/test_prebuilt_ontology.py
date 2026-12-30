@@ -12,12 +12,12 @@ from pathlib import Path
 
 import pytest
 import yaml
-from rdflib import OWL, RDF, RDFS, SKOS, Graph, URIRef
+from rdflib import OWL, RDF, RDFS, SKOS, Graph, Literal, URIRef
 from rdflib.namespace import DCTERMS
 
 from backend.app.core.config import REPO_ROOT
 from backend.app.ingestion import estimates, rules
-from backend.app.ingestion.stages import PREBUILT_STEPS, stage_names
+from backend.app.ingestion.stages import COMMANDS, PREBUILT_STEPS, Context, stage_names
 from backend.app.prebuilt import build, catalog, copycheck, describe, detect, spelling, statements, support
 from backend.app.services.structured import class_names
 from backend.app.services.structured.profiler import ClassIndex
@@ -418,10 +418,130 @@ def test_the_saved_file_has_parents_and_alternative_names(real_folder, finance, 
     asyncio.run(build.describe_kept(_Writer(), out))
     asyncio.run(build.check(finance, _Writer(), out, [doc]))
     g = Graph().parse(out / "additions.owl")
-    classes = set(g.subjects(RDF.type, OWL.Class))
+    classes = set(g.subjects(RDFS.label, None)) & set(g.subjects(RDF.type, OWL.Class))
     assert classes and all(g.value(c, RDFS.subClassOf) is not None for c in classes)
     cost = next(c for c in classes if str(g.value(c, RDFS.label)) == "AccumulatedAmortization")
     assert [str(x) for x in g.objects(cost, SKOS.altLabel)] == ["AccumulatedAmortisation"]
+    # The same, for the run's page.
+    page = json.loads((out / "review.json").read_text(encoding="utf-8"))
+    row = next(c for c in page["kept"] if c["label"] == "AccumulatedAmortization")
+    assert row["other_names"] == ["AccumulatedAmortisation"] and row["parent"] and row["description"] and row["companies"]
+    assert len(page["kept"]) == len(classes) and all(c["why"] for c in page["dropped"])
+    from fastapi import HTTPException
+
+    from backend.app.ingestion.api import _prebuilt_details
+
+    (tmp_path / "prebuilt-finance").symlink_to(out)
+    run = {"plan": _plan(output=str(tmp_path)), "state": {}}
+    assert _prebuilt_details(run)["kept"] == page["kept"] and _prebuilt_details(run)["kind"] == "prebuilt"
+    with pytest.raises(HTTPException):  # another kind of run
+        _prebuilt_details({"plan": _plan(output=str(tmp_path), ontology={"source": "files"}), "state": {}})
+
+
+def test_links_judged_in_the_build_are_saved_and_reach_a_run_that_uses_it_as_it_is(tmp_path, finance, monkeypatch):
+    """`keep` runs no judge, so what the build judged between the base's own classes
+    must come with the file, and the merge must make the equivalent ones one group."""
+    from backend.app.services.pipeline import run_merge
+
+    monkeypatch.setitem(finance.manifest["build"], "check_sources", {})
+    expanded = _expand_only_folder(tmp_path)
+    thing, debt, bond = "http://x/Thing", "http://x/Debt", "http://x/Bond"
+    data = json.loads((expanded / "merged.json").read_text(encoding="utf-8"))
+    data["classes_dict"] |= {i: {"iri": i, "labels": [i[9:]], "superclasses": []} for i in (debt, bond)}
+    (expanded / "merged.json").write_text(json.dumps(data), encoding="utf-8")
+    (expanded / "source_class_relations.json").write_text(json.dumps({
+        "declared_equivalent": [], "subclass_added": [{"child": bond, "parent": debt}],
+        "groups": [{"primary": thing, "members": [{"iri": thing, "label": "t"}, {"iri": debt, "label": "d"},
+                                                   {"iri": "http://x/gone", "label": "removed in the review"}]}]}),
+        encoding="utf-8")
+    out, doc = tmp_path / "out", tmp_path / "a.txt"
+    doc.write_text("Nothing in common.", encoding="utf-8")
+    build.generalize(finance, expanded, out)
+    asyncio.run(build.describe_kept(_Writer(), out))
+    asyncio.run(build.check(finance, _Writer(), out, [doc]))
+    links = json.loads((out / "review.json").read_text(encoding="utf-8"))["links"]
+    assert [(x["a_iri"], x["relation"], x["b_iri"]) for x in links] == [
+        (debt, "equivalent", thing), (bond, "a kind of", debt)]
+
+    base = tmp_path / "base.owl"
+    g = Graph()
+    for iri in (thing, debt, bond):
+        g.add((URIRef(iri), RDF.type, OWL.Class))
+        g.add((URIRef(iri), RDFS.label, Literal(iri[9:])))
+    g.serialize(destination=str(base), format="xml")
+    folder = run_merge(input_ontologies=[base, out / "additions.owl"], output_root=tmp_path / "o", link_equivalents=True)
+    merged = {c["iri"]: c for c in json.loads((folder / "merged.json").read_text(encoding="utf-8"))["classes_dict"].values()}
+    assert merged[debt]["primary_class_iri"] == merged[thing]["primary_class_iri"]
+    assert merged[debt]["labels"] == ["Debt"]
+    assert debt in str(merged[bond]["superclasses"])
+    # Its own classes are read too, under YEGI's namespace, with their parent.
+    assert thing in str(merged[FIN + "LeaseArrangement"]["superclasses"])
+    from backend.app.services.source_class_relations import source_groups
+
+    groups = source_groups(merged)  # the additions mention `debt`, the base defines it
+    assert groups[debt] == {"base.owl"} and groups[FIN + "LeaseArrangement"] == {"additions.owl"}
+
+
+def test_a_class_is_saved_under_yegis_namespace_whatever_the_run_called_it():
+    fibo = "https://spec.edmcouncil.org/fibo/ontology/FND/x/"
+    rows = [{"iri": fibo + "auditfirm", "label": "AuditFirm", "kept": True},
+            {"iri": "https://example.com/ontology/merged#leaseterm", "label": "Lease term", "kept": True},
+            {"iri": fibo + "goodwill", "label": "Goodwill", "kept": True}, {"iri": fibo + "no", "label": "No", "kept": False}]
+    assert build.saved_iris(rows, [FIN + "Goodwill"]) == {
+        fibo + "auditfirm": FIN + "AuditFirm", "https://example.com/ontology/merged#leaseterm": FIN + "LeaseTerm",
+        fibo + "goodwill": FIN + "Goodwill2"}
+
+
+def test_the_real_classes_can_be_merged_whatever_their_parents(real_folder, finance, tmp_path, monkeypatch):
+    """The merge once refused a saved file: a parent that was only mentioned, not declared."""
+    from backend.app.services.pipeline import run_merge
+
+    monkeypatch.setitem(finance.manifest["build"], "check_sources", {})
+    out, doc = tmp_path / "out", tmp_path / "a.txt"
+    doc.write_text("Nothing in common.", encoding="utf-8")
+    build.generalize(finance, real_folder, out)
+    asyncio.run(build.describe_kept(_Writer(), out))
+    asyncio.run(build.check(finance, _Writer(), out, [doc]))
+    folder = run_merge(input_ontologies=[out / "additions.owl"], output_root=tmp_path / "o", link_equivalents=True)
+    merged = json.loads((folder / "merged.json").read_text(encoding="utf-8"))["classes_dict"].values()
+    page = json.loads((out / "review.json").read_text(encoding="utf-8"))["kept"]
+    assert page and {c["iri"] for c in page} <= {c["iri"] for c in merged if c.get("superclasses")}
+    g = Graph().parse(out / "additions.owl")
+    for prop in (RDFS.subClassOf, OWL.equivalentClass):
+        assert all((b, RDF.type, OWL.Class) in g for b in g.objects(None, prop))
+
+
+def test_a_saved_file_that_names_a_company_or_holds_more_than_it_may_is_refused(tmp_path, finance):
+    path, cls = tmp_path / "additions.owl", URIRef("http://x/A")
+
+    def saved(*extra) -> Path:
+        g = Graph()
+        for t in ((cls, RDF.type, OWL.Class), (cls, RDFS.label, Literal("Lease")), *extra):
+            g.add(t)
+        g.serialize(destination=str(path), format="xml")
+        return path
+
+    idx = copycheck.Index()
+    build._final_gate(idx, saved(), {str(cls)}, set(), finance)
+    for bad, why in (((cls, RDFS.comment, Literal("A lease of Tesla.")), "names companies"),
+                     ((cls, RDFS.seeAlso, Literal("page 3")), "more about its classes"),
+                     ((URIRef("http://x/i"), RDF.type, OWL.NamedIndividual), "individuals"),
+                     ((URIRef("http://x/B"), RDF.type, OWL.Class), "not kept"),
+                     ((URIRef("http://x/base"), RDFS.comment, Literal("New text.")), "text to classes of the base")):
+        with pytest.raises(RuntimeError, match=why):
+            build._final_gate(idx, saved(bad, (URIRef("http://x/base"), RDF.type, OWL.Class)), {str(cls)},
+                              {"http://x/base"}, finance)
+
+
+def test_the_approved_file_is_committed_and_shipped_unchanged():
+    """Everyone gets additions.owl from the repository and the image: git must not
+    ignore it or convert its line endings (its hash is checked), nor Docker leave it out."""
+    assert "prebuilt_ontologies/**/additions.owl -text" in (REPO_ROOT / ".gitattributes").read_text(encoding="utf-8")
+    for name in (".gitignore", ".dockerignore"):
+        path = REPO_ROOT / name
+        lines = path.read_text(encoding="utf-8").splitlines() if path.is_file() else []
+        assert not [x for x in lines if x.startswith(("prebuilt_ontologies", "*.owl", "**/*.owl", "additions"))]
+    assert "COPY prebuilt_ontologies ./prebuilt_ontologies" in (REPO_ROOT / "backend/Dockerfile").read_text(encoding="utf-8")
 
 
 @pytest.mark.parametrize(("label", "word"), [
@@ -542,7 +662,7 @@ def test_the_build_steps_write_additions_with_their_provenance(tmp_path, finance
     assert "gpt-6.1-terra" in str(g.value(onto, DCTERMS.description))
     assert {str(s) for s in g.objects(onto, DCTERMS.source)} >= {"YEGI core ontologies"}
     assert g.value(onto, URIRef("http://www.w3.org/ns/prov#wasDerivedFrom")) is not None
-    lease = URIRef("http://x/LeaseArrangement")
+    lease = URIRef(FIN + "LeaseArrangement")
     assert str(g.value(lease, URIRef(FIN + "origin"))) == statements.FILINGS
     assert int(g.value(lease, URIRef(FIN + "supportingCompanies"))) == 3
     saved = (out / "additions.owl").read_text(encoding="utf-8")
@@ -641,13 +761,46 @@ def test_choose_for_me_never_prunes():
     assert _decide(rules.GUIDED, rules.Choices(ontology_mode=rules.PRUNE)).values["ontology_mode"] == rules.PRUNE
 
 
-def test_choose_for_me_uses_a_prebuilt_ontology_with_expand_only():
+@pytest.mark.parametrize("saved", [None, rules.KEEP, rules.EXPAND, rules.PRUNE])
+def test_choose_for_me_uses_a_prebuilt_ontology_as_it_is(saved):
     title = "Prebuilt Finance ontology"
-    d = _decide(rules.CHOOSE_FOR_ME, rules.Choices(), saved={"ontology_mode": rules.KEEP}, prebuilt=title)
-    assert d.values["ontology_mode"] == rules.EXPAND
-    with pytest.raises(ValueError):
-        _decide(rules.CHOOSE_FOR_ME, rules.Choices(ontology_mode=rules.PRUNE), prebuilt=title)
-    assert "ontology_mode" in _decide(rules.GUIDED, rules.Choices(), prebuilt=title).questions  # GUIDED asks
+    settings = {"ontology_mode": saved} if saved else {}
+    d = _decide(rules.CHOOSE_FOR_ME, rules.Choices(), saved=settings, prebuilt=title)
+    assert d.values["ontology_mode"] == rules.KEEP and d.values["corpus"] == rules.FULL
+    assert "as it is" in d.record[0]["why"] and not d.questions
+    # Extending it is the user's own choice; pruning it is refused in both modes.
+    told = rules.Choices(ontology_mode=rules.EXPAND)
+    assert _decide(rules.CHOOSE_FOR_ME, told, saved=settings, prebuilt=title).values["ontology_mode"] == rules.EXPAND
+    for mode in (rules.CHOOSE_FOR_ME, rules.GUIDED):
+        with pytest.raises(ValueError, match="as it is"):
+            _decide(mode, rules.Choices(ontology_mode=rules.PRUNE), prebuilt=title)
+    assert "ontology_mode" in _decide(rules.GUIDED, rules.Choices(), saved=settings, prebuilt=title).questions
+    # Only data tables: no classes are added for them either.
+    tables = rules.decide(rules.CHOOSE_FOR_ME, rules.Facts(tables=2, prebuilt=title), rules.Choices(), {"ingestion": settings})
+    assert tables.values["ontology_mode"] == rules.KEEP and tables.values["classes_from_tables"] is False
+
+
+def test_guided_offers_a_prebuilt_ontology_as_it_is_or_expanded():
+    from backend.app.ingestion.cli import _question
+
+    flag, text, options = _question("ontology_mode", rules.Facts(prebuilt="Prebuilt Finance ontology"))
+    assert flag == "--ontology-mode" and options == [rules.KEEP, rules.EXPAND] and "recommended" in text
+    assert rules.PRUNE in _question("ontology_mode", rules.Facts())[2]
+
+
+def test_a_prebuilt_ontology_used_as_it_is_has_no_ontology_step_or_cost():
+    plan = _plan(ontology={"source": "prebuilt", "build": False, "approved": True, "domain": "finance", "files": []},
+                 ontology_mode=rules.KEEP, corpus=rules.FULL)
+    names = stage_names(plan)
+    assert names[:4] == ["merge", "copy-database", "load-ontology", "register-documents"]
+    assert not [n for n in names if n.startswith("review-") or "expand" in n]
+    c = Context(plan, {}, output=Path("/o"))
+    assert "--link-equivalents" in COMMANDS["merge"].command(c)
+    assert "--link-equivalents" not in COMMANDS["merge"].command(Context(plan | {"ontology_mode": rules.EXPAND}, {},
+                                                                         output=Path("/o")))
+    models = yaml.safe_load((REPO_ROOT / "config" / "models.openai.example.yaml").read_text(encoding="utf-8"))
+    items = [{"status": "eligible", "kind": "pdf", "tokens_low": 90_000, "tokens_high": 110_000, "path": "a.pdf"}]
+    assert "expand-ontology" not in estimates.estimate(plan, items, models)["stages"]
 
 
 def test_the_size_warning_counts_the_quota_for_a_prebuilt_ontology():
@@ -669,8 +822,9 @@ def test_a_prebuilt_build_changes_no_graph():
     assert names[-len(PREBUILT_STEPS):] == PREBUILT_STEPS
     assert "copy-database" not in names and "publish" not in names and "review-prebuilt" in names
     assert names[:2] == ["merge", "review-merged-ontology"] and "preview-subset" in names
-    using = stage_names(_plan(ontology={"source": "prebuilt", "build": False, "domain": "finance"}, corpus=rules.FULL))
-    assert using[:2] == ["merge", "review-merged-ontology"] and "publish" in using
+    using = stage_names(_plan(ontology={"source": "prebuilt", "build": False, "approved": True, "domain": "finance"},
+                              corpus=rules.FULL))
+    assert using[:3] == ["merge", "expand-ontology", "review-expanded-ontology"] and "publish" in using
 
 
 def test_the_build_estimate_has_only_the_paid_steps():

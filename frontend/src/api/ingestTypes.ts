@@ -305,6 +305,24 @@ export interface SubsetReview {
   } | null;
 }
 
+/** What a prebuilt ontology's review shows, and what approving it saves. */
+export interface PrebuiltReview {
+  kind: "prebuilt";
+  title: string | null;
+  kept: {
+    iri: string;
+    label: string;
+    other_names: string[];
+    parent: string;
+    description: string;
+    companies: string[];
+    why: string;
+  }[];
+  dropped: { iri: string; label: string; why: string; companies: string[] }[];
+  links: { a: string; a_iri: string; relation: string; b: string; b_iri: string }[];
+  duplicates: string;
+}
+
 export interface TestReview {
   kind: "test";
   documents: string[];

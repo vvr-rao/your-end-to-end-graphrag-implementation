@@ -67,6 +67,7 @@ export const GUIDANCE: Record<"ontology_mode" | "corpus" | "pdf_tables" | "finan
       },
     ],
     points: [
+      "With a prebuilt ontology: keep is recommended. It is finished and reviewed, so the run goes straight to your documents with no ontology cost. Choose expand-only only to add classes from your own documents (paid). It is never pruned.",
       "Expand-only and prune-expand cost the same and run the same stages; the only difference is whether unused classes are removed at the end.",
       "Expand-only is recommended for a very small corpus (a handful of documents mention only a sliver of the ontology, so pruning would throw most of it away on thin evidence), for a source ontology you trust and want to keep (a curated standard or your own), and when the subset was chosen (pruning on a sample drops classes the other documents need).",
       "Otherwise — a large, representative corpus and a broad source ontology you do not need in full — prune-expand is recommended.",

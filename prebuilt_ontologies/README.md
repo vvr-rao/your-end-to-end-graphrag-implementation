@@ -12,7 +12,7 @@ One folder per domain. INGESTION lists every folder here that has a
 | `corpus.yaml` | Which company, sector, source and filing each build document is, so support can be counted by company and sector |
 | `LICENSES.txt` | Every licence and copyright holder of what is shipped. It goes into THIRD_PARTY_NOTICES in the ingestion image |
 | `sources/` | Source files that are not elsewhere in the repository (e.g. the OMG Commons library) |
-| `additions.owl` | Written by the build and saved by its last step after your review: the classes from the build documents, with their provenance |
+| `additions.owl` | Written by the build and saved by its last step after your review: the classes from the build documents, with their provenance, and the links judged between the base's own look-alike classes. Committed, so nobody who uses it has to build it |
 
 ## Adding a domain
 
@@ -32,10 +32,13 @@ One folder per domain. INGESTION lists every folder here that has a
    `finance_parents`, are a reported concept of `finance_taxonomies`, or hold one
    of `finance_names` in their own name; merges synonyms, writes fresh descriptions, runs the copy
    and name check, and stops at the
-   `review-prebuilt` review: open `classes.md` and `additions.owl` (Protégé).
+   `review-prebuilt` review: the run's page in the browser lists the kept classes
+   (parent, other names, description, companies) and the dropped ones with the
+   reason. Protégé is optional: the page has `additions.owl` to download.
    Approving saves `additions.owl` and its hash in `manifest.yaml` (the
    working copy's `prebuilt_ontologies/` is mounted into the ingestion container).
-5. Commit the domain folder. A changed `additions.owl` or source file is
+5. Commit the domain folder: `additions.owl` and `manifest.yaml` together (neither is
+   ignored by git, and both go into the ingestion image). A changed `additions.owl` or source file is
    refused until it is approved again.
 
 The code is generic: `backend/app/prebuilt/` reads the manifest and does not

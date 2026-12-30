@@ -81,6 +81,8 @@ export function NewRunPage() {
     ...(ontology === "core" && mode === "choose-for-me" && noPrebuilt ? { no_prebuilt: true } : {}),
     testset: testset || null,
     ...choices,
+    // CHOOSE FOR ME uses a prebuilt ontology as it is; an answer given in GUIDED before does not count.
+    ...(ontology === "prebuilt" && mode === "choose-for-me" ? { ontology_mode: null, corpus: null } : {}),
     ...(mode === "guided" && Object.keys(overrides).length ? { overrides } : {}),
   };
   // Any change makes the plan out of date: it is made again before a start.
@@ -308,12 +310,23 @@ export function NewRunPage() {
                 onChange={() => {
                   setOntology("prebuilt");
                   setPrebuilt(p.id);
+                  // Never pruned: ask again instead of sending an answer it does not offer.
+                  if (choices.ontology_mode === "prune-expand") setChoices({ ...choices, ontology_mode: null });
                 }}
               />
               The {p.title.replace(/^Prebuilt /, "prebuilt ")}
               {!p.approved && <span className="text-stone-400">(not built yet)</span>}
             </label>
-            {ontology === "prebuilt" && prebuilt === p.id && <PrebuiltAbout p={p} />}
+            {ontology === "prebuilt" && prebuilt === p.id && (
+              <>
+                <p className="ml-6 text-xs text-stone-600">
+                  {mode === "choose-for-me"
+                    ? "Used as it is: no ontology is built and there is no ontology cost. The run goes straight to your documents."
+                    : "Choose below whether to use it as it is (recommended) or to expand it with your documents."}
+                </p>
+                <PrebuiltAbout p={p} />
+              </>
+            )}
             {p.problem && <p className="ml-6 text-xs text-rose-700">{p.problem}</p>}
           </div>
         ))}
@@ -341,32 +354,41 @@ export function NewRunPage() {
           <Choice
             label="What happens to the ontology"
             value={choices.ontology_mode ?? ""}
-            automatic={stored["ingestion.ontology_mode"] ? `Settings: ${stored["ingestion.ontology_mode"]}` : "ask me"}
-            options={[
-              ["keep", "keep: use it unchanged"],
-              ["expand-only", "expand-only: add classes, remove none"],
-              ["prune-expand", "prune-expand: also remove classes the documents do not use"],
-            ]}
+            automatic={stored["ingestion.ontology_mode"] && ontology !== "prebuilt" ? `Settings: ${stored["ingestion.ontology_mode"]}` : "ask me"}
+            options={
+              ontology === "prebuilt"
+                ? [
+                    ["keep", "use it as it is (recommended)"],
+                    ["expand-only", "expand-only with my documents"],
+                  ]
+                : [
+                    ["keep", "keep: use it unchanged"],
+                    ["expand-only", "expand-only: add classes, remove none"],
+                    ["prune-expand", "prune-expand: also remove classes the documents do not use"],
+                  ]
+            }
             onChange={(v) => setChoices({ ...choices, ontology_mode: (v || null) as RunOptions["ontology_mode"] })}
             more={GUIDANCE.ontology_mode}
             help={
               ontology === "prebuilt"
-                ? "Recommended with a prebuilt ontology: expand-only. It keeps every class of the prebuilt ontology " +
-                  "and adds the ones your documents need."
+                ? "Recommended: use it as it is. It is finished and reviewed, so there is no ontology cost. Expand-only " +
+                  "adds the classes your documents need and keeps all of its own (paid)."
                 : undefined
             }
           />
-          <Choice
-            label="Documents new classes come from"
-            value={choices.corpus ?? ""}
-            automatic="ask me"
-            options={[
-              ["full", "all of them"],
-              ["subset", "a chosen, representative part (cheaper)"],
-            ]}
-            onChange={(v) => setChoices({ ...choices, corpus: (v || null) as RunOptions["corpus"] })}
-            more={GUIDANCE.corpus}
-          />
+          {!(ontology === "prebuilt" && choices.ontology_mode === "keep") && (
+            <Choice
+              label="Documents new classes come from"
+              value={choices.corpus ?? ""}
+              automatic="ask me"
+              options={[
+                ["full", "all of them"],
+                ["subset", "a chosen, representative part (cheaper)"],
+              ]}
+              onChange={(v) => setChoices({ ...choices, corpus: (v || null) as RunOptions["corpus"] })}
+              more={GUIDANCE.corpus}
+            />
+          )}
           <Choice
             label="Tables inside PDFs"
             value={choices.pdf_tables === undefined || choices.pdf_tables === null ? "" : String(choices.pdf_tables)}

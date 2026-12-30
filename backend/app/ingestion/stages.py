@@ -61,7 +61,10 @@ class Stage:
 
 def _merge(c: Context) -> list[str]:
     files = [f for f in CORE] + c.plan["ontology"]["files"]
-    return ["merge", *[a for f in files for a in ("--ontology", f)], "--output-dir", str(c.output)]
+    # Used as it is, no later step makes equivalent classes one (expand-only does it itself).
+    link = c.plan["ontology"]["source"] == "prebuilt" and c.plan["ontology_mode"] == KEEP
+    return ["merge", *[a for f in files for a in ("--ontology", f)], "--output-dir", str(c.output),
+            *(["--link-equivalents"] if link else [])]
 
 
 def _expand(c: Context) -> list[str]:
@@ -400,7 +403,8 @@ async def _saved(c: Context, report: dict[str, Any]) -> Check:
     p = catalog.load(c.plan["ontology"]["domain"])
     problem = build.verify_approved(p)
     return Check(problem is None and p.approved is not None,
-                 problem or f"saved as {p.folder / catalog.ADDITIONS} (sha256 {p.approved['sha256'][:12]})")
+                 problem or f"saved as {p.folder / catalog.ADDITIONS} (sha256 {p.approved['sha256'][:12]}); commit it "
+                 "together with manifest.yaml, so everyone gets it")
 
 
 # --- the whole list ---------------------------------------------------------
@@ -453,7 +457,10 @@ def stage_names(plan: dict[str, Any]) -> list[str]:
     documents, tables = bool(plan.get("documents")), bool(plan.get("tables"))
     out = []
     if plan["ontology"]["source"] in ("files", "prebuilt"):
-        out += ["merge", "review-merged-ontology"]
+        out.append("merge")
+        # An approved prebuilt ontology was reviewed when it was built: nothing new to look at here.
+        if not (plan["ontology"].get("approved") and not plan["ontology"].get("build")):
+            out.append("review-merged-ontology")
     if plan["ontology_mode"] != KEEP:
         if plan["corpus"] == SUBSET:
             out += ["preview-subset", "review-subset"]

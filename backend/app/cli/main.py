@@ -594,6 +594,9 @@ def build_parser() -> argparse.ArgumentParser:
     )
     _add_ontology_inputs(p_merge)
     _add_output_dir(p_merge)
+    p_merge.add_argument("--link-equivalents", action="store_true",
+                         help="Make the classes the sources declare equivalent one group with a primary class (free), as "
+                              "expand-only does. For an ontology used as it is.")
     p_merge.set_defaults(func=_cmd_merge)
 
     p_prune = sub.add_parser(
@@ -2292,7 +2295,8 @@ def build_parser() -> argparse.ArgumentParser:
 def _cmd_merge(args: argparse.Namespace) -> int:
     from backend.app.services.pipeline import run_merge
 
-    version_dir = run_merge(input_ontologies=args.ontology, output_root=args.output_dir)
+    version_dir = run_merge(input_ontologies=args.ontology, output_root=args.output_dir,
+                            link_equivalents=args.link_equivalents)
     supervised.report(folder=str(version_dir))
     print(f"\nMERGED ontology written to: {version_dir}")
     return 0
