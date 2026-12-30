@@ -13,6 +13,13 @@ licensed under the Creative Commons Attribution 4.0 International License
 - Geography ontology
 - Geography features extension
 
+The geography ontology's country names, ISO codes and regional membership are
+from Wikidata (https://www.wikidata.org/), retrieved 2026-12-30, CC0 1.0.
+Versions of geography_ontology.owl before the commit that rebuilt it from
+Wikidata (version 0.2.0) may contain country data derived from
+mledoze/countries (https://github.com/mledoze/countries), licensed under the
+Open Database License (ODbL) 1.0.
+
 The prebuilt Finance ontology (prebuilt_ontologies/finance/):
   YEGI Finance Ontology (c) 2026 Veerla Venkata Ram Rao. YEGI's additions and
   core ontologies are licensed under CC BY 4.0: you may share and adapt them,
