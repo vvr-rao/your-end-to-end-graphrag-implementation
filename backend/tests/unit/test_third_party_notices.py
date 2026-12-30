@@ -7,6 +7,7 @@ import base64
 import hashlib
 import importlib.util
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -195,15 +196,25 @@ def test_the_images_carry_third_party_notices():
     assert backend.count("--yegi-code /app") == 2 and "--yegi-code /yegi-ui" in frontend
 
 
-def test_prebuilt_ontology_licences_are_in_the_ingestion_notices(tmp_path):
-    """FIBO, OMG Commons and YEGI's CC BY additions ship in the ingestion image:
-    their LICENSES.txt, with every copyright holder, is in its notices."""
+def test_every_third_party_ontology_is_in_the_notices(tmp_path):
+    """Every ontology file the ingestion image copies is YEGI's own (NOTICE) or in the
+    repository's THIRD_PARTY_NOTICES, which the image's notices include."""
     root = Path(__file__).resolve().parents[3]
+    notices, notice = ((root / n).read_text(encoding="utf-8") for n in ("THIRD_PARTY_NOTICES", "NOTICE"))
+    dockerfile = (root / "backend" / "Dockerfile").read_text(encoding="utf-8")
+    assert "--ontologies /ontology-notices" in dockerfile
+    shipped = set(re.findall(r"source_ontologies/core_ontologies/(\S+\.(?:owl|rdf|ttl))", dockerfile))
+    own = {f for f in shipped if "Copyright 2026 Veerla Venkata Ram Rao" in
+           (root / "source_ontologies" / "core_ontologies" / f).read_text(encoding="utf-8")}
+    assert shipped - own == {"foaf.rdf", "org.ttl", "time.ttl", "skos.rdf"}
+    assert all(f"File: {f}" in notices for f in shipped - own)
+    for name in ("FOAF", "ORG", "OWL-Time", "SKOS", "FIBO", "OMG Commons"):
+        assert name in notice and name in notices, name
+    licences = (root / "prebuilt_ontologies" / "finance" / "LICENSES.txt").read_text(encoding="utf-8")
+    parts = licences[licences.index("1. Financial Industry"):licences.index("3. YEGI additions")].rstrip()
+    assert parts in notices  # FIBO and Commons: every copyright holder and the MIT text
     out = tmp_path / "N"
     args = argparse.Namespace(image="ingestion", out=str(out), site_packages=None, dpkg=None, docs="", apk=None,
-                              npm=None, yegi_code=None, prebuilt=str(root / "prebuilt_ontologies"))
+                              npm=None, yegi_code=None, ontologies=str(root / "THIRD_PARTY_NOTICES"))
     assert tpn.write(args) == 0
-    text = out.read_text(encoding="utf-8")
-    assert "Prebuilt ontology: finance" in text
-    assert "EDM Council, Inc." in text and "Object Management Group, Inc." in text
-    assert "Creative Commons Attribution 4.0" in text
+    assert notices.rstrip() in out.read_text(encoding="utf-8")

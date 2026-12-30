@@ -76,7 +76,7 @@ def _header(g: Graph, iri: str, title: str, description: str) -> URIRef:
 
 
 def license_additions(g: Graph, onto: URIRef) -> None:
-    """CC BY 4.0, (c) the author, attribution required; FIBO and Commons stay MIT."""
+    """The owner's licence statement: CC BY 4.0; FIBO and Commons stay MIT."""
     from backend.app.prebuilt.catalog import ADDITIONS_LICENCE, AUTHOR, CC_BY
 
     g.add((onto, DCTERMS.license, URIRef(CC_BY)))

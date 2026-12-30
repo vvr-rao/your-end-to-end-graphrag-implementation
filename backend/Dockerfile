@@ -92,11 +92,11 @@ RUN apt-get update \
 FROM ingestion-base AS ingestion-notices
 COPY --from=ingestion-packages /opt/venv /opt/venv
 COPY scripts ./scripts
-COPY prebuilt_ontologies ./prebuilt_ontologies
+COPY THIRD_PARTY_NOTICES /ontology-notices
 COPY docker/licenses /licenses
 RUN python /licenses/third_party_notices.py --image ingestion --out /THIRD_PARTY_NOTICES \
       --site-packages /opt/venv/lib/python3.12/site-packages --dpkg /var/lib/dpkg/status --yegi-code /app \
-      --prebuilt /app/prebuilt_ontologies
+      --ontologies /ontology-notices
 
 # --- INGESTION ----------------------------------------------------------------
 FROM ingestion-base AS ingestion

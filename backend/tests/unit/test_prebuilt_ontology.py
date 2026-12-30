@@ -75,7 +75,7 @@ def test_every_copyright_holder_of_the_shipped_sources_is_in_licenses_txt(financ
     assert [h for h in holders if h.split()[0] not in text] == []
     assert text.count("Permission is hereby granted") == 2  # FIBO and Commons, MIT
     assert "Creative Commons Attribution 4.0" in text
-    assert "prebuilt_ontologies/finance/LICENSES.txt" in (REPO_ROOT / "NOTICE").read_text(encoding="utf-8")
+    assert "THIRD_PARTY_NOTICES" in (REPO_ROOT / "NOTICE").read_text(encoding="utf-8")
 
 
 # --- the core statement set ----------------------------------------------------------
@@ -112,12 +112,12 @@ def test_statement_concepts_reuse_the_core_classes(finance):
 
 
 def test_the_licence_is_said_the_same_way_everywhere(tmp_path, finance):
-    """CC BY 4.0, (c) the author, attribution required; FIBO and Commons stay MIT."""
+    """The owner's statement, verbatim (line breaks aside)."""
     text = " ".join(catalog.ADDITIONS_LICENCE.split())
     assert " ".join(str(finance.manifest["licence_statement"]).split()) == text
     for path in (REPO_ROOT / "NOTICE", REPO_ROOT / "README.md"):
         flat = " ".join(path.read_text(encoding="utf-8").split())
-        assert "licensed under CC BY 4.0, (c) Veerla Venkata Ram Rao, attribution required" in flat, path.name
+        assert text in flat, path.name
     statements.write_statements(finance, tmp_path / "s.owl")
     statements.write_links(finance, tmp_path / "l.owl")
     for f in ("s.owl", "l.owl"):
@@ -221,7 +221,7 @@ def _expand_only_folder(tmp_path: Path) -> Path:
     return folder
 
 
-def test_a_class_needs_the_filings_of_two_companies(tmp_path, finance):
+def test_a_class_needs_the_filings_of_two_companies(tmp_path, finance, smoke_corpus):
     folder = _expand_only_folder(tmp_path)
     v = {x.label: x for x in support.judge(folder, finance, names={"Royalties"})}
     assert v["Operating segment"].kept and v["Operating segment"].companies == ["BHP", "Tesla"]  # via the rename
@@ -235,7 +235,7 @@ def test_a_class_needs_the_filings_of_two_companies(tmp_path, finance):
     assert v["Lease arrangement"].parent == "http://x/Thing"
 
 
-def test_over_the_target_the_widest_support_stays(tmp_path, finance):
+def test_over_the_target_the_widest_support_stays(tmp_path, finance, smoke_corpus):
     folder = _expand_only_folder(tmp_path)
     manifest = json.loads(json.dumps(finance.manifest))
     manifest["build"]["target_classes"] = 1
@@ -261,7 +261,21 @@ REAL = json.loads((REPO_ROOT / "backend/tests/fixtures/prebuilt/finance_expansio
 
 
 @pytest.fixture
-def real_folder(tmp_path: Path) -> Path:
+def smoke_corpus(monkeypatch) -> None:
+    """The companies of the test files below, which are not in the real corpus.yaml."""
+    rows = [("Tesla_10-K_FY2025.pdf", "Tesla", "automotive", "EDGAR"), ("Tesla_10-K_FY2024.pdf", "Tesla", "automotive", "EDGAR"),
+            ("BYD_Annual_Report_2025.pdf", "BYD", "automotive", "HKEX"),
+            ("BHP_Annual_Report_2025.pdf", "BHP", "mining", "company site"),
+            ("Albemarle_10-K-A_FY2025.pdf", "Albemarle", "chemicals", "EDGAR"),
+            ("Samsung_SDI_Consolidated_Financial_Statements_2024.pdf", "Samsung SDI", "batteries", "company site"),
+            ("LG_Energy_Solution_Interim_Financial_Statements_2025Q1.pdf", "LG Energy Solution", "batteries", "company site")]
+    files = [{"file": f, "company": c, "sector": s, "source": x, "filing": "annual report", "year": 2025, "standard": "IFRS"}
+             for f, c, s, x in rows]
+    monkeypatch.setattr(catalog.Prebuilt, "corpus", lambda self: {"files": files})
+
+
+@pytest.fixture
+def real_folder(tmp_path: Path, smoke_corpus: None) -> Path:
     """Classes of the smoke run's merged.json in its own format (parents are records,
     not addresses): names and parents only, no text from a filing."""
     folder = tmp_path / "v2-expand-only"
@@ -672,6 +686,25 @@ def test_the_build_steps_write_additions_with_their_provenance(tmp_path, finance
     assert "copied from the filing" not in saved and "Appended by a loose match" not in saved
     md = (out / "classes.md").read_text(encoding="utf-8")
     assert "# Kept classes (3)" in md and "# Dropped classes (4)" in md
+
+
+def test_the_description_lists_the_edgar_filings_and_no_class_names_a_company(finance, tmp_path):
+    files = finance.corpus()["files"]
+    assert {f["source"] for f in files} == {"EDGAR"}
+    documents = [tmp_path / f["file"] for f in files]
+    (tmp_path / "x").mkdir()
+    path = build.write_additions(finance, tmp_path, [], {}, {}, {"expanded": str(tmp_path / "x")}, documents)
+    g = Graph().parse(path)
+    onto = next(g.subjects(RDF.type, OWL.Ontology))
+    said = str(g.value(onto, DCTERMS.description))
+    assert f"from {len(files)} public SEC EDGAR filings of {len({f['company'] for f in files})} companies" in said
+    assert all(f"{f['company']} {f['filing']} {f['year']} ({f['standard']})" in said for f in files)
+    idx = copycheck.Index()
+    build._final_gate(idx, path, set(), set(), finance)
+    g.add((onto, DCTERMS.title, Literal(f"Built from {files[0]['file']}.")))  # a file name is refused even there
+    g.serialize(path, format="xml")
+    with pytest.raises(RuntimeError, match="names companies"):
+        build._final_gate(idx, path, set(), set(), finance)
 
 
 def test_a_description_that_stays_copied_is_dropped(tmp_path, finance, monkeypatch):

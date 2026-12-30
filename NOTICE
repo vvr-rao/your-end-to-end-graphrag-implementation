@@ -14,14 +14,23 @@ licensed under the Creative Commons Attribution 4.0 International License
 - Geography features extension
 
 The prebuilt Finance ontology (prebuilt_ontologies/finance/):
-- YEGI's additions (new classes, the core statement set, descriptions, other
-  names, links to the core ontologies) are licensed under CC BY 4.0,
-  (c) Veerla Venkata Ram Rao, attribution required.
-- The FIBO and OMG Commons parts stay under the MIT License, with their
-  notices: FIBO production release 2026Q1, Copyright (c) 2013-2026 EDM
-  Council, Inc. and Object Management Group, Inc. and others; the OMG Commons
-  Ontology Library, Copyright (c) 2011-2025 EDM Council, Inc., Object
-  Management Group, Inc., Thematix Partners LLC and others.
-Every copyright holder and the full licence texts are in
-prebuilt_ontologies/finance/LICENSES.txt, and in THIRD_PARTY_NOTICES in the
-ingestion image.
+  YEGI Finance Ontology (c) 2026 Veerla Venkata Ram Rao. YEGI's additions and
+  core ontologies are licensed under CC BY 4.0: you may share and adapt them,
+  including commercially, with attribution to "Veerla Venkata Ram Rao, YEGI
+  Finance Ontology", a link to the licence, and an indication of changes.
+  Includes FIBO (c) EDM Council, Inc. and OMG Commons (c) Object Management
+  Group, both under the MIT licence; their notices are in THIRD_PARTY_NOTICES.
+  Built from public SEC EDGAR filings; contains no text from them.
+
+Third-party ontologies shipped with YEGI, unchanged, under their own terms:
+- Friend of a Friend (FOAF) vocabulary, (c) 2000-2014 Dan Brickley and Libby
+  Miller: CC BY 1.0
+- The Organization Ontology (ORG), W3C: PDDL 1.0
+- OWL-Time, (c) 2006-2017 W3C and OGC: CC BY 4.0
+- SKOS vocabulary, (c) W3C: W3C document use rules
+- FIBO production release 2026Q1, (c) EDM Council, Inc., Object Management
+  Group, Inc. and others: MIT
+- OMG Commons Ontology Library, (c) Object Management Group, Inc., EDM Council,
+  Inc. and others: MIT
+Their notices, with every copyright holder, are in THIRD_PARTY_NOTICES (in the
+images, together with the notices of the software packages they contain).

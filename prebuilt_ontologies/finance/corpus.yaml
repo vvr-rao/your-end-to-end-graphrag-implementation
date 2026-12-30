@@ -5,43 +5,33 @@
 #
 # `sector` is the company's main business: shown for each class in the review.
 #
-# `source` is where the company files it (EDGAR, HKEX, or "company site" for neither), not where the copy was
-# downloaded: that, with each file's address and terms, is in the folders' sources.json.
+# Every file is the company's own filing on SEC EDGAR, taken from there (no copy from a
+# company site or HKEXnews, whose terms restrict reuse). Each file's address, accession
+# number, date and checksum are in the folders' sources.json.
 #
 # `file` is matched against the document's file name. A `folder` entry covers every
 # file under that folder. A file not listed counts as its own company.
 files:
-  # The 21 filings: source_documents/finance-build/corpus/filings/.
+  # source_documents/finance-build/corpus/filings/
   - {file: Tesla_10-K_FY2024.pdf, company: Tesla, sector: automotive, source: EDGAR, filing: 10-K, year: 2024, standard: US GAAP}
   - {file: Tesla_10-K_FY2025.pdf, company: Tesla, sector: automotive, source: EDGAR, filing: 10-K, year: 2025, standard: US GAAP}
   - {file: Albemarle_10-K_FY2025.pdf, company: Albemarle, sector: chemicals, source: EDGAR, filing: 10-K, year: 2025, standard: US GAAP}
   - {file: Albemarle_10-K-A_FY2025.pdf, company: Albemarle, sector: chemicals, source: EDGAR, filing: 10-K/A, year: 2025, standard: US GAAP}
   - {file: ICL_Group_20-F_2025.pdf, company: ICL Group, sector: chemicals, source: EDGAR, filing: 20-F, year: 2025, standard: IFRS}
-  - {file: BYD_Annual_Report_2025.pdf, company: BYD, sector: automotive, source: HKEX, filing: annual report, year: 2025, standard: Chinese standards}
-  - {file: CATL_Annual_Report_2025.pdf, company: CATL, sector: batteries, source: HKEX, filing: annual report, year: 2025, standard: Chinese standards}
-  # NIO from EDGAR, not HKEXnews: HKEX's terms forbid data mining (sources.json in corpus/filings/).
   - {file: NIO_20-F_FY2025.pdf, company: NIO, sector: automotive, source: EDGAR, filing: 20-F, year: 2025, standard: US GAAP}
-  - {file: XPeng_Annual_Report_2025.pdf, company: XPeng, sector: automotive, source: EDGAR, filing: annual report (20-F exhibit), year: 2025, standard: US GAAP}
-  - {file: Geely_Automobile_Annual_Report_2025.pdf, company: Geely Automobile, sector: automotive, source: HKEX, filing: annual report, year: 2025, standard: IFRS}
-  - {file: Samsung_SDI_Consolidated_Financial_Statements_2024.pdf, company: Samsung SDI, sector: batteries, source: company site, filing: audited financial statements, year: 2024, standard: Korean IFRS}
-  - {file: LG_Energy_Solution_Interim_Financial_Statements_2025Q1.pdf, company: LG Energy Solution, sector: batteries, source: company site, filing: interim financial statements, year: 2025, standard: Korean IFRS}
-  - {file: Panasonic_Energy_Integrated_Report_2025.pdf, company: Panasonic Energy, sector: batteries, source: company site, filing: integrated report, year: 2025, standard: Japanese reporting}
-  - {file: BHP_Annual_Report_2025.pdf, company: BHP, sector: mining, source: company site, filing: annual report, year: 2025, standard: IFRS}
-  - {file: Rio_Tinto_Annual_Report_2025.pdf, company: Rio Tinto, sector: mining, source: company site, filing: annual report, year: 2025, standard: IFRS}
-  # From collection-of-fin-reports-large (original file names).
-  - {file: 2026-Annual-Report-Web.pdf, company: NVIDIA, sector: semiconductors, source: EDGAR, filing: 10-K with annual review, year: 2026, standard: US GAAP}
-  - {file: f995eeb3-1728-410b-8059-5b5256baac53.pdf, company: Qualcomm, sector: semiconductors, source: EDGAR, filing: 10-K, year: 2025, standard: US GAAP}
-  - {file: 2025 TSMC Annual Report.E.pdf, company: TSMC, sector: semiconductors, source: company site, filing: annual report, year: 2025, standard: IFRS}
-  - {file: 2025_4Q_Interim_Report.pdf, company: Samsung Electronics, sector: electronics, source: company site, filing: business report, year: 2025, standard: Korean IFRS}
-  - {file: integrated-annual-report_2025.pdf, company: Enel, sector: utilities, source: company site, filing: integrated annual report, year: 2025, standard: IFRS}
-  - {file: bep-2025-annual-report.pdf, company: Brookfield Renewable, sector: utilities, source: company site, filing: annual report, year: 2025, standard: IFRS}
-  # The three downloads: source_documents/finance-build/corpus/downloads/ (their source
-  # addresses, dates, checksums and terms are in sources.json there).
+  - {file: XPeng_Annual_Report_2025.pdf, company: XPeng, sector: automotive, source: EDGAR, filing: annual report (6-K exhibit), year: 2025, standard: US GAAP}
+  - {file: BHP_20-F_FY2025.pdf, company: BHP, sector: mining, source: EDGAR, filing: 20-F, year: 2025, standard: IFRS}
+  - {file: Rio_Tinto_20-F_FY2025.pdf, company: Rio Tinto, sector: mining, source: EDGAR, filing: 20-F, year: 2025, standard: IFRS}
+  - {file: NVIDIA_Annual_Report_FY2026.pdf, company: NVIDIA, sector: semiconductors, source: EDGAR, filing: annual report with 10-K (ARS), year: 2026, standard: US GAAP}
+  - {file: Qualcomm_10-K_FY2025.pdf, company: Qualcomm, sector: semiconductors, source: EDGAR, filing: 10-K, year: 2025, standard: US GAAP}
+  - {file: TSMC_20-F_FY2025.pdf, company: TSMC, sector: semiconductors, source: EDGAR, filing: 20-F, year: 2025, standard: IFRS}
+  - {file: Brookfield_Renewable_20-F_FY2025.pdf, company: Brookfield Renewable, sector: utilities, source: EDGAR, filing: 20-F, year: 2025, standard: IFRS}
+  # source_documents/finance-build/corpus/downloads/
   - {file: KeyCorp_10-K_FY2025.pdf, company: KeyCorp, sector: banking, source: EDGAR, filing: 10-K, year: 2025, standard: US GAAP}
-  - {file: AIA_Interim_Report_2026.pdf, company: AIA Group, sector: insurance, source: HKEX, filing: interim report, year: 2026, standard: IFRS}
+  - {file: Huntington_10-K_FY2025.pdf, company: Huntington Bancshares, sector: banking, source: EDGAR, filing: 10-K, year: 2025, standard: US GAAP}
+  - {file: Manulife_40-F_FY2025.pdf, company: Manulife, sector: insurance, source: EDGAR, filing: 40-F, year: 2025, standard: IFRS}
+  - {file: Sun_Life_40-F_FY2025.pdf, company: Sun Life, sector: insurance, source: EDGAR, filing: 40-F, year: 2025, standard: IFRS}
   - {file: Procter_Gamble_10-Q_2026-09-30.pdf, company: Procter & Gamble, sector: consumer goods, source: EDGAR, filing: 10-Q, year: 2026, standard: US GAAP}
-  # The smoke test's five-page excerpt (bilingual pages: tests the English-only rule).
-  - {file: BYD_Annual_Report_2025_excerpt.pdf, company: BYD, sector: automotive, source: HKEX, filing: annual report (excerpt), year: 2025, standard: Chinese standards}
 # Layout under source_documents/finance-build/ (mounted read-only as YEGI_DOCUMENTS):
 #   corpus/filings/, corpus/downloads/  the full build's documents
 #   smoke/                              the smoke test's documents

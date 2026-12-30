@@ -152,12 +152,15 @@ licences:
   - name: YEGI's additions (new classes, the core statement set, descriptions, other names, links to the core ontologies)
     licence: CC BY 4.0, attribution required
     copyright: (c) Veerla Venkata Ram Rao
-# Said exactly this way in the ontology files, NOTICE, New run and the README
+# The owner's words, verbatim in the ontology files, NOTICE, New run and the README
 # (backend/app/prebuilt/catalog.py ADDITIONS_LICENCE).
 licence_statement: >-
-  YEGI's additions (new classes, the core statement set, descriptions, other names, links to the core
-  ontologies) are licensed under CC BY 4.0, (c) Veerla Venkata Ram Rao, attribution required. The FIBO and
-  OMG Commons parts stay under the MIT License, with their notices (LICENSES.txt).
+  YEGI Finance Ontology (c) 2026 Veerla Venkata Ram Rao. YEGI's additions and core ontologies are
+  licensed under CC BY 4.0: you may share and adapt them, including commercially, with attribution
+  to "Veerla Venkata Ram Rao, YEGI Finance Ontology", a link to the licence, and an indication of
+  changes. Includes FIBO (c) EDM Council, Inc. and OMG Commons (c) Object Management Group, both
+  under the MIT licence; their notices are in THIRD_PARTY_NOTICES. Built from public SEC EDGAR
+  filings; contains no text from them.
 
 # approved: set by `prebuilt approve finance` after the review on the run's page (hash of additions.owl).
 approved: null

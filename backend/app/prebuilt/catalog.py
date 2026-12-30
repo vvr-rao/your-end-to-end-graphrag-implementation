@@ -24,10 +24,13 @@ ADDITIONS = "additions.owl"
 # manifest, NOTICE, New run and the README say exactly this.
 AUTHOR = "Veerla Venkata Ram Rao"
 CC_BY = "https://creativecommons.org/licenses/by/4.0/"
-ADDITIONS_LICENCE = (
-    "YEGI's additions (new classes, the core statement set, descriptions, other names, links to the core "
-    f"ontologies) are licensed under CC BY 4.0, (c) {AUTHOR}, attribution required. The FIBO and OMG Commons "
-    "parts stay under the MIT License, with their notices (LICENSES.txt).")  # the classes taken from the corpus, once built and approved
+ADDITIONS_LICENCE = (  # the owner's words, used verbatim everywhere
+    "YEGI Finance Ontology (c) 2026 Veerla Venkata Ram Rao. YEGI's additions and core ontologies are "
+    "licensed under CC BY 4.0: you may share and adapt them, including commercially, with attribution to "
+    '"Veerla Venkata Ram Rao, YEGI Finance Ontology", a link to the licence, and an indication of '
+    "changes. Includes FIBO (c) EDM Council, Inc. and OMG Commons (c) Object Management Group, both under"
+    " the MIT licence; their notices are in THIRD_PARTY_NOTICES. Built from public SEC EDGAR filings; "
+    "contains no text from them.")
 FIN_NS = "https://veerla-ramrao.ai/ontology/finance#"  # annotation properties shared by every domain
 
 

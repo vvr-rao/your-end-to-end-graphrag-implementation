@@ -283,7 +283,8 @@ _ALLOWED = {RDF.type, RDFS.label, RDFS.comment, RDFS.subClassOf, SKOS.altLabel, 
 def _final_gate(idx: copycheck.Index, path: Path, kept: set[str], base: set[str], p: Prebuilt) -> None:
     """Every text in the saved file passes the copy and name check, it holds
     only the kept classes (and links between classes of the `base`), and it
-    names no company or file of the corpus. The expand-only run itself may have appended the
+    names no company or file of the corpus (the ontology's own description lists
+    the companies whose public filings it was built from, and no file). The expand-only run itself may have appended the
     model's description (read from the filings) to an existing class it matched
     loosely; that stays in the run's own merged.json: additions.owl is written
     only from the fresh descriptions, and the base is rebuilt from pinned
@@ -299,9 +300,16 @@ def _final_gate(idx: copycheck.Index, path: Path, kept: set[str], base: set[str]
         raise RuntimeError(f"{path.name} holds more about its classes than it may: {sorted(other)}")
     if things := set(g.subjects(RDF.type, OWL.NamedIndividual)):
         raise RuntimeError(f"{path.name} holds individuals: {sorted(map(str, things))[:5]}")
-    listed = [str(f[k]) for f in p.corpus().get("files") or [] for k in ("company", "file") if f.get(k)]
-    names = re.compile(r"(?<!\w)(" + "|".join(map(re.escape, sorted(set(listed), key=len, reverse=True))) + r")(?!\w)")
-    if listed and (found := {m.group(1) for o in g.objects() if isinstance(o, Literal) and (m := names.search(str(o)))}):
+    files = p.corpus().get("files") or []
+    headers = set(g.subjects(RDF.type, OWL.Ontology))
+
+    def named(key: str, skip: set[Any]) -> set[str]:
+        words = sorted({str(f[key]) for f in files if f.get(key)}, key=len, reverse=True)
+        rx = re.compile(r"(?<!\w)(" + "|".join(map(re.escape, words)) + r")(?!\w)")
+        return {m.group(1) for s, q, o in g if isinstance(o, Literal) and not (s in skip and q == DCTERMS.description)
+                and (m := rx.search(str(o)))} if words else set()
+
+    if found := named("company", headers) | named("file", set()):
         raise RuntimeError(f"{path.name} names companies or files of the corpus: {sorted(found)}")
     for cls in classes:
         label = str(g.value(URIRef(cls), RDFS.label) or "")
@@ -367,6 +375,10 @@ def provenance(p: Prebuilt, gen: dict[str, Any], documents: list[Path]) -> dict[
             "filing_types": sorted({f["filing"] for f in [*files, *(corpus.get("folders") or [])]}),
             "companies": len({f["company"] for f in files}) + len(folders) + unlisted,
             "filings": len(documents), "years": years,
+            "standards": sorted({str(f["standard"]) for f in files if f.get("standard")}),
+            # Public facts about the filings, said in the ontology's description.
+            "built_from": [f"{f['company']} {f['filing']} {f.get('year', '')} ({f.get('standard', 'standard not given')})"
+                           for f in sorted(files, key=lambda f: (f["company"], str(f.get("year")), f["filing"]))],
         },
         "checks": (p.manifest.get("build") or {}).get("checks") or [],
         "method": f"{(p.manifest.get('build') or {}).get('method')}, "
@@ -404,12 +416,15 @@ def write_additions(p: Prebuilt, out: Path, verdicts: list[dict[str, Any]], desc
     g.add((onto, RDF.type, OWL.Ontology))
     g.add((onto, DCTERMS.title, Literal(f"{p.title}: classes from the filings", lang="en")))
     c = prov["corpora"]
+    edgar = c["sources"] == ["EDGAR"] and len(c["built_from"]) == c["filings"]
+    listed = f"Filings: {'; '.join(c['built_from'])}. " if c["built_from"] else ""
     g.add((onto, DCTERMS.description, Literal(
-        f"Classes added to the base by YEGI from {c['filings']} financial filings of {c['companies']} companies "
-        f"({', '.join(c['sources'])}; {', '.join(c['filing_types'])}; {', '.join(c['years'])}). Method: "
+        f"Classes added to the base by YEGI from {c['filings']} {'public SEC EDGAR' if edgar else 'financial'} filings of "
+        f"{c['companies']} companies ({', '.join(c['sources'])}; {', '.join(c['filing_types'])}; {', '.join(c['years'])}; "
+        f"{', '.join(c['standards'])}). {listed}Method: "
         f"{prov['method']}. A class is kept only when the filings of at least "
         f"{(p.manifest.get('build') or {}).get('min_companies', 2)} companies proposed it and it is a finance or business concept. Names and "
-        "descriptions are written new; no text, figures or names from the filings are included. Checked "
+        "descriptions are written new; the classes hold no text, figures or names from the filings. Checked "
         f"against: {'; '.join(prov['checks'])}. Models: {', '.join(prov['models']) or 'see the manifest'}. "
         f"YEGI {prov['yegi_version']}, {prov['date']}.", lang="en")))
     for b in filter(None, prov["base"]):
