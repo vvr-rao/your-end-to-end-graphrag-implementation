@@ -45,6 +45,7 @@ core_links:
   - [https://spec.edmcouncil.org/fibo/ontology/SEC/Debt/Bonds/Bond, https://veerla-ramrao.ai/ontology/domain-concepts#Bond]
   - [https://spec.edmcouncil.org/fibo/ontology/FND/Agreements/Agreements/Agreement, https://veerla-ramrao.ai/ontology/domain-concepts#Agreement]
   - [https://spec.edmcouncil.org/fibo/ontology/FND/Accounting/CurrencyAmount/Price, https://veerla-ramrao.ai/ontology/domain-concepts#Price]
+  - [https://spec.edmcouncil.org/fibo/ontology/FND/Accounting/AccountingEquity/RetainedEarnings, https://veerla-ramrao.ai/ontology/finance#RetainedEarnings]
 
 # Building the expansion from a corpus (ingest start --build-prebuilt finance).
 build:
@@ -85,7 +86,11 @@ build:
                   credit, currency, debt, depreciation, derecognition, dividend, equity, financial, foreign exchange,
                   gearing, going concern, governance, hedge, impairment, lease, misstatement, profit, rating, share,
                   shareholder, tax, valuation]
-  target_classes: 300
+  # Of those, the ones with wide support are kept: at least this many companies, or
+  # min_companies of one financial sector (financial_sectors in corpus.yaml).
+  wide_support: 5
+  # About how many classes that keeps: only for the plan's cost estimate, never a limit.
+  expected_classes: 1000
   # Which company / exchange each corpus file comes from. A file not listed counts
   # as its own company; a folder entry covers every file under it.
   corpus: prebuilt_ontologies/finance/corpus.yaml

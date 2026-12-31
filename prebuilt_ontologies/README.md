@@ -7,7 +7,7 @@ One folder per domain. INGESTION lists every folder here that has a
 
 | File | What it is |
 |---|---|
-| `manifest.yaml` | Title and summary; the base (pinned source files, each with its sha256); links to the core ontologies; how it is built (`min_companies`, `target_classes`, the files the copy check reads, as patterns inside a `check-sources` folder); what CHOOSE FOR ME looks for in a sample (`detect`); the licences and the exact licence statement; and `approved:` (the hash of `additions.owl`, set by `prebuilt approve`) |
+| `manifest.yaml` | Title and summary; the base (pinned source files, each with its sha256); links to the core ontologies; how it is built (`min_companies`, `wide_support`, `expected_classes` for the estimate, the files the copy check reads, as patterns inside a `check-sources` folder); what CHOOSE FOR ME looks for in a sample (`detect`); the licences and the exact licence statement; and `approved:` (the hash of `additions.owl`, set by `prebuilt approve`) |
 | `statements.yaml` (or another set) | Hand-written classes every build keeps, with their other names. Written fresh, CC BY 4.0 |
 | `corpus.yaml` | Which company, sector, source and filing each build document is, so support can be counted by company and sector |
 | `LICENSES.txt` | Every licence and copyright holder of what is shipped. Its third-party parts are also in the repository's THIRD_PARTY_NOTICES, which goes into the ingestion image |
@@ -30,7 +30,8 @@ One folder per domain. INGESTION lists every folder here that has a
    the classes at least `min_companies` companies support (spellings counted
    together) that are finance or business concepts: they sit under one of
    `finance_parents`, are a reported concept of `finance_taxonomies`, or hold one
-   of `finance_names` in their own name; merges synonyms, writes fresh descriptions, runs the copy
+   of `finance_names` in their own name. Of those it keeps the ones `wide_support` companies
+   support, or `min_companies` of one of the `financial_sectors` in `corpus.yaml`; merges synonyms, writes fresh descriptions, runs the copy
    and name check, and stops at the
    `review-prebuilt` review: the run's page in the browser lists the kept classes
    (parent, other names, description, companies) and the dropped ones with the

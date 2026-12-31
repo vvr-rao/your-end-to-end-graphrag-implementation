@@ -544,7 +544,7 @@ def _prebuilt_target(ontology: dict[str, Any]) -> int | None:
         return None
     from backend.app.prebuilt import catalog
 
-    return int((catalog.load(ontology["domain"]).manifest.get("build") or {}).get("target_classes") or 300)
+    return int((catalog.load(ontology["domain"]).manifest.get("build") or {}).get("expected_classes") or 300)
 
 
 def _suggest_prebuilt(args: argparse.Namespace, mode: str) -> tuple[dict[str, Any], int | None] | None:

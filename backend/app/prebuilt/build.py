@@ -59,7 +59,7 @@ def generalize(p: Prebuilt, expanded: Path, out: Path, reviewed: Path | None = N
     return s | {"duplicates": duplicates_report(p, expanded, reviewed, out, gone)}
 
 
-def judged_links(gen: dict[str, Any]) -> list[dict[str, str]]:
+def judged_links(gen: dict[str, Any], core_links: Iterable[list[str]] = ()) -> list[dict[str, str]]:
     """The links the expand-only run judged between classes of the base (FIBO,
     Commons, core): equivalent, or narrower / broader. They are saved with the
     additions: a run that uses the ontology as it is judges nothing itself."""
@@ -67,9 +67,11 @@ def judged_links(gen: dict[str, Any]) -> list[dict[str, str]]:
     rel = _read(path) if path.is_file() else {}
     known = _classes(Path(gen["reviewed"]))
     declared = {frozenset((x["a"], x["b"])) for x in rel.get("declared_equivalent") or []}
+    declared |= {frozenset(x) for x in core_links}  # the manifest's own links win over the judge's
     out = [{"a": m["iri"], "relation": "equivalent", "b": g["primary"]} for g in rel.get("groups") or []
            for m in g["members"] if m["iri"] != g["primary"] and frozenset((m["iri"], g["primary"])) not in declared]
-    out += [{"a": x["child"], "relation": "a kind of", "b": x["parent"]} for x in rel.get("subclass_added") or []]
+    out += [{"a": x["child"], "relation": "a kind of", "b": x["parent"]} for x in rel.get("subclass_added") or []
+            if frozenset((x["child"], x["parent"])) not in declared]
     return [x for x in out if x["a"] in known and x["b"] in known]
 
 
@@ -265,7 +267,7 @@ async def check(p: Prebuilt, router: Any, out: Path, documents: list[Path], conc
     support.reparent(objs, _classes(expanded))
     verdicts = [asdict(v) for v in objs]
     atomic_write_json(out / "verdicts.json", verdicts)
-    links = judged_links(gen)
+    links = judged_links(gen, p.manifest.get("core_links") or [])
     path = write_additions(p, out, verdicts, descriptions, labels, gen, documents, links)
     base = (set(labels) | {v["parent"] for v in verdicts if v["parent"]}) - {v["iri"] for v in verdicts}
     _final_gate(idx, path, set(saved_iris(verdicts, base).values()), base, p)

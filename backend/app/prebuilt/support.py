@@ -8,7 +8,9 @@ dedup merged into them. It is kept when the filings of at least
 concept: it sits under a finance, reporting or business-entity parent
 (`build.finance_parents`), filings report it as a US GAAP or IFRS concept
 (ReportedConcepts), or its own name holds a finance word (`build.finance_names`).
-How many sectors those companies span (`sector` in corpus.yaml) is shown, not judged.
+Of those, the ones with wide support stay: `build.wide_support` companies or more,
+or `min_companies` companies of one financial sector (`financial_sectors` in
+corpus.yaml), so a concept only banks or only insurers report is not lost.
 A class that repeats the core statement set or a class of the base is not kept a
 second time. Labels that are not English, or that name a specific person, are
 dropped (companies: the name check, copycheck.py). Nothing here calls a model.
@@ -197,7 +199,8 @@ def judge(folder: Path, p: Prebuilt, names: set[str] | None = None, reviewed: Pa
     corpus = p.corpus()
     build = p.manifest.get("build") or {}
     need = int(build.get("min_companies", 2))
-    target = int(build.get("target_classes") or 0)
+    wide = int(build.get("wide_support") or 0)
+    financial = list(corpus.get("financial_sectors") or [])
     classes = json.loads(((reviewed or folder) / "merged.json").read_text(encoding="utf-8"))["classes_dict"]
     by_iri = {c.get("iri", k): c for k, c in classes.items()}
     created = json.loads((folder / "stats.json").read_text(encoding="utf-8")).get("created_classes") or []
@@ -265,21 +268,25 @@ def judge(folder: Path, p: Prebuilt, names: set[str] | None = None, reviewed: Pa
             else:
                 v.reason = (f"not a finance or business concept: {len(v.companies)} companies proposed it, but neither its "
                             "parent, its name nor the US GAAP and IFRS concepts say so")
-    if target:
-        _cap(out, target)
+    for v in out:
+        if v.kept and wide:
+            _wide_enough(v, wide, need, financial, sector_of)
     reparent(out, by_iri)
     return out
 
 
-def _cap(verdicts: list[Verdict], target: int) -> None:
-    """Over the target, the classes with the widest support stay (EDGAR and
-    HKEX together first), the rest are dropped with that reason."""
-    kept = [v for v in verdicts if v.kept]
-    if len(kept) <= target:
+def _wide_enough(v: Verdict, wide: int, need: int, financial: list[str], sector_of: dict[str, str]) -> None:
+    """Keep a class with `wide` companies, or `need` companies of the same
+    financial sector; drop it otherwise. The reason says which."""
+    if len(v.companies) >= wide:
+        v.reason += f"; wide support ({wide} companies or more)"
         return
-    kept.sort(key=lambda v: (-len(v.companies), -int({"EDGAR", "HKEX"} <= set(v.sources)), v.label.lower()))
-    for v in kept[target:]:
-        v.kept, v.reason = False, f"over the target of {target} classes (proposed from {len(v.companies)} companies)"
+    of = [s for s in financial if sum(sector_of.get(c) == s for c in v.companies) >= need]
+    if of:
+        v.reason += f"; {need} or more companies of a financial sector ({', '.join(of)})"
+        return
+    v.kept, v.reason = False, (f"a finance or business concept, but too few companies: {len(v.companies)} (needs {wide}, "
+                               f"or {need} of one financial sector)")
 
 
 def reparent(verdicts: list[Verdict], by_iri: dict[str, dict[str, Any]]) -> None:

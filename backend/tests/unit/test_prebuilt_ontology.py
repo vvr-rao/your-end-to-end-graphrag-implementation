@@ -28,7 +28,9 @@ DC = "https://veerla-ramrao.ai/ontology/domain-concepts#"
 
 @pytest.fixture(scope="module")
 def finance() -> catalog.Prebuilt:
-    return catalog.load("finance")
+    p = catalog.load("finance")
+    p.manifest["build"]["wide_support"] = 2  # the small folders below have two or three companies
+    return p
 
 
 @pytest.fixture(autouse=True)
@@ -235,13 +237,40 @@ def test_a_class_needs_the_filings_of_two_companies(tmp_path, finance, smoke_cor
     assert v["Lease arrangement"].parent == "http://x/Thing"
 
 
-def test_over_the_target_the_widest_support_stays(tmp_path, finance, smoke_corpus):
+@pytest.mark.parametrize(("companies", "kept"), [
+    (["Tesla", "NIO", "Albemarle", "BHP", "TSMC"], "wide support (5 companies or more)"),
+    (["KeyCorp", "Huntington Bancshares"], "2 or more companies of a financial sector (banking)"),
+    (["Manulife", "Sun Life", "Tesla"], "2 or more companies of a financial sector (insurance)"),
+    (["KeyCorp", "Manulife"], None),  # one bank and one insurer: not two of one sector
+    (["Tesla", "NIO", "XPeng", "BHP"], None),
+])
+def test_wide_support_or_two_companies_of_one_financial_sector(tmp_path, companies, kept):
+    """The finance manifest and corpus as they are: no fixed number of classes."""
+    p = catalog.load("finance")
+    file_of = {f["company"]: f["file"] for f in p.corpus()["files"]}
     folder = _expand_only_folder(tmp_path)
-    manifest = json.loads(json.dumps(finance.manifest))
-    manifest["build"]["target_classes"] = 1
-    p = catalog.Prebuilt("finance", finance.folder, manifest)
-    kept = [x.label for x in support.judge(folder, p, names=set()) if x.kept]
-    assert kept == ["Lease arrangement"]  # 3 companies, EDGAR and HKEX
+    (folder / "llm_audit.jsonl").write_text("".join(json.dumps(
+        {"task": "class_proposal", "source": file_of[c], "payload": {"MATCH NOT FOUND": [{"LABEL": "Hedge"}]}}) + "\n"
+        for c in companies), encoding="utf-8")
+    v = {x.label: x for x in support.judge(folder, p, names=set())}["Hedge"]
+    assert v.companies == sorted(companies) and v.kept is bool(kept)
+    assert (kept or "too few companies") in v.reason
+    assert "target_classes" not in p.manifest["build"]
+    assert set(p.corpus()["financial_sectors"]) <= {f["sector"] for f in p.corpus()["files"]}
+
+
+def test_a_link_in_the_manifest_wins_over_the_judge(tmp_path, finance):
+    """FIBO's retained earnings are YEGI's: judged narrower in the build, that link
+    must not be saved beside the manifest's `equivalent`."""
+    fibo = "https://spec.edmcouncil.org/fibo/ontology/FND/Accounting/AccountingEquity/RetainedEarnings"
+    links = finance.manifest["core_links"]
+    assert [fibo, FIN + "RetainedEarnings"] in links
+    (tmp_path / "merged.json").write_text(json.dumps({"classes_dict": {
+        i: {"iri": i} for i in (fibo, FIN + "RetainedEarnings", "http://x/A", "http://x/B")}}), encoding="utf-8")
+    (tmp_path / "source_class_relations.json").write_text(json.dumps({"subclass_added": [
+        {"child": fibo, "parent": FIN + "RetainedEarnings"}, {"child": "http://x/A", "parent": "http://x/B"}]}), encoding="utf-8")
+    gen = {"expanded": str(tmp_path), "reviewed": str(tmp_path)}
+    assert build.judged_links(gen, links) == [{"a": "http://x/A", "relation": "a kind of", "b": "http://x/B"}]
 
 
 def test_a_class_removed_in_the_review_is_dropped(tmp_path, finance):
@@ -338,7 +367,7 @@ def test_a_reported_concept_is_finance_whatever_its_parent(real_folder, finance,
     assert all(x in rc for x in ("RelatedParty", "Related parties", "SubsequentEvent", "FairValueHierarchy", "Building"))
     assert not any(x in rc for x in ("Insurance", "Battery", "EnergyStorageSystem", "PartyTransactionAmount", "Event", ""))
     v = {x.label: x for x in support.judge(real_folder, finance, reported=rc)}
-    assert v["Building"].kept and v["Building"].reason.endswith("reported in filings as a US GAAP or IFRS concept")
+    assert v["Building"].kept and "reported in filings as a US GAAP or IFRS concept" in v["Building"].reason
     assert not v["Battery"].kept and not v["Vehicle"].kept
     # From the files, in the step itself.
     monkeypatch.setitem(finance.manifest["build"], "finance_taxonomies", ["us-gaap", "ifrs-full"])
