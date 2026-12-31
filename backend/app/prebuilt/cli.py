@@ -101,7 +101,7 @@ def _concurrency() -> int:
 def _describe(args: argparse.Namespace) -> int:
     from backend.app.prebuilt import build
 
-    s = asyncio.run(build.describe_kept(_router(), args.output, _concurrency()))
+    s = asyncio.run(build.describe_kept(_router(), args.output, _concurrency(), _load(args)))
     print(json.dumps(s, indent=2))
     supervised.report(folder=str(args.output), **s)
     return 0 if s["described"] else 1

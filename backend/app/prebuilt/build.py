@@ -59,7 +59,13 @@ def generalize(p: Prebuilt, expanded: Path, out: Path, reviewed: Path | None = N
     return s | {"duplicates": duplicates_report(p, expanded, reviewed, out, gone)}
 
 
-def judged_links(gen: dict[str, Any], core_links: Iterable[list[str]] = ()) -> list[dict[str, str]]:
+def _corrections(p: Prebuilt) -> dict[str, Any]:
+    """What a person corrected in the review (manifest `build.corrections`)."""
+    return (p.manifest.get("build") or {}).get("corrections") or {}
+
+
+def judged_links(gen: dict[str, Any], core_links: Iterable[list[str]] = (),
+                 not_links: Iterable[list[str]] = ()) -> list[dict[str, str]]:
     """The links the expand-only run judged between classes of the base (FIBO,
     Commons, core): equivalent, or narrower / broader. They are saved with the
     additions: a run that uses the ontology as it is judges nothing itself."""
@@ -72,7 +78,8 @@ def judged_links(gen: dict[str, Any], core_links: Iterable[list[str]] = ()) -> l
            for m in g["members"] if m["iri"] != g["primary"] and frozenset((m["iri"], g["primary"])) not in declared]
     out += [{"a": x["child"], "relation": "a kind of", "b": x["parent"]} for x in rel.get("subclass_added") or []
             if frozenset((x["child"], x["parent"])) not in declared]
-    return [x for x in out if x["a"] in known and x["b"] in known]
+    wrong = {frozenset(x) for x in not_links}  # refused by a person in the review
+    return [x for x in out if x["a"] in known and x["b"] in known and frozenset((x["a"], x["b"])) not in wrong]
 
 
 def _why_unlinked(p: Prebuilt, rel: dict[str, Any]) -> Any:
@@ -180,10 +187,12 @@ def _items(verdicts: list[dict[str, Any]], labels: dict[str, str]) -> list[dict[
 
 
 def merge_synonyms(verdicts: list[support.Verdict], groups: list[list[str]],
-                   by_iri: dict[str, dict[str, Any]]) -> int:
+                   by_iri: dict[str, dict[str, Any]], apart: Iterable[list[str]] = ()) -> int:
     """Each group becomes one class: the most widely supported one, with the other
     names as its alternative names and everyone's companies. A class is never
-    merged into its own ancestor or descendant. Returns how many were merged."""
+    merged into its own ancestor or descendant, nor two labels of a pair in
+    `apart`. Returns how many were merged."""
+    different = {frozenset(x) for x in apart}
     by_id = {v.iri: v for v in verdicts}
     merged = 0
     for g in groups:
@@ -191,7 +200,8 @@ def merge_synonyms(verdicts: list[support.Verdict], groups: list[list[str]],
                          key=lambda v: (-len(v.sectors), -len(v.companies), len(v.label), v.label))
         for v in members[1:]:
             top = members[0]
-            if v.iri in ancestors(by_iri, top.iri) or top.iri in ancestors(by_iri, v.iri):
+            if v.iri in ancestors(by_iri, top.iri) or top.iri in ancestors(by_iri, v.iri) \
+                    or any(frozenset((v.label, x)) in different for x in [top.label, *top.alternative_names]):
                 continue
             top.alternative_names = [x for x in dict.fromkeys([*top.alternative_names, v.label, *v.alternative_names])
                                      if x != top.label]
@@ -204,7 +214,7 @@ def merge_synonyms(verdicts: list[support.Verdict], groups: list[list[str]],
     return merged
 
 
-async def describe_kept(router: Any, out: Path, concurrency: int = 1) -> dict[str, Any]:
+async def describe_kept(router: Any, out: Path, concurrency: int = 1, p: Prebuilt | None = None) -> dict[str, Any]:
     folder = Path(_read(out / "generalize.json")["reviewed"])
     objs = [support.Verdict(**v) for v in _read(out / "verdicts.json")]
     kept = {v.iri for v in objs if v.kept}
@@ -218,7 +228,8 @@ async def describe_kept(router: Any, out: Path, concurrency: int = 1) -> dict[st
             groups = []
         saved = {"asked": sorted(kept), "groups": groups}
         atomic_write_json(path, saved)
-    merged = merge_synonyms(objs, saved.get("groups") or [], _classes(folder))
+    merged = merge_synonyms(objs, saved.get("groups") or [], _classes(folder),
+                            (_corrections(p).get("not_synonyms") if p else None) or [])
     verdicts = [asdict(v) for v in objs]
     atomic_write_json(out / "verdicts.json", verdicts)
     items = _items(verdicts, _labels(folder, verdicts))
@@ -267,7 +278,7 @@ async def check(p: Prebuilt, router: Any, out: Path, documents: list[Path], conc
     support.reparent(objs, _classes(expanded))
     verdicts = [asdict(v) for v in objs]
     atomic_write_json(out / "verdicts.json", verdicts)
-    links = judged_links(gen, p.manifest.get("core_links") or [])
+    links = judged_links(gen, p.manifest.get("core_links") or [], _corrections(p).get("not_links") or [])
     path = write_additions(p, out, verdicts, descriptions, labels, gen, documents, links)
     base = (set(labels) | {v["parent"] for v in verdicts if v["parent"]}) - {v["iri"] for v in verdicts}
     _final_gate(idx, path, set(saved_iris(verdicts, base).values()), base, p)
@@ -419,13 +430,19 @@ def write_additions(p: Prebuilt, out: Path, verdicts: list[dict[str, Any]], desc
     g.add((onto, DCTERMS.title, Literal(f"{p.title}: classes from the filings", lang="en")))
     c = prov["corpora"]
     edgar = c["sources"] == ["EDGAR"] and len(c["built_from"]) == c["filings"]
+    b = p.manifest.get("build") or {}
+    wide = (f"; the companies are {b['wide_support']} or more, or at least {b.get('min_companies', 2)} of one financial sector"
+            if b.get("wide_support") else "")
+    scope = " ".join((p.manifest.get("scope") or "").split())
+    scope = f"{scope} " if scope else ""
     listed = f"Filings: {'; '.join(c['built_from'])}. " if c["built_from"] else ""
     g.add((onto, DCTERMS.description, Literal(
         f"Classes added to the base by YEGI from {c['filings']} {'public SEC EDGAR' if edgar else 'financial'} filings of "
         f"{c['companies']} companies ({', '.join(c['sources'])}; {', '.join(c['filing_types'])}; {', '.join(c['years'])}; "
-        f"{', '.join(c['standards'])}). {listed}Method: "
+        f"{', '.join(c['standards'])}). {scope}{listed}Method: "
         f"{prov['method']}. A class is kept only when the filings of at least "
-        f"{(p.manifest.get('build') or {}).get('min_companies', 2)} companies proposed it and it is a finance or business concept. Names and "
+        f"{b.get('min_companies', 2)} companies proposed it and it is a finance, business or disclosure concept"
+        f"{wide}. Names and "
         "descriptions are written new; the classes hold no text, figures or names from the filings. Checked "
         f"against: {'; '.join(prov['checks'])}. Models: {', '.join(prov['models']) or 'see the manifest'}. "
         f"YEGI {prov['yegi_version']}, {prov['date']}.", lang="en")))

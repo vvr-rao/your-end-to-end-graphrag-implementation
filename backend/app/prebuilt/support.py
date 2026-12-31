@@ -272,6 +272,7 @@ def judge(folder: Path, p: Prebuilt, names: set[str] | None = None, reviewed: Pa
         if v.kept and wide:
             _wide_enough(v, wide, need, financial, sector_of)
     reparent(out, by_iri)
+    _corrected_parents(out, (build.get("corrections") or {}).get("parents") or {}, set(by_iri) - new)
     return out
 
 
@@ -287,6 +288,20 @@ def _wide_enough(v: Verdict, wide: int, need: int, financial: list[str], sector_
         return
     v.kept, v.reason = False, (f"a finance or business concept, but too few companies: {len(v.companies)} (needs {wide}, "
                                f"or {need} of one financial sector)")
+
+
+def _corrected_parents(verdicts: list[Verdict], parents: dict[str, list[str]], base: set[str]) -> None:
+    """The parents a person set in the review (`corrections.parents` in the
+    manifest: a class of the base -> the labels that belong under it). They do not
+    decide whether a class is kept."""
+    of = {label: iri for iri, labels in parents.items() for label in labels}
+    for v in verdicts:
+        if v.kept and v.label in of:
+            v.parent = of.pop(v.label)
+            if v.parent not in base:
+                raise ValueError(f"corrections.parents: {v.parent} (for {v.label}) is not a class of the base")
+    if of:
+        print(f"[prebuilt] corrections.parents: not among the kept classes: {', '.join(sorted(of))}")
 
 
 def reparent(verdicts: list[Verdict], by_iri: dict[str, dict[str, Any]]) -> None:

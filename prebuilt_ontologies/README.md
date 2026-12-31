@@ -7,7 +7,7 @@ One folder per domain. INGESTION lists every folder here that has a
 
 | File | What it is |
 |---|---|
-| `manifest.yaml` | Title and summary; the base (pinned source files, each with its sha256); links to the core ontologies; how it is built (`min_companies`, `wide_support`, `expected_classes` for the estimate, the files the copy check reads, as patterns inside a `check-sources` folder); what CHOOSE FOR ME looks for in a sample (`detect`); the licences and the exact licence statement; and `approved:` (the hash of `additions.owl`, set by `prebuilt approve`) |
+| `manifest.yaml` | Title and summary; the base (pinned source files, each with its sha256); links to the core ontologies; how it is built (`min_companies`, `wide_support`, `expected_classes` for the estimate, `corrections` a person made in the review, the files the copy check reads, as patterns inside a `check-sources` folder); what CHOOSE FOR ME looks for in a sample (`detect`); the licences and the exact licence statement; and `approved:` (the hash of `additions.owl`, set by `prebuilt approve`) |
 | `statements.yaml` (or another set) | Hand-written classes every build keeps, with their other names. Written fresh, CC BY 4.0 |
 | `corpus.yaml` | Which company, sector, source and filing each build document is, so support can be counted by company and sector |
 | `LICENSES.txt` | Every licence and copyright holder of what is shipped. Its third-party parts are also in the repository's THIRD_PARTY_NOTICES, which goes into the ingestion image |

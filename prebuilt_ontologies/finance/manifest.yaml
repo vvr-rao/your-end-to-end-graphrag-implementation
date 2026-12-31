@@ -2,9 +2,15 @@
 id: finance
 title: Prebuilt Finance ontology
 summary: >-
-  Financial reporting and business entities: FIBO's foundations, business entities,
-  financial instruments, securities, indicators and loans, the OMG Commons library,
-  YEGI's core ontologies, and a core set of financial-statement concepts.
+  Finance and corporate disclosure, not only accounting: financial statements,
+  instruments, tax, audit, banking and insurance, and what companies report on risk,
+  cybersecurity, climate, human capital and legal matters. Built on FIBO's foundations,
+  business entities, financial instruments, securities, indicators and loans, the OMG
+  Commons library and YEGI's core ontologies.
+# Said in the description inside additions.owl.
+scope: >-
+  Covers finance and corporate disclosure (risk, cybersecurity, climate, human capital,
+  legal), not only accounting.
 version: 1
 
 # The base: merged with the existing merge code (deterministic, free).
@@ -91,6 +97,27 @@ build:
   wide_support: 5
   # About how many classes that keeps: only for the plan's cost estimate, never a limit.
   expected_classes: 1000
+  # What a person corrected in the review of the build. They apply to every later
+  # build too; a label that build does not keep is reported and skipped.
+  corrections:
+    # A class of the base: the classes that belong under it. These activities were put
+    # under Organization, a financial Security or a rule; a note, under a text passage.
+    parents:
+      https://veerla-ramrao.ai/ontology/domain-concepts#Process:
+        [RiskManagement, EnterpriseRiskManagement, ThirdPartyRiskManagement, LiquidityManagement, CapitalManagement,
+         AssetManagement, AssetLiabilityManagement, TreasuryManagement, InformationSecurity, DataPrivacy]
+      https://veerla-ramrao.ai/ontology/domain-concepts#ReportingDocument: [FinancialStatementNote]
+    # Merged as synonyms by the model, but not the same thing.
+    not_synonyms:
+      - [PriceIndex, StockMarketIndex]
+      - [GoodwillImpairmentTest, GoodwillImpairment]
+      - [FinancialStatementRevision, FinancialRestatement]
+      - [AffiliateTransaction, IntercompanyTransaction]
+      - [TreasuryManagementService, CashManagementService]
+    # Links the model judged between classes of the base that are wrong: a mutual
+    # agreement is one kind of agreement.
+    not_links:
+      - [https://spec.edmcouncil.org/fibo/ontology/FND/Agreements/Agreements/MutualAgreement, https://veerla-ramrao.ai/ontology/domain-concepts#Agreement]
   # Which company / exchange each corpus file comes from. A file not listed counts
   # as its own company; a folder entry covers every file under it.
   corpus: prebuilt_ontologies/finance/corpus.yaml

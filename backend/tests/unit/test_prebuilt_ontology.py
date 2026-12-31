@@ -736,6 +736,47 @@ def test_the_description_lists_the_edgar_filings_and_no_class_names_a_company(fi
         build._final_gate(idx, path, set(), set(), finance)
 
 
+def test_corrections_made_in_the_review_are_applied(real_folder, finance, tmp_path, monkeypatch):
+    """A parent, a synonym merge and a link a person corrected; what is kept does not change."""
+    before = _real(real_folder, finance)
+    monkeypatch.setitem(finance.manifest["build"], "corrections", {
+        "parents": {DC + "FinancialStatements": ["DepreciationExpense", "NotKeptInThisBuild"]},
+        "not_synonyms": [["AccountingFirm", "AuditFirm"]], "not_links": [["http://x/A", "http://x/B"]]})
+    after = _real(real_folder, finance)
+    assert after["DepreciationExpense"].parent == DC + "FinancialStatements" != before["DepreciationExpense"].parent
+    assert {k for k, v in after.items() if v.kept} == {k for k, v in before.items() if v.kept}
+    out = tmp_path / "out"
+    build.generalize(finance, real_folder, out)
+    writer = _Writer()
+    writer.names = [("AuditFirm", "AccountingFirm")]
+    assert asyncio.run(build.describe_kept(writer, out, p=finance))["synonyms_merged"] == 0
+    v = {x["label"]: x for x in json.loads((out / "verdicts.json").read_text(encoding="utf-8"))}
+    assert v["AuditFirm"]["kept"] and v["AccountingFirm"]["kept"]
+    assert any("class: DepreciationExpense | parent: FinancialStatements" in c for c in writer.calls)
+
+    folder = tmp_path / "links"
+    folder.mkdir()
+    (folder / "merged.json").write_text(json.dumps({"classes_dict": {i: {"iri": i} for i in ("http://x/A", "http://x/B")}}),
+                                        encoding="utf-8")
+    (folder / "source_class_relations.json").write_text(json.dumps(
+        {"groups": [{"primary": "http://x/B", "members": [{"iri": "http://x/A"}]}]}), encoding="utf-8")
+    gen = {"expanded": str(folder), "reviewed": str(folder)}
+    assert len(build.judged_links(gen)) == 1 and build.judged_links(gen, not_links=[["http://x/A", "http://x/B"]]) == []
+
+    monkeypatch.setitem(finance.manifest["build"], "corrections", {"parents": {"http://x/None": ["DepreciationExpense"]}})
+    with pytest.raises(ValueError, match="not a class of the base"):
+        _real(real_folder, finance)
+
+
+def test_the_description_says_what_the_ontology_covers(finance, tmp_path):
+    path = build.write_additions(finance, tmp_path, [], {}, {}, {"expanded": str(tmp_path)}, [])
+    g = Graph().parse(path)
+    said = str(g.value(next(g.subjects(RDF.type, OWL.Ontology)), DCTERMS.description))
+    for x in ("corporate disclosure", "risk, cybersecurity, climate, human capital, legal", "not only accounting"):
+        assert x in said
+    assert "corporate disclosure" in finance.manifest["summary"]
+
+
 def test_a_description_that_stays_copied_is_dropped(tmp_path, finance, monkeypatch):
     expanded = _expand_only_folder(tmp_path)
     doc = tmp_path / "a.txt"
