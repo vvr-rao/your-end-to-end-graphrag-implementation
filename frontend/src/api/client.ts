@@ -122,11 +122,11 @@ export interface SettingsAnswer {
 }
 
 export const api = {
-  health: () => request<{ status: string; database?: string }>("/health"),
+  health: () => request<{ status: string; database?: string; stack?: string }>("/health"),
 
   /** 401 with a wrong token; the deployment tells the UI whether INGESTION exists. */
   authCheck: (bearer?: string, base?: string) =>
-    request<{ ok: boolean; deployment: "local" | "render" }>(
+    request<{ ok: boolean; deployment: "local" | "render"; missing_keys?: string[] }>(
       "/auth/check",
       bearer === undefined ? {} : { headers: { Authorization: `Bearer ${bearer}` } },
       base,
@@ -192,7 +192,7 @@ const post = (body?: unknown): RequestInit => ({
 
 export const ingestion = {
   health: (base?: string) =>
-    request<{ status: string; service: string }>("/health", {}, base ?? getIngestionBase()),
+    request<{ status: string; service: string; stack?: string }>("/health", {}, base ?? getIngestionBase()),
   info: () => ingest<import("./ingestTypes").Info>("/info"),
   folders: (root: "documents" | "tables" | "uploads", path: string) =>
     ingest<import("./ingestTypes").FolderListing>(

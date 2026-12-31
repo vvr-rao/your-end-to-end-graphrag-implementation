@@ -895,13 +895,21 @@ def test_choose_for_me_waits_at_the_test_review_and_the_log_says_who_approved(sh
         "SELECT message FROM events WHERE run_id = :r AND stage = 'review-test'", r=run["id"]))
 
 
+def test_the_log_says_when_claude_code_approved(short: Short) -> None:
+    assert short.begin(["review-merged-ontology", *TESTED], approve=False) == 3
+    run = short.run()
+    assert short.ingest("approve", run["id"], "--claude-code") == 0
+    assert [e["message"] for e in short.control("SELECT message FROM events WHERE run_id = :r AND stage = 'review-test' "
+                                                "AND kind = 'review'", r=run["id"])] == ["approved by Claude Code, for the user"]
+
+
 def test_without_accept_ontologies_choose_for_me_waits_at_every_review(short: Short) -> None:
     assert short.begin(["review-merged-ontology"], approve=False, accept=False) == 3
     assert short.run()["problem"]["stage"] == "review-merged-ontology"
     assert short.ingest("approve") == 0
     said = short.control("SELECT result FROM stages WHERE run_id = :r AND name = 'review-merged-ontology'",
                          r=short.run()["id"])[0]["result"]
-    assert "with `ingest` (a terminal or Claude Code)" in json.dumps(said)
+    assert "a command without a terminal" in json.dumps(said)  # these tests have none: no one is named
 
 
 def test_a_test_made_with_other_settings_is_never_continued_from(short: Short) -> None:

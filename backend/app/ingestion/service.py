@@ -13,6 +13,7 @@ browser needs to show "wrong token" instead of "Failed to fetch".
 """
 from __future__ import annotations
 
+import logging
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
@@ -24,12 +25,17 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from backend.app.api.middleware.auth import guarded
 from backend.app.core import token_check
 from backend.app.core.config import get_settings
+from backend.app.core.logs import show_logs
 from backend.app.ingestion.api import clean_upload_parts, router
 
 
 @asynccontextmanager
 async def _lifespan(_app: FastAPI):
-    token_check.stop_if_weak(get_settings().bearer_token, "INGESTION")
+    level = show_logs(get_settings().log_level)
+    if token_check.stop_if_weak(get_settings().bearer_token, "INGESTION"):
+        yield
+        return
+    logging.getLogger(__name__).info("INGESTION started (log level %s)", level)
     clean_upload_parts()  # what uploads cut off by a stop or a crash left
     yield
 
@@ -45,6 +51,7 @@ class _Token(BaseHTTPMiddleware):
 
 
 app.add_middleware(_Token)
+app.add_middleware(token_check.NotStartedMiddleware, who="INGESTION")
 app.add_middleware(CORSMiddleware, allow_origins=get_settings().frontend_origins, allow_credentials=True,
                    allow_methods=["*"], allow_headers=["*"])
 app.include_router(router)
@@ -52,7 +59,7 @@ app.include_router(router)
 
 @app.get("/health")
 async def health() -> dict[str, str]:
-    return {"status": "ok", "service": "ingestion"}
+    return {"status": "ok", "service": "ingestion", **token_check.stack()}
 
 
 @app.get("/diagnose")

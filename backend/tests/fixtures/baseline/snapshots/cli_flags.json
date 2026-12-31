@@ -1676,6 +1676,13 @@
       "nargs": "0",
       "required": false
      },
+     "--claude-code": {
+      "action": "StoreTrueAction",
+      "choices": null,
+      "default": "False",
+      "nargs": "0",
+      "required": false
+     },
      "--detach": {
       "action": "StoreTrueAction",
       "choices": null,
@@ -2034,6 +2041,13 @@
      }
     },
     "reject-test": {
+     "--claude-code": {
+      "action": "StoreTrueAction",
+      "choices": null,
+      "default": "False",
+      "nargs": "0",
+      "required": false
+     },
      "run": {
       "action": "StoreAction",
       "choices": null,

@@ -10,6 +10,7 @@ within `WINDOW_S` is refused for `BLOCK_S`; the log says how many, never the tok
 """
 from __future__ import annotations
 
+import json
 import logging
 import os
 import sys
@@ -23,7 +24,8 @@ PLACEHOLDERS = frozenset({
 })
 MAKE_ONE = ("Make one: run `python3 scripts/new_token.py` in the clone (or, without Python, "
             "`docker run --rm -v \"${PWD}:/w\" -w /w python:3.12-slim python scripts/new_token.py`). "
-            "It writes a new BEARER_TOKEN into .env without showing it. Then run `docker compose up -d`.")
+            "It writes a new BEARER_TOKEN into .env without showing it. Then run `docker compose up -d`. "
+            "(On a first install, `python3 scripts/setup.py` does all of this.)")
 
 log = logging.getLogger(__name__)
 
@@ -53,13 +55,56 @@ def refuse_weak_token(token: str | None, who: str) -> None:
 EXIT_CONFIG = 78  # sysexits EX_CONFIG: a setting is wrong
 
 
-def stop_if_weak(token: str | None, who: str) -> None:
+# Set by docker-compose.yml only. There a process that ends is started again and
+# again, and the browser sees just "no answer". With this the process stays, serves
+# nothing and answers every request with the reason (NotStartedMiddleware).
+EXPLAIN = "YEGI_EXPLAIN_START"
+_refusal: dict[str, str] = {}
+
+
+def stop_if_weak(token: str | None, who: str) -> str | None:
     """At startup (CHAT and INGESTION): with a weak token, one plain line on
-    stderr and the process ends, with no traceback from the server around it."""
+    stderr and the process ends, with no traceback from the server around it.
+    With YEGI_EXPLAIN_START it stays, refusing everything, and the reason is returned."""
+    _refusal.pop(who, None)
     try:
         refuse_weak_token(token, who)
     except WeakTokenError as exc:
-        _exit(str(exc))
+        if os.environ.get(EXPLAIN) != "yes":
+            _exit(str(exc))
+        _refusal[who] = str(exc)
+        sys.stderr.write(str(exc) + "\n")
+        sys.stderr.flush()
+        return str(exc)
+    return None
+
+
+class NotStartedMiddleware:
+    """While `who` was refused a start: 503 with the reason for every request,
+    /health too, so Docker does not call the service healthy."""
+
+    def __init__(self, app, who: str) -> None:
+        self.app, self.who = app, who
+
+    async def __call__(self, scope, receive, send) -> None:
+        reason = _refusal.get(self.who)
+        if reason is None or scope["type"] == "lifespan":
+            await self.app(scope, receive, send)
+            return
+        if scope["type"] != "http":
+            await send({"type": "websocket.close", "code": 1013})
+            return
+        body = json.dumps({"status": "not started", "service": self.who, "detail": reason}).encode()
+        await send({"type": "http.response.start", "status": 503,
+                    "headers": [(b"content-type", b"application/json"), (b"content-length", str(len(body)).encode())]})
+        await send({"type": "http.response.body", "body": body})
+
+
+def stack() -> dict[str, str]:
+    """The Docker project this service belongs to (docker-compose.yml), for /health:
+    with two clones, the browser can say whose CHAT is answering."""
+    name = os.environ.get("YEGI_STACK", "").strip()
+    return {"stack": name} if name else {}
 
 
 def _exit(message: str) -> None:

@@ -80,6 +80,7 @@
       "Bash(docker compose exec * bash -c*)",
       "Bash(docker compose exec * /bin/*)",
       "Bash(*new_token.py*)",
+      "Bash(*setup.py*)",
       "Bash(* ingest delete-document *--hard*)",
       "Bash(* ingest delete-table*)"
     ],

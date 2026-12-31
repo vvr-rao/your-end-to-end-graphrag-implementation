@@ -7,6 +7,7 @@ import { useDeployment } from "../lib/deployment";
 import { SettingsDialogContext } from "../lib/settingsDialog";
 import { getBearer, ingestion } from "../api/client";
 import { PresetChooser } from "./PresetKeys";
+import { StartProblems } from "./StartProblems";
 
 const navItem = "px-3 py-2 rounded text-sm flex items-center gap-2 hover:bg-stone-100 transition-colors";
 const navActive = "bg-stone-200 text-stone-900";
@@ -85,11 +86,12 @@ export function Layout() {
             )}
             <span className="ml-auto text-xs text-stone-400 flex items-center gap-1">
               <Database className="h-3 w-3" />
-              {deployment.kind === "render" ? "CHAT on Render" : deployment.ingestion ? "this computer" : "CHAT only"}
+              {deployment.kind === "render" ? "CHAT on Render" : deployment.ingestion ? "this computer" : deployment.chatDown !== null ? "not running" : "CHAT only"}
             </span>
           </div>
         </header>
         <main className="max-w-6xl mx-auto px-4 py-6">
+          <StartProblems d={deployment} />
           <Outlet />
         </main>
         {settingsOpen && <SettingsDialog onClose={() => setSettingsOpen(false)} />}

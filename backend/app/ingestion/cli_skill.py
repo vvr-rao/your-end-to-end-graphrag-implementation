@@ -33,6 +33,22 @@ DETACHABLE = ("start", "resume", "approve")
 # check and the rate-limit probes come first), and the others for a refusal.
 START_WAIT_S, ACTION_WAIT_S = 180.0, 3.0
 
+# Where a command came from, handed to the background process it starts: "browser"
+# (set by the ingestion service), "claude-code", "terminal" or "script".
+ACTION_FROM = "YEGI_ACTION_FROM"
+
+
+def came_from(args: argparse.Namespace) -> str:
+    """Claude Code says so with --claude-code (its own shell also sets CLAUDECODE,
+    seen without Docker). A terminal is a person's; anything else is not known."""
+    if getattr(args, "claude_code", False):
+        return "claude-code"
+    if said := os.environ.get(ACTION_FROM):
+        return said
+    if os.environ.get("CLAUDECODE"):
+        return "claude-code"
+    return "terminal" if sys.stdin is not None and sys.stdin.isatty() else "script"
+
 
 def add_parsers(actions: Any) -> None:
     pre = actions.add_parser("preset", help="List the model presets, or choose one (as on the browser's first visit).")
@@ -118,7 +134,7 @@ def detach(args: argparse.Namespace) -> int:
         if not args.run:
             raw.insert(raw.index(args.action) + 1, run_id)
     log = api._runs_dir() / "cli" / run_id / f"{args.action}.log"
-    process = api._spawn([sys.executable, "-m", "backend.app.cli", *raw], log)
+    process = api._spawn([sys.executable, "-m", "backend.app.cli", *raw], log, {ACTION_FROM: came_from(args)})
     deadline = time.monotonic() + (START_WAIT_S if args.action == "start" else ACTION_WAIT_S)
     while time.monotonic() < deadline:
         time.sleep(1.0 if args.action == "start" else 0.5)

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { CheckCircle2, RotateCcw, X, XCircle } from "lucide-react";
 import {
+  ApiError,
   LS_API_BASE,
   LS_BEARER,
   LS_INGEST_BASE,
@@ -102,8 +103,12 @@ function Connection() {
       } catch (e) {
         out.push({ ok: false, message: `INGESTION: ${errorText(e)}` });
       }
-    } catch {
-      out.push({ ok: true, message: "INGESTION is not running here (CHAT only): the INGESTION tab is hidden." });
+    } catch (e) {
+      out.push(
+        e instanceof ApiError
+          ? { ok: false, message: `INGESTION: ${errorText(e)}` }
+          : { ok: true, message: "INGESTION is not running here (CHAT only): the INGESTION tab is hidden." },
+      );
     }
     setStatus(out);
     client.invalidateQueries();

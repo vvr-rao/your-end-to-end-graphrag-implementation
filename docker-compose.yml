@@ -28,11 +28,16 @@ x-ui-origins: &ui-origins
   FRONTEND_ORIGIN: ${FRONTEND_ORIGIN:-}
   YEGI_UI_ORIGINS: http://localhost:${YEGI_UI_PORT:-8080},http://127.0.0.1:${YEGI_UI_PORT:-8080}
   YEGI_UI_PORT: ${YEGI_UI_PORT:-8080}
+  # Refused a start (a weak BEARER_TOKEN), the service stays up, serves nothing and
+  # tells the browser why. The stack's name: with two clones, whose CHAT answers.
+  YEGI_EXPLAIN_START: "yes"
+  YEGI_STACK: ${COMPOSE_PROJECT_NAME:-}
 
 x-databases: &databases
   DATABASE_URL: ${YEGI_DATABASE_URL:-postgresql://ontologist:${POSTGRES_PASSWORD:-ontologist}@postgres:5432/ontologist}
   CONVERSATIONS_DATABASE_URL: ${YEGI_CONVERSATIONS_DATABASE_URL:-postgresql://ontologist:${POSTGRES_PASSWORD:-ontologist}@postgres:5432/yegi_conversations}
-  BEARER_TOKEN: ${BEARER_TOKEN:?Set BEARER_TOKEN in .env - run python3 scripts/new_token.py (see .env.example)}
+  # Empty: CHAT and INGESTION serve nothing, and the browser says what to run.
+  BEARER_TOKEN: ${BEARER_TOKEN:-}
   LOG_LEVEL: ${LOG_LEVEL:-INFO}
 
 services:

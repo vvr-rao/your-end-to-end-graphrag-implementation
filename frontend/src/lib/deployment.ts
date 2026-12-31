@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { api, getApiBase, getBearer, ingestion } from "../api/client";
+import { ApiError, api, errorText, getApiBase, getBearer, ingestion } from "../api/client";
 import { onRender } from "../components/LoadingSpinner";
 
 export interface Deployment {
@@ -12,6 +12,22 @@ export interface Deployment {
   tokenOk: boolean | null;
   chatReachable: boolean;
   loading: boolean;
+  /** CHAT gave a reason for not starting (e.g. a weak token), or "" when nothing answers. null: it runs. */
+  chatDown: string | null;
+  /** The same for INGESTION. "" is also what a CHAT-only setup gives. */
+  ingestionDown: string | null;
+  /** Names of keys CHAT needs for a question and does not have. */
+  missingKeys: string[];
+  /** The Docker stacks (one per clone) that CHAT and INGESTION belong to. */
+  chatStack: string;
+  ingestionStack: string;
+}
+
+/** Why a service is down: its own reason (503 "not started"), else "" (no answer).
+ * null while it answers, or before the first check. */
+function down(q: { status: string; error: unknown }): string | null {
+  if (q.status !== "error") return null;
+  return q.error instanceof ApiError ? errorText(q.error) : "";
 }
 
 /** Where this UI runs. The INGESTION tab is shown only when the INGESTION
@@ -41,6 +57,15 @@ export function useDeployment(): Deployment {
   });
   const renderByAddress = onRender(getApiBase());
   const kind = chat.data?.deployment ?? (renderByAddress ? "render" : "local");
+  // Needs no token, so a browser without one is told too why CHAT is not there.
+  const chatHealth = useQuery({
+    queryKey: ["chat-health", getApiBase()],
+    queryFn: () => api.health(),
+    retry: false,
+    staleTime: 10_000,
+    refetchInterval: 15_000,
+    refetchOnWindowFocus: true,
+  });
   const ing = useQuery({
     queryKey: ["ingestion-health"],
     queryFn: () => ingestion.health(),
@@ -60,5 +85,10 @@ export function useDeployment(): Deployment {
     tokenOk: !bearer ? null : chat.data ? true : refused ? false : null,
     chatReachable: !!chat.data || !!refused,
     loading: chat.isLoading || ing.isLoading,
+    chatDown: down(chatHealth),
+    ingestionDown: kind === "local" ? down(ing) : null,
+    missingKeys: chat.data?.missing_keys ?? [],
+    chatStack: chatHealth.data?.stack ?? "",
+    ingestionStack: ing.data?.stack ?? "",
   };
 }

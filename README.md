@@ -122,7 +122,9 @@ YEGI includes [Claude Code](https://claude.com/claude-code) skills so you can se
 ### Prerequisites
 
 - **[Docker](https://www.docker.com/products/docker-desktop/)** (Docker Desktop on Windows and macOS, Docker Engine with the compose plugin on Linux) and **[Claude Code](https://claude.com/claude-code)**. Nothing else on the host: Python runs in the containers. On a machine without Docker (a Chromebook's small Linux), the skills fall back to `uv run python -m backend.app.cli ingest ...` with the same commands, which needs [uv](https://github.com/astral-sh/uv).
-- **Your inputs in `.env`** (copy `.env.example`; you type the secrets in your editor, never in chat): the API keys of the preset you choose, a `BEARER_TOKEN`, your documents folder (`YEGI_DOCUMENTS`), and `YEGI_SERVER_DATABASE_URL` if you publish to a server.
+- **Your inputs in `.env`** (made by the setup command, `python3 scripts/setup.py`, which you run yourself; you type the secrets in your editor, never in chat): the API keys of the preset you choose, a `BEARER_TOKEN`, your documents folder (`YEGI_DOCUMENTS`), and `YEGI_SERVER_DATABASE_URL` if you publish to a server.
+
+**Checking a fresh install by hand,** from the setup command to Render: [ACCEPTANCE-PHASE-1.md](ACCEPTANCE-PHASE-1.md).
 
 **First run:** Claude Code asks you to approve the repo's `.claude/settings.json`. It allows the free `docker compose` ingest commands and the two Protégé copies, asks before every paid step (`ingest start`, `resume`, `approve`) and before cancelling or rolling back, and denies deleting for good (`delete-document --hard`, `delete-table`: only you do that, in the browser or your own terminal), reading `.env`, any copy out of the containers' `/proc` (where their keys are), shells in the containers, `docker compose down -v`, `docker volume rm` and `--yes` (a yes is yours to give: in the conversation, or typed in your own terminal).
 
@@ -761,7 +763,7 @@ Fill `.env` with:
 |---|---|---|
 | `DATABASE_URL` | yes | Supabase → Project Settings → Database → **Session pooler** URL (don't use the direct `db.*.supabase.co` URL — IPv6-only) |
 | `OPENAI_API_KEY` | yes, except in DeepInfra mode | https://platform.openai.com/api-keys |
-| `BEARER_TOKEN` | yes, at least 32 characters | `python3 scripts/new_token.py` writes a fresh one into `.env` without showing it (without Python: `docker run --rm -v "${PWD}:/w" -w /w python:3.12-slim python scripts/new_token.py`). CHAT, INGESTION, `render-init` and `deploy_smoke.py` refuse the example's placeholder or a shorter token. On Render, 10 wrong tokens from one address within a minute block it for 5 minutes (the address is read from `CF-Connecting-IP`, else the last `X-Forwarded-For` entry; the log names the header) |
+| `BEARER_TOKEN` | yes, at least 32 characters | `python3 scripts/new_token.py` writes a fresh one into `.env` without showing it (without Python: `docker run --rm -v "${PWD}:/w" -w /w python:3.12-slim python scripts/new_token.py`). The setup command does this for you. CHAT, INGESTION, `render-init` and `deploy_smoke.py` refuse the example's placeholder or a shorter token. On Render, 10 wrong tokens from one address within a minute block it for 5 minutes (the address is read from `CF-Connecting-IP`, else the last `X-Forwarded-For` entry; the log names the header) |
 | `GROQ_API_KEY` | optional | Only needed for the Groq + OpenAI preset (`match_dedup` and `table_lookups` on Groq) |
 | `ANTHROPIC_API_KEY` | optional | Only needed for the anthropic-only chat preset (`config/models.anthropic.example.yaml`). That preset still needs `OPENAI_API_KEY` for embeddings |
 | `DEEPINFRA_API_KEY` | optional | Only for the DeepInfra/Qwen preset (`config/models.deepinfra.example.yaml`): chat and embeddings |
@@ -1004,7 +1006,7 @@ uv run python -m backend.app.cli ingest start --documents path/to/docs --structu
 | `ingest rollback RUN` | Give CHAT the graph from before the newest run |
 
 - **Rules of `--choose-for-me`:** up to 50 documents and 2 million tokens, the ontology is expanded from all documents; above either, from a chosen subset. Classes are never removed unless you choose `--ontology-mode prune-expand`. The limits are in `choose_for_me` in `config.yaml`.
-- **Reviews:** a run waits for you at every review (the merged and the expanded ontology, the subset, the test run, the table metadata and table classes), also with `--choose-for-me`; the plan lists them. `--accept-ontologies` with `--choose-for-me` lets only the ontology reviews (merged, expanded, and new classes from tables) pass without you. The run log names who approved each review (in the browser, or with `ingest` in a terminal or Claude Code) or why it passed without a person.
+- **Reviews:** a run waits for you at every review (the merged and the expanded ontology, the subset, the test run, the table metadata and table classes), also with `--choose-for-me`; the plan lists them. `--accept-ontologies` with `--choose-for-me` lets only the ontology reviews (merged, expanded, and new classes from tables) pass without you. The run log names who approved each review: the user in the browser, the user in a terminal, Claude Code for the user (its skills approve with `--claude-code`), or "a command without a terminal" when that is all that is known; or why it passed without a person.
 - **Test run:** a corpus of more than five documents (or with more than one table) is first tried with five. When those are at least half the corpus (`ingestion.test_in_working_copy_from`, 0.5), the test runs in the run's working copy and the full run continues from it, so their work is not paid for again; otherwise it runs in a separate database, which is removed afterwards. Results made with other settings are never continued from: when the run's plan or settings (other than requests at a time) change after the test, or you reject the test, its results are discarded (with the working copy, when the test ran there) and the test runs again; replies to identical requests are reused, so an unchanged rerun costs nothing.
 - **Estimate:** the plan shows what the run will probably cost, with a low and a high figure for each step. It comes from the token counts of earlier builds and the prices of the models you chose, and your own finished runs correct it. Nothing is sent to a provider for it.
 - **Spending limit:** only `cli ingest` enforces one for the whole run. The older commands (`prune-expand`, `extract-entities`, `generate-artifacts`, ...), run by themselves, have only the cap of their own step, where they have one; it is checked after money is spent and does not count embeddings or PDF table reading. In a run, every paid request, including retries, embeddings, PDF tables and test questions, reserves the most it can cost before it is sent. A run therefore pauses before its limit, and near the limit it works more slowly, because fewer requests fit at a time. You are asked for it after the estimate, with and without `--choose-for-me`, or give it with `--max-cost-usd`. `ingestion.max_cost_usd` in `config.yaml` is the suggested answer, and is used when a script starts the run. `--no-cost-limit` runs without one (not with `--choose-for-me`). `ingestion.stage_limits_usd` limits single steps.
@@ -1789,11 +1791,28 @@ Four services from `docker-compose.yml`, with plain `docker compose` commands th
 | `ingestion` | builds the graph: the `ingest` engine, the CLI, the core ontologies | 8100 (`/health`, `/diagnose`) |
 | `postgres` | Postgres 17 with pgvector | 5432 |
 
+**One command does steps 1 to 5** (it needs Docker and Python 3.9 or newer, and installs nothing). Run it yourself, in your own terminal, in the clone:
+
+```
+python3 scripts/setup.py
+```
+
+On Windows: `python scripts\setup.py`. On a small computer add `--chat-only` (questions only, no graph building). It checks Docker and the ports, makes `.env` with a fresh token, asks for your documents folder, opens `.env` in your editor at `OPENAI_API_KEY` and waits while you paste the key, builds the images, checks the key with OpenAI's free model list, starts the stack and opens the browser. It never shows, logs or keeps a key, and Claude Code is denied from running it. Run it again at any time: what is set stays.
+
+- **Your editor** is `$VISUAL` or `$EDITOR`, else VS Code, else the system's text editor (which opens the file at the top: the command names the line).
+- **Two clones:** if another YEGI stack uses the ports, the command stops before it starts or writes anything, names that clone's folder and gives the command that stops it (`docker compose -p <name> stop`; its data is kept). To run both at once, give one other ports in `.env`. Two clones in folders of the same name also need a different `COMPOSE_PROJECT_NAME`, or Docker would mix their containers and data.
+
+By hand:
+
 1. Copy `.env.example` to `.env`, run `python3 scripts/new_token.py` to put a fresh `BEARER_TOKEN` in it, and set your provider keys. Each service gets only the keys it needs: `chat` never receives GPU or data-source keys.
 2. Put your documents folder in `.env` as `YEGI_DOCUMENTS` (default `./source_documents`), and a separate folder of data tables as `YEGI_TABLES` if you have one (default: the documents folder). Both are attached read-only, at `/data/documents` and `/data/tables`; in the INGESTION tab you choose a folder inside each. Without a separate `YEGI_TABLES`, the tables folder must be a subfolder (such as `tables`), not the top of the documents folder. A run never loads as a table one of its own documents or a test set (a test set as a table would let CHAT read the answers); `.txt` files are documents, and are read as tables only when the run asks for it (**Also read .txt files as tables**, `--tables-txt`). The plan lists the table files and every file skipped, with the reason. Test sets (`graphrag-testset/1` JSON files) are read from the documents folder, or from `YEGI_TESTSETS_DIR` when set; run from source, from `eval_questions/testsets`.
 3. Start: `docker compose up -d`. The images are built on your computer from this folder; they are not on any registry yet, so `up` never tries to download them. The first build needs several GB of disk and about 4 GB of memory; later starts reuse the build cache and only rebuild what changed.
 4. Check: `docker compose run --rm ingestion diagnose`. It shows the system, memory, attached folders, the settings files in use, which keys are set (names only) and the databases. It changes nothing.
 5. Open http://localhost:8080; the Settings popup opens: paste `BEARER_TOKEN` under Connection and press "Save and check".
+
+**When something does not start, the browser says why** and what to run: a weak or missing token (CHAT and INGESTION then serve nothing but that reason), a key CHAT needs that is not set, no answer (stopped, or the port is in use), or two clones answering for each other. On Render a weak token still ends the service, with the reason in its log.
+
+**Logs:** `docker compose logs chat` (or `ingestion`) shows the program's own lines from `LOG_LEVEL` up (`INFO` by default; the same on Render, in the service's Logs). They never hold a key or the token.
 
 | To | Command |
 |---|---|

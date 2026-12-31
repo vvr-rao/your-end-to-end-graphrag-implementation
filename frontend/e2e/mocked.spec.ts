@@ -73,7 +73,10 @@ async function mock(page: Page, over: Partial<Mock> = {}): Promise<Mock> {
       m.calls.push({ method: req.method(), path: url.pathname, body });
       if (url.pathname === "/health") {
         if (base === INGEST && !m.ingestion) return route.abort("connectionrefused");
-        return json(route, { status: "ok", service: base === INGEST ? "ingestion" : "chat" });
+        const own = table()["GET /health"];
+        if (!own) return json(route, { status: "ok", service: base === INGEST ? "ingestion" : "chat" });
+        const out = await own(route, url, body);
+        return out === undefined ? undefined : json(route, out);
       }
       if (req.headers()["authorization"] !== `Bearer ${TOKEN}`) {
         return json(route, { detail: "Missing or invalid bearer token." }, 401);
@@ -203,6 +206,55 @@ test("on Render there is no INGESTION tab and no ingestion settings", async ({ p
   await expect(page.getByRole("dialog").getByRole("button", { name: "Ingestion" })).toHaveCount(0);
   await page.goto("/ingest");
   await expect(page.getByText(/INGESTION does not run on Render/)).toBeVisible();
+});
+
+const REFUSED = "will not start: BEARER_TOKEN is not set in .env. Make one: run `python3 scripts/new_token.py`. Then run `docker compose up -d`.";
+
+test("a weak token: the browser says why CHAT and INGESTION do not start, and what to run", async ({ page }) => {
+  const refuse = (who: string) => (route: Route) => {
+    void json(route, { status: "not started", service: who, detail: `${who} ${REFUSED}` }, 503);
+  };
+  await mock(page, { chat: { "GET /health": refuse("CHAT") }, ingest: { "GET /health": refuse("INGESTION") } });
+  await page.goto("/ask"); // no token in this browser yet: the reason shows all the same
+  await expect(page.getByRole("alert").filter({ hasText: "CHAT is not running" })).toContainText("BEARER_TOKEN is not set");
+  await expect(page.getByRole("alert").filter({ hasText: "INGESTION is not running" })).toContainText("docker compose up -d");
+});
+
+test("CHAT gives no answer: what to run, and that the port may be in use", async ({ page }) => {
+  await mock(page, { chat: { "GET /health": (route) => void route.abort("connectionrefused") } });
+  await withToken(page);
+  await page.goto("/ask");
+  const alert = page.getByRole("alert").filter({ hasText: "CHAT is not running" });
+  await expect(alert).toContainText("Nothing answers at http://localhost:8000");
+  await expect(alert).toContainText("port is already allocated");
+  await expect(alert).toContainText("python3 scripts/setup.py");
+});
+
+test("a missing key is named, with where to put it", async ({ page }) => {
+  await mock(page, { chat: { "GET /auth/check": () => ({ ok: true, deployment: "local", missing_keys: ["OPENAI_API_KEY"] }) } });
+  await withToken(page);
+  await page.goto("/ask");
+  await expect(page.getByRole("alert")).toContainText("OPENAI_API_KEY is not set");
+  await expect(page.getByRole("alert")).toContainText("docker compose up -d");
+});
+
+test("two copies of YEGI: the browser says which one answers", async ({ page }) => {
+  await mock(page, {
+    chat: { "GET /health": () => ({ status: "ok", stack: "first-copy" }) },
+    ingest: { "GET /health": () => ({ status: "ok", stack: "second-copy" }) },
+  });
+  await withToken(page);
+  await page.goto("/ask");
+  const alert = page.getByRole("alert").filter({ hasText: "Two copies of YEGI are running" });
+  await expect(alert).toContainText("docker compose -p first-copy stop");
+});
+
+test("everything runs: no start problem is shown", async ({ page }) => {
+  await mock(page);
+  await withToken(page);
+  await page.goto("/ask");
+  await expect(page.getByText("this computer", { exact: true })).toBeVisible();
+  await expect(page.getByRole("alert")).toHaveCount(0);
 });
 
 test("CHAT only (no INGESTION service): the tab is hidden", async ({ page }) => {
