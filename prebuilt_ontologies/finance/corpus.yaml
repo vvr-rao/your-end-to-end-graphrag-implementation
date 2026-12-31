@@ -4,7 +4,7 @@
 # are never committed, shipped or uploaded.
 #
 # `sector` is the company's main business: shown for each class in the review.
-# `financial_sectors` are the sectors whose own concepts are finance: a class that
+# `domain_sectors` are the sectors whose own concepts are finance: a class that
 # min_companies companies of one of them support is kept without wider support.
 #
 # Every file is the company's own filing on SEC EDGAR, taken from there (no copy from a
@@ -13,7 +13,7 @@
 #
 # `file` is matched against the document's file name. A `folder` entry covers every
 # file under that folder. A file not listed counts as its own company.
-financial_sectors: [banking, insurance]
+domain_sectors: [banking, insurance]
 files:
   # source_documents/finance-build/corpus/filings/
   - {file: Tesla_10-K_FY2024.pdf, company: Tesla, sector: automotive, source: EDGAR, filing: 10-K, year: 2024, standard: US GAAP}

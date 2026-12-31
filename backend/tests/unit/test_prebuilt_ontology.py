@@ -36,7 +36,7 @@ def finance() -> catalog.Prebuilt:
 @pytest.fixture(autouse=True)
 def _no_reported_concepts(finance, monkeypatch):
     """The SEC concepts files are not in the repository; one test brings its own."""
-    monkeypatch.setitem(finance.manifest["build"], "finance_taxonomies", [])
+    monkeypatch.setitem(finance.manifest["build"], "domain_taxonomies", [])
 
 
 # --- the domain folder ------------------------------------------------------------
@@ -156,7 +156,7 @@ def test_the_statements_file(tmp_path, finance):
 ])
 def test_a_differently_named_column_reaches_its_statement_class(finance, column, concept):
     iris = statements.statement_iris(finance)
-    assert statements.match_column(column, statements.name_index(finance)) == iris[concept]
+    assert statements.match_column(column, statements.name_index(finance), finance) == iris[concept]
 
 
 def test_net_income_attributable_to_shareholders_is_a_kind_of_net_income(tmp_path, finance):
@@ -164,9 +164,9 @@ def test_net_income_attributable_to_shareholders_is_a_kind_of_net_income(tmp_pat
     path = tmp_path / "s.owl"
     statements.write_statements(finance, path)
     g = Graph().parse(path)
-    hit = URIRef(statements.match_column("Net income attributable to shareholders", statements.name_index(finance)))
+    hit = URIRef(statements.match_column("Net income attributable to shareholders", statements.name_index(finance), finance))
     assert URIRef(DC + "NetIncome") in set(g.transitive_objects(hit, RDFS.subClassOf))
-    assert statements.match_column("Total net sales", statements.name_index(finance)) == DC + "Revenue"
+    assert statements.match_column("Total net sales", statements.name_index(finance), finance) == DC + "Revenue"
 
 
 def test_table_loading_uses_alternative_names_and_labels_win():
@@ -256,7 +256,7 @@ def test_wide_support_or_two_companies_of_one_financial_sector(tmp_path, compani
     assert v.companies == sorted(companies) and v.kept is bool(kept)
     assert (kept or "too few companies") in v.reason
     assert "target_classes" not in p.manifest["build"]
-    assert set(p.corpus()["financial_sectors"]) <= {f["sector"] for f in p.corpus()["files"]}
+    assert set(p.corpus()["domain_sectors"]) <= {f["sector"] for f in p.corpus()["files"]}
 
 
 def test_a_link_in_the_manifest_wins_over_the_judge(tmp_path, finance):
@@ -370,7 +370,7 @@ def test_a_reported_concept_is_finance_whatever_its_parent(real_folder, finance,
     assert v["Building"].kept and "reported in filings as a US GAAP or IFRS concept" in v["Building"].reason
     assert not v["Battery"].kept and not v["Vehicle"].kept
     # From the files, in the step itself.
-    monkeypatch.setitem(finance.manifest["build"], "finance_taxonomies", ["us-gaap", "ifrs-full"])
+    monkeypatch.setitem(finance.manifest["build"], "domain_taxonomies", ["us-gaap", "ifrs-full"])
     root = tmp_path / "check-sources"
     (root / "sec" / "main").mkdir(parents=True)
     (root / "sec" / "main" / "concepts.csv").write_text(
@@ -593,7 +593,7 @@ def test_the_approved_file_is_committed_and_shipped_unchanged():
     ("AuditorIndependence", "auditor"), ("PressRelease", None), ("Taxonomy", None), ("Exchange", None),
     ("ConcernGoing", None), ("SharedService", None), ("Battery", None), ("Vehicle", None)])
 def test_a_finance_word_in_the_name_counts_as_whole_words(finance, label, word):
-    assert support.finance_word(label, finance.manifest["build"]["finance_names"]) == word
+    assert support.domain_word(label, finance.manifest["build"]["domain_names"]) == word
 
 
 def test_nothing_kept_is_not_a_crash(tmp_path, finance):
@@ -849,6 +849,7 @@ def test_a_domain_folder_that_cannot_be_written_saves_nothing(tmp_path, finance)
     out = tmp_path / "out"
     out.mkdir()
     (out / "additions.owl").write_text("<rdf:RDF/>", encoding="utf-8")
+    (domain / "additions.owl").unlink(missing_ok=True)  # the approved one ships in the folder
     domain.chmod(0o555)
     try:
         with pytest.raises(catalog.PrebuiltError, match="10001"):
@@ -1012,3 +1013,39 @@ def test_the_review_gets_a_duplicate_report(tmp_path, finance):
     md = (tmp_path / "out" / "duplicates.md").read_text(encoding="utf-8")
     assert "| not judged |" in md
     assert "dropped by the 300-pair cap: 10" in md and f"| {revenue} |" in md
+
+
+# --- the words of a domain are data ---------------------------------------------------------
+
+def test_the_words_of_finance_are_not_in_the_code():
+    words = re.compile(r"financ|\bgaap\b|\bifrs\b|edgar|shareholder|stockholder|equity holder|net of tax|\busd\b|consolidated|"
+                       r"\(loss|dividend|\bthe filings", re.I)
+    for rel in ("prebuilt/support.py", "prebuilt/build.py", "services/structured/class_names.py"):
+        lines = (REPO_ROOT / "backend/app" / rel).read_text(encoding="utf-8").splitlines()
+        # finance#: the address every domain's annotations have (catalog.FIN_NS)
+        assert not [x for x in lines if words.search(x.replace("finance#", ""))], rel
+
+
+def test_another_domain_is_described_in_its_own_words(finance, monkeypatch):
+    monkeypatch.delitem(finance.manifest["build"], "wording")
+    assert "financ" not in json.dumps(finance.wording) and finance.wording["documents"] == "documents"
+    monkeypatch.setitem(finance.manifest["build"], "wording", {"documents": "field notes"})
+    assert finance.wording["documents"] == "field notes" and finance.wording["concept"] == "concept of the domain"
+
+
+def test_finance_column_words_travel_in_the_ontology(finance, tmp_path):
+    from backend.app.services.structured.class_names import NAME_RULES, NameRules, normalize
+
+    path = tmp_path / "s.owl"
+    statements.write_statements(finance, path)
+    saved = str(Graph().parse(path).value(URIRef(FIN + "FinancialStatementItem"), URIRef(NAME_RULES)))
+    assert json.loads(saved) == finance.statements()["column_names"]
+    column = "Consolidated net income (loss), net of tax"
+    assert normalize(column, NameRules.of([{NAME_RULES: [saved]}])) == "net income"
+    assert normalize(column) == "consolidated net income loss net of tax"
+
+
+def test_the_authors_link_says_who_decided_it(finance):
+    x = next(x for x in finance.additions_links()["equivalent"] if x["class"] == FIN + "TaxProvision")
+    assert x["main_class"] == DC + "IncomeTax" and "not the judge" in x["decided_by"]
+    assert x["reason"] == "provision for income taxes is income-tax expense (current and deferred)"

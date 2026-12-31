@@ -1,7 +1,9 @@
 """How a table column is given its class, and the record of it (structured/class_names.py)."""
 from __future__ import annotations
 
-from backend.app.services.structured.class_names import ClassNames
+import json
+
+from backend.app.services.structured.class_names import NAME_RULES, ClassNames
 from backend.app.services.structured.concepts import link_owners
 from backend.app.services.structured.profiler import ClassIndex, _apply_concepts
 
@@ -71,3 +73,47 @@ def test_a_class_changed_in_the_review_is_recorded_as_a_persons():
     _chosen_by_person(removed, ("x:Dose", "Dose"))
     link_owners({"columns": [{**removed, "name": "dose", "source_name": "Dose"}]}, NAMES)
     assert removed["class_link"]["method"] == "person" and removed["class_iri"] is None
+
+
+def _query(section, column, agg="max", **query):
+    select = [{"column": column, "agg": agg, "as": "x"}] if section == "metrics" else ["other"]
+    return {"id": "q", "label": "Written by the model", "class_iri": "x:Weight", "class_label": "Body weight",
+            "class_link": {"method": "model", "name": "Weight"}, "query": {"select": select, **query}}
+
+
+COLUMNS = [{"name": "quantity_given", "source_name": "Quantity given"}, {"name": "other", "source_name": "Other"}]
+
+
+def test_a_stored_query_takes_the_name_of_its_one_column():
+    metric = _query("metrics", "quantity_given", where=[{"column": "other", "op": "=", "param": "p"}])
+    chosen = _query("filters", None, where=[{"column": "quantity_given", "op": "=", "param": "p"}])
+    link_owners({"columns": COLUMNS, "metrics": [metric], "filters": [chosen]}, NAMES)
+    for q in (metric, chosen):
+        assert q["class_iri"] == "x:Dose" and q["class_link"] == {
+            "method": "other name", "name": "quantity given", "text": "Quantity given",
+            "alternative": {"iri": "x:Weight", "label": "Body weight", "method": "model"}}
+
+
+def test_a_stored_query_about_something_else_keeps_the_models_class():
+    two = _query("metrics", "quantity_given")
+    two["query"]["select"].append({"column": "other", "agg": "sum"})
+    kept = [two, _query("metrics", "quantity_given", agg="count"),
+            _query("metrics", {"column": "quantity_given", "fn": "year"}), _query("metrics", "elsewhere.quantity_given"),
+            _query("metrics", "quantity_given", where=[{"column": "other", "op": "=", "value": "a"}])]
+    mine = {**_query("metrics", "quantity_given"), "class_link": {"method": "person", "name": "Body weight"}}
+    link_owners({"columns": COLUMNS, "metrics": [*kept, mine]}, NAMES)
+    assert [q["class_iri"] for q in [*kept, mine]] == ["x:Weight"] * 6
+
+
+def test_an_ontologys_own_wordings_come_from_its_annotations():
+    """A made-up domain: the words are the ontology's, and apply only where it is used."""
+    rules = json.dumps({"leave_out": ["(fasting)"], "one_wording": [{"write": "in blood", "for": ["in serum", "in plasma"]}]})
+
+    def index(*annotation: str) -> ClassIndex:
+        return ClassIndex({"x:Glucose": {"labels": ["Glucose in blood"]},
+                           "x:Lab": {"labels": ["Lab"], "annotations": {NAME_RULES: list(annotation)}}})
+    assert index(rules).resolve_label("Total glucose (fasting) in serum") == "x:Glucose"
+    assert index().resolve_label("Glucose (fasting) in serum") is None
+    assert index().resolve_label("Total glucose in blood") == "x:Glucose"  # a qualifier in any domain
+    # Rules that cannot be read are left out.
+    assert index("not json", "[]", '{"one_wording": [{"write": "x"}]}').resolve_label("Glucose in blood") == "x:Glucose"

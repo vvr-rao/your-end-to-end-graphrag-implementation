@@ -5,6 +5,24 @@ about: 'The core statement set of the prebuilt Finance ontology: financial-state
   are written for YEGI (CC BY 4.0); no taxonomy labels, definitions or element names are stored. Net interest expense
   and some alternative names were added on 2026-12-31 from how income statements word these lines; it has no count.'
 companies_counted: 19
+# How this domain words table column names. leave_out: does not change which concept is meant.
+# one_wording: applied in order, each "for" phrase becomes "write". Moved here from code on 2026-12-31;
+# written for YEGI from how income statements word these lines. Words of any domain (total, in millions) stay in code.
+column_names:
+  leave_out: [(loss), (losses), (benefit), (deficit), (expense), (income), (net), (gain), net of tax, consolidated, usd]
+  one_wording:
+  - {write: attributable to, for: [available to]}
+  - {write: attributable to, for: [attributable to the]}
+  - write: attributable to parent
+    for: [attributable to owner, attributable to owners, attributable to shareholder,
+          attributable to shareholders, attributable to stockholder, attributable to stockholders,
+          attributable to equity holder, attributable to equity holders, attributable to common stockholder,
+          attributable to common stockholders, attributable to common shareholder, attributable to common shareholders,
+          attributable to ordinary shareholder, attributable to ordinary shareholders, attributable to members]
+  - write: attributable to parent
+    for: [attributable to parent of parent, attributable to parent of the parent,
+          attributable to parent of company, attributable to parent of the company,
+          attributable to parent of group, attributable to parent of the group]
 concepts:
 - id: Revenue
   label: Revenue

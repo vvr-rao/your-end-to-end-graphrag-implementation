@@ -38,6 +38,13 @@ class PrebuiltError(Exception):
     pass
 
 
+WORDING: dict[str, Any] = {
+    "concept": "concept of the domain", "parent": "domain parent", "own_name": "its own name says so",
+    "reported": "a concept of the domain's taxonomies", "taxonomies": "the domain's taxonomies",
+    "sector": "sector of the domain", "documents": "documents", "documents_read": "documents",
+    "documents_from": {}, "kept_concept": "concept of the domain"}
+
+
 @dataclass
 class Prebuilt:
     id: str
@@ -63,6 +70,12 @@ class Prebuilt:
     def statements(self) -> dict[str, Any]:
         rel = (self.manifest.get("base") or {}).get("statements")
         return yaml.safe_load(self.path(rel).read_text(encoding="utf-8")) if rel else {"concepts": []}
+
+    @property
+    def wording(self) -> dict[str, Any]:
+        """How the build's reasons and the ontology's description call this domain's
+        concepts and documents: the manifest's `build.wording` over general words."""
+        return {**WORDING, **((self.manifest.get("build") or {}).get("wording") or {})}
 
     def additions_links(self) -> dict[str, Any]:
         """Links of the approved additions, decided after their approval. They

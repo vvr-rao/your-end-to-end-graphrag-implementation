@@ -28,10 +28,10 @@ One folder per domain. INGESTION lists every folder here that has a
    `docker compose exec ingestion ingest start --build-prebuilt <id> --documents /data/documents/<subfolder> --ontology-mode expand-only --corpus full --where local --max-cost-usd <limit>`
    (or the run-ingestion skill). It merges the base, runs expand-only, keeps
    the classes at least `min_companies` companies support (spellings counted
-   together) that are finance or business concepts: they sit under one of
-   `finance_parents`, are a reported concept of `finance_taxonomies`, or hold one
-   of `finance_names` in their own name. Of those it keeps the ones `wide_support` companies
-   support, or `min_companies` of one of the `financial_sectors` in `corpus.yaml`; merges synonyms, writes fresh descriptions, runs the copy
+   together) that are concepts of the domain: they sit under one of
+   `domain_parents`, are a concept of `domain_taxonomies`, or hold one
+   of `domain_names` in their own name. Of those it keeps the ones `wide_support` companies
+   support, or `min_companies` of one of the `domain_sectors` in `corpus.yaml`; merges synonyms, writes fresh descriptions, runs the copy
    and name check, and stops at the
    `review-prebuilt` review: the run's page in the browser lists the kept classes
    (parent, other names, description, companies) and the dropped ones with the
@@ -42,5 +42,8 @@ One folder per domain. INGESTION lists every folder here that has a
    ignored by git, and both go into the ingestion image). A changed `additions.owl` or source file is
    refused until it is approved again.
 
-The code is generic: `backend/app/prebuilt/` reads the manifest and does not
-name a domain.
+The words of a domain are data. `build.wording` in the manifest says how the
+review's reasons and the ontology's description call its concepts and documents.
+`column_names` in the statements file says which words of a table column's name do
+not matter (`leave_out`) and which wordings mean the same (`one_wording`); both
+travel inside the ontology, so they apply only where it is used.

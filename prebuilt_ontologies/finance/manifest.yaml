@@ -64,7 +64,7 @@ build:
   # different companies support it (or it is in the core statement set).
   min_companies: 2
   # ... and it is a finance or business concept: it sits under one of these parents, ...
-  finance_parents:
+  domain_parents:
     # YEGI core: market, monetary or financial things (assets, liabilities, instruments);
     # rules, standards and governance instruments; financial and reporting documents.
     roots:
@@ -90,15 +90,28 @@ build:
       - https://spec.edmcouncil.org/fibo/ontology/FND/ProductsAndServices/ProductsAndServices/Service
   # ... or its name is a concept these taxonomies have in the SEC company facts
   # (check_sources.definitions). Read to decide only; no tag name is stored.
-  finance_taxonomies: [us-gaap, ifrs-full]
+  domain_taxonomies: [us-gaap, ifrs-full]
   # ... or its own name holds one of these, as whole words (US or UK spelling, plural or not).
-  finance_names: [accounting, amortization, assurance, audit, auditing, auditor, capital, capitalization, cash,
-                  credit, currency, debt, depreciation, derecognition, dividend, equity, financial, foreign exchange,
-                  gearing, going concern, governance, hedge, impairment, lease, misstatement, profit, rating, share,
-                  shareholder, tax, valuation]
+  domain_names: [accounting, amortization, assurance, audit, auditing, auditor, capital, capitalization, cash,
+                 credit, currency, debt, depreciation, derecognition, dividend, equity, financial, foreign exchange,
+                 gearing, going concern, governance, hedge, impairment, lease, misstatement, profit, rating, share,
+                 shareholder, tax, valuation]
   # Of those, the ones with wide support are kept: at least this many companies, or
-  # min_companies of one financial sector (financial_sectors in corpus.yaml).
+  # min_companies of one financial sector (domain_sectors in corpus.yaml).
   wide_support: 5
+  # How the reasons in the review and the ontology's description call all this.
+  wording:
+    concept: finance or business concept
+    parent: finance or business parent
+    own_name: its own name says finance
+    reported: reported in filings as a US GAAP or IFRS concept
+    taxonomies: the US GAAP and IFRS concepts
+    sector: financial sector
+    kept_concept: finance, business or disclosure concept
+    documents: filings
+    documents_read: financial filings
+    # When every document comes from this one source (`source` in corpus.yaml).
+    documents_from: {EDGAR: public SEC EDGAR filings}
   # About how many classes that keeps: only for the plan's cost estimate, never a limit.
   expected_classes: 1000
   # What a person corrected in the review of the build. They apply to every later

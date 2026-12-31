@@ -115,7 +115,7 @@ class ClassIndex:
     """Lexical index over ontology class labels (no embeddings, no cost)."""
 
     def __init__(self, classes: dict[str, dict] | None) -> None:
-        from backend.app.services.structured.class_names import ClassNames, alt_labels
+        from backend.app.services.structured.class_names import ClassNames, NameRules, alt_labels
 
         self.by_iri: dict[str, str] = {}
         self.tokens: dict[str, set[str]] = {}
@@ -131,7 +131,8 @@ class ClassIndex:
                 primary[iri] = entry["primary_class_iri"]
         # Labels, then alternative names (skos:altLabel): "Total net sales" reaches Revenue.
         # Any name of an equivalence group reaches its main class.
-        self.names = ClassNames(entries, primary)
+        self.names = ClassNames(entries, primary, NameRules.of(
+            e.get("name_rules") or e.get("annotations") for e in (classes or {}).values()))
 
     def resolve_label(self, label: str | None) -> str | None:
         hit = self.names.match(label)

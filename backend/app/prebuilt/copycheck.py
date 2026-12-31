@@ -109,17 +109,17 @@ def build_index(documents: list[Path], manifest: dict[str, Any], corpus: dict[st
 
 
 def reported_tags(manifest: dict[str, Any], check_root: Path | None) -> list[str]:
-    """The US GAAP and IFRS tag names in the SEC concepts files, for
+    """The tag names of the domain's taxonomies in the definitions files, for
     support.ReportedConcepts. They only decide; nothing of them is stored."""
     spec = manifest.get("build") or {}
-    wanted = set(spec.get("finance_taxonomies") or [])
+    wanted = set(spec.get("domain_taxonomies") or [])
     patterns = (spec.get("check_sources") or {}).get("definitions") or []
     if not wanted or not patterns:
         return []
     if check_root is None:
         from backend.app.prebuilt.catalog import PrebuiltError
 
-        raise PrebuiltError("the filter needs the SEC concepts files (build.finance_taxonomies): a check-sources "
+        raise PrebuiltError("the filter needs the definitions files (build.domain_taxonomies): a check-sources "
                             "folder in or above the documents folder")
     out: set[str] = set()
     for path in _paths(patterns, check_root):

@@ -527,7 +527,7 @@ async def test_the_models_of_a_run_come_from_its_ledger(ledger, monkeypatch) -> 
                      "small": ["summary_question_gen", "summary_revise"]}
     assert models_and_uses(asked) == [
         "big (proposing classes, reading the rate limit before the build)",
-        "small (writing and checking summaries of the filings)",
+        "small (writing and checking summaries of the documents)",
         "another (only reading the rate limit before the build)"]
     monkeypatch.setenv("YEGI_BUDGET_RUN", "another-run")
     assert await budget.models_used() == {}

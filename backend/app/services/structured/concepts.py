@@ -187,8 +187,8 @@ def catalog_concepts(meta: dict) -> tuple[dict[str, dict], dict[str, dict[str, l
 
 
 async def class_registry(session) -> dict[str, dict[str, Any]]:
-    """{iri: {label, parent_iri, alt_labels, primary_class_iri}} of the database class registry."""
-    from backend.app.services.structured.class_names import alt_labels
+    """{iri: {label, parent_iri, alt_labels, name_rules, primary_class_iri}} of the database class registry."""
+    from backend.app.services.structured.class_names import NAME_RULES, alt_labels
 
     rows = (await session.execute(sql_text("""
         SELECT c.iri, c.label, (SELECT p.iri FROM graphrag.graph_relationships r
@@ -199,16 +199,18 @@ async def class_registry(session) -> dict[str, dict[str, Any]]:
           FROM graphrag.ontology_classes c
           LEFT JOIN graphrag.ontology_classes m ON m.id = c.primary_class_id"""))).all()
     return {iri: {"label": label, "parent_iri": piri, "alt_labels": alt_labels(ann if isinstance(ann, dict) else None),
-                  "primary_class_iri": main}
+                  "primary_class_iri": main,
+                  **({"name_rules": {NAME_RULES: ann[NAME_RULES]}} if isinstance(ann, dict) and ann.get(NAME_RULES) else {})}
             for iri, label, piri, ann, main in rows}
 
 
 def registry_names(registry: dict[str, dict[str, Any]]):
     """The registry's classes by name (class_names.ClassNames)."""
-    from backend.app.services.structured.class_names import ClassNames
+    from backend.app.services.structured.class_names import ClassNames, NameRules
 
     return ClassNames([(iri, e["label"], e.get("alt_labels") or []) for iri, e in registry.items() if e["label"]],
-                      {iri: e["primary_class_iri"] for iri, e in registry.items() if e.get("primary_class_iri")})
+                      {iri: e["primary_class_iri"] for iri, e in registry.items() if e.get("primary_class_iri")},
+                      NameRules.of(e.get("name_rules") for e in registry.values()))
 
 
 def _measure_names(meta: dict, it: dict) -> list[str | None]:
@@ -221,14 +223,41 @@ def _measure_names(meta: dict, it: dict) -> list[str | None]:
     return [*header, it.get("label") or m.get("label"), m.get("id")]
 
 
+# An aggregate whose result is still the quantity in the column (a count is not).
+_SAME_QUANTITY = {"sum", "min", "max", "avg"}
+
+
+def _query_names(meta: dict, section: str, it: dict) -> list[str]:
+    """The table's own names for what a stored query is about: the header of the one
+    column a metric gives the value of, or a filter selects by. Empty, so the
+    model's choice stands, for several columns, a count, or rows fixed by a
+    condition (there the header may name more than the query returns)."""
+    spec = it.get("query") if isinstance(it.get("query"), dict) else {}
+    where = [w for w in spec.get("where") or [] if isinstance(w, dict)]
+    if section == "metrics":
+        used = [s for s in spec.get("select") or [] if isinstance(s, dict) and s.get("agg")]
+        if any("value" in w for w in where) or any(str(s["agg"]).lower() not in _SAME_QUANTITY for s in used):
+            return []
+    else:
+        used = where
+    # Only a plain column of this table: not an expression, nor another table's column.
+    found = {s["column"] if isinstance(s.get("column"), str) else None for s in used}
+    col = next((c for c in meta.get("columns") or [] if found == {c["name"]}), None)
+    return [n for n in (col.get("source_name"), col["name"]) if n] if col else []
+
+
 def link_owners(meta: dict, names) -> None:
-    """Choose the class of every column and measure again by the one rule
-    (class_names.ClassNames.choose), and record how it was chosen."""
+    """Choose the class of every column, measure and stored query again by the one
+    rule (class_names.ClassNames.choose), and record how it was chosen."""
     for c in meta.get("columns") or []:
         names.choose(c, c.get("source_name"), c["name"])
     for it in meta.get("measures") or []:
         if isinstance(it.get("measure"), dict):
             names.choose(it, *_measure_names(meta, it))
+    for section in ("metrics", "filters"):
+        for it in meta.get(section) or []:
+            if own := _query_names(meta, section, it):
+                names.choose(it, *own)
 
 
 def _owner(meta: dict, key: str) -> dict:

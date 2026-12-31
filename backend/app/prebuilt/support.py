@@ -3,14 +3,15 @@
 Created classes whose labels differ only in spelling (US / UK, plural, possessive,
 spacing: spelling.py) are one class: the US spelling is its label, the others are
 its alternative names, and its companies are counted together, over every proposal
-dedup merged into them. It is kept when the filings of at least
-`build.min_companies` companies proposed it AND it is a finance or business
-concept: it sits under a finance, reporting or business-entity parent
-(`build.finance_parents`), filings report it as a US GAAP or IFRS concept
-(ReportedConcepts), or its own name holds a finance word (`build.finance_names`).
+dedup merged into them. It is kept when the documents of at least
+`build.min_companies` companies proposed it AND it is a concept of the
+domain: it sits under one of the domain's parents (`build.domain_parents`), its
+taxonomies have it (ReportedConcepts), or its own name holds one of the domain's
+words (`build.domain_names`).
 Of those, the ones with wide support stay: `build.wide_support` companies or more,
-or `min_companies` companies of one financial sector (`financial_sectors` in
-corpus.yaml), so a concept only banks or only insurers report is not lost.
+or `min_companies` companies of one of the domain's own sectors (`domain_sectors` in
+corpus.yaml), so a concept only that sector reports is not lost. What the domain is,
+and how the reasons call it (`build.wording`), is the manifest's, not this code's.
 A class that repeats the core statement set or a class of the base is not kept a
 second time. Labels that are not English, or that name a specific person, are
 dropped (companies: the name check, copycheck.py). Nothing here calls a model.
@@ -39,7 +40,7 @@ _NON_LATIN = re.compile(r"[^\x00-\x7F\u00C0-\u024F\u2010-\u2019]")
 @dataclass
 class Source:
     company: str
-    source: str  # EDGAR, HKEX, company site
+    source: str  # where the file was published
     filing: str = ""
     year: Any = None
     standard: str = ""
@@ -51,7 +52,7 @@ class Verdict:
     label: str
     parent: str | None
     companies: list[str] = field(default_factory=list)
-    sources: list[str] = field(default_factory=list)  # EDGAR / HKEX / company site
+    sources: list[str] = field(default_factory=list)  # where their files were published
     kept: bool = False
     reason: str = ""
     alternative_names: list[str] = field(default_factory=list)
@@ -124,11 +125,11 @@ def _parent(c: dict[str, Any]) -> str | None:
     return next(iter(_parents(c)), None)
 
 
-class FinanceParents:
-    """Whether a class sits under a finance, reporting or business-entity parent, by the manifest's
-    `build.finance_parents`: `roots` (classes), `areas` (YEGI concept areas),
+class DomainParents:
+    """Whether a class sits under a parent of the domain, by the manifest's
+    `build.domain_parents`: `roots` (classes), `areas` (YEGI concept areas),
     `namespaces` (of the base's classes), `words` (in a parent's label), without the
-    branches in `except` (FIBO's own Product, which a battery is)."""
+    branches in `except`."""
 
     def __init__(self, spec: dict[str, Any], by_iri: dict[str, dict[str, Any]], created: set[str]) -> None:
         self.by_iri, self.created = by_iri, created
@@ -167,10 +168,9 @@ class FinanceParents:
 
 
 class ReportedConcepts:
-    """Whether a label names something companies report under US GAAP or IFRS: the
-    tag names of the SEC company facts (check_sources.definitions, taxonomies in
-    `build.finance_taxonomies`). A label of two words or more matches when a tag
-    has those words in a row ('related party'); a single word only when it is the
+    """Whether a label names something the domain's taxonomies have: their tag names
+    (check_sources.definitions, taxonomies in `build.domain_taxonomies`). A label of
+    two words or more matches when a tag has those words in a row; a single word only when it is the
     whole tag, because words such as 'power' occur inside many. The tags are read
     to decide yes or no: neither a verdict nor a file keeps one."""
 
@@ -184,9 +184,9 @@ class ReportedConcepts:
         return bool(words) and (run in self._all if len(words) > 1 else run in self._runs)
 
 
-def finance_word(label: str, names: Iterable[str]) -> str | None:
+def domain_word(label: str, names: Iterable[str]) -> str | None:
     """The first of `names` (words or phrases) that `label` holds as whole words:
-    'lease' is in LeaseAgreement, not in Release; spelling and plurals do not matter."""
+    'ring' is in RingFinger, not in String; spelling and plurals do not matter."""
     run = " ".join(["", *spelling_words(label), ""])
     return next((n for n in names if " ".join(["", *spelling_words(n), ""]) in run), None)
 
@@ -200,7 +200,8 @@ def judge(folder: Path, p: Prebuilt, names: set[str] | None = None, reviewed: Pa
     build = p.manifest.get("build") or {}
     need = int(build.get("min_companies", 2))
     wide = int(build.get("wide_support") or 0)
-    financial = list(corpus.get("financial_sectors") or [])
+    sectors = list(corpus.get("domain_sectors") or [])
+    said = p.wording
     classes = json.loads(((reviewed or folder) / "merged.json").read_text(encoding="utf-8"))["classes_dict"]
     by_iri = {c.get("iri", k): c for k, c in classes.items()}
     created = json.loads((folder / "stats.json").read_text(encoding="utf-8")).get("created_classes") or []
@@ -217,7 +218,7 @@ def judge(folder: Path, p: Prebuilt, names: set[str] | None = None, reviewed: Pa
     source_kind = {f["company"]: f["source"] for f in listed}
     sector_of = {f["company"]: f["sector"] for f in listed if f.get("sector")}
     folded_names = {spelling_key(n) for n in names or set()}
-    finance = FinanceParents(build.get("finance_parents") or {}, by_iri, new)
+    domain = DomainParents(build.get("domain_parents") or {}, by_iri, new)
     out: list[Verdict] = []
     groups: dict[str, list[Verdict]] = defaultdict(list)
     for iri in created:
@@ -253,41 +254,42 @@ def judge(folder: Path, p: Prebuilt, names: set[str] | None = None, reviewed: Pa
             v.reason = f"already in the base as '{base_keys[key][0]}'"
             v.merged_into = base_keys[key][1]
         elif len(v.companies) < need:
-            v.reason = (f"proposed from {len(v.companies)} company's filings (needs {need})" if v.companies
-                        else "no proposal found for it in the filings")
+            v.reason = (f"proposed from {len(v.companies)} company's {said['documents']} (needs {need})" if v.companies
+                        else f"no proposal found for it in the {said['documents']}")
         else:
-            under = next(filter(None, (finance.of(m.iri) for m in members)), None)
-            n = f"proposed from {len(v.companies)} companies' filings"
+            under = next(filter(None, (domain.of(m.iri) for m in members)), None)
+            n = f"proposed from {len(v.companies)} companies' {said['documents']}"
             if under:
-                v.kept, v.reason = True, f"{n}, under the finance or business parent '{under}'"
+                v.kept, v.reason = True, f"{n}, under the {said['parent']} '{under}'"
             elif reported and any(x in reported for x in [v.label, *v.alternative_names]):
-                v.kept, v.reason = True, f"{n}, reported in filings as a US GAAP or IFRS concept"
-            elif word := next(filter(None, (finance_word(x, build.get("finance_names") or [])
+                v.kept, v.reason = True, f"{n}, {said['reported']}"
+            elif word := next(filter(None, (domain_word(x, build.get("domain_names") or [])
                                             for x in [v.label, *v.alternative_names])), None):
-                v.kept, v.reason = True, f"{n}, its own name says finance: '{word}'"
+                v.kept, v.reason = True, f"{n}, {said['own_name']}: '{word}'"
             else:
-                v.reason = (f"not a finance or business concept: {len(v.companies)} companies proposed it, but neither its "
-                            "parent, its name nor the US GAAP and IFRS concepts say so")
+                v.reason = (f"not a {said['concept']}: {len(v.companies)} companies proposed it, but neither its "
+                            f"parent, its name nor {said['taxonomies']} say so")
     for v in out:
         if v.kept and wide:
-            _wide_enough(v, wide, need, financial, sector_of)
+            _wide_enough(v, wide, need, sectors, sector_of, said)
     reparent(out, by_iri)
     _corrected_parents(out, (build.get("corrections") or {}).get("parents") or {}, set(by_iri) - new)
     return out
 
 
-def _wide_enough(v: Verdict, wide: int, need: int, financial: list[str], sector_of: dict[str, str]) -> None:
+def _wide_enough(v: Verdict, wide: int, need: int, sectors: list[str], sector_of: dict[str, str],
+                 said: dict[str, Any]) -> None:
     """Keep a class with `wide` companies, or `need` companies of the same
-    financial sector; drop it otherwise. The reason says which."""
+    sector of the domain; drop it otherwise. The reason says which."""
     if len(v.companies) >= wide:
         v.reason += f"; wide support ({wide} companies or more)"
         return
-    of = [s for s in financial if sum(sector_of.get(c) == s for c in v.companies) >= need]
+    of = [s for s in sectors if sum(sector_of.get(c) == s for c in v.companies) >= need]
     if of:
-        v.reason += f"; {need} or more companies of a financial sector ({', '.join(of)})"
+        v.reason += f"; {need} or more companies of a {said['sector']} ({', '.join(of)})"
         return
-    v.kept, v.reason = False, (f"a finance or business concept, but too few companies: {len(v.companies)} (needs {wide}, "
-                               f"or {need} of one financial sector)")
+    v.kept, v.reason = False, (f"a {said['concept']}, but too few companies: {len(v.companies)} (needs {wide}, "
+                               f"or {need} of one {said['sector']})")
 
 
 def _corrected_parents(verdicts: list[Verdict], parents: dict[str, list[str]], base: set[str]) -> None:

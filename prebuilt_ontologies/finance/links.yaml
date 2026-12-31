@@ -1,7 +1,7 @@
 # Links of the added classes, prebuilt Finance ontology. CC BY 4.0, Copyright 2026 Veerla Venkata Ram Rao.
 about: 'Links between the classes of additions.owl and the classes that were there before them. Data: decided by
   YEGI''s general class judge (backend/app/prebuilt/base_links.py) from both classes'' names and descriptions, no
-  filing text.'
+  filing text; a link with `decided_by` was decided by that person instead.'
 additions_sha256: 6a71b5f7a9ea44bac969782778e1ae7681c0b0ceb561d7c17a82b32a2df392d4
 provenance:
   date: '2026-12-31'
@@ -73,6 +73,12 @@ equivalent:
   names: StatementOfFinancialPosition = BalanceSheet
   reason: BalanceSheet explicitly lists statement of financial position as another name, and both describe assets,
     liabilities, and equity at a date.
+- class: https://veerla-ramrao.ai/ontology/finance#TaxProvision
+  main_class: https://veerla-ramrao.ai/ontology/domain-concepts#IncomeTax
+  names: TaxProvision = IncomeTax
+  reason: provision for income taxes is income-tax expense (current and deferred)
+  decided_by: Veerla Venkata Ram Rao (the ontology's author), 2026-12-31, not the judge
+  judge_said: equivalent one way, related with the two classes swapped
 a_kind_of:
 - class: https://veerla-ramrao.ai/ontology/finance#AccountingJudgment
   broader: https://veerla-ramrao.ai/ontology/intelligence-artifact#Conclusion
