@@ -8,7 +8,6 @@ from types import SimpleNamespace
 import pytest
 
 from backend.app.prebuilt import base_links
-from backend.app.services import source_class_relations as scr
 
 B, N = "https://ex.org/base#", "https://ex.org/new#"
 
