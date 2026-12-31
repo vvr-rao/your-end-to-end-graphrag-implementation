@@ -185,21 +185,22 @@ what it waits for. Relay it and wait for the user's decision:
 
 | The run waits for | What the user decides | Command, after their decision |
 |---|---|---|
-| Merged ontology review (before expansion: no new classes yet) | Approve, or change it first (browser review page or Protégé, Step 6) | `ingest approve <run> --detach` (with `--apply-edits` after changes) |
+| Merged ontology review (before expansion: no new classes yet) | Approve, or change it first (browser review page or Protégé, Step 6) | `ingest approve <run> --claude-code --detach` (with `--apply-edits` after changes) |
 | Expanded ontology review (the new classes) | The same | the same |
-| Table metadata review | Approve the descriptions as they are, or edit them in the browser first | `ingest approve <run> --detach` (with `--apply-edits` after edits) |
-| The subset chosen | Approve it, or choose again with another sigma | `ingest approve <run> --detach`, or `ingest preview-again <run> --outlier-sigma <s>` |
-| The test run's results | Keep them, or reject and run the test again | `ingest approve <run> --detach`, or `ingest reject-test <run>` |
-| A prebuilt ontology's classes (`review-prebuilt`) | Save them, or filter, describe and check them again from the saved expansion after a rule changed (paid, cents) | `ingest approve <run> --detach`, or `ingest resume <run> --redo-prebuilt --detach` |
-| A GPU rental (DeepInfra preset) | Rent it, for at most how many hours | `ingest approve <run> --gpu-hours <h> --detach` |
+| Table metadata review | Approve the descriptions as they are, or edit them in the browser first | `ingest approve <run> --claude-code --detach` (with `--apply-edits` after edits) |
+| The subset chosen | Approve it, or choose again with another sigma | `ingest approve <run> --claude-code --detach`, or `ingest preview-again <run> --outlier-sigma <s>` |
+| The test run's results | Keep them, or reject and run the test again | `ingest approve <run> --claude-code --detach`, or `ingest reject-test <run> --claude-code` |
+| A prebuilt ontology's classes (`review-prebuilt`) | Save them, or filter, describe and check them again from the saved expansion after a rule changed (paid, cents) | `ingest approve <run> --claude-code --detach`, or `ingest resume <run> --redo-prebuilt --detach` |
+| A GPU rental (DeepInfra preset) | Rent it, for at most how many hours | `ingest approve <run> --claude-code --gpu-hours <h> --detach` |
 | Spending limit reached | Raise it, or stop | `ingest resume <run> --max-cost-usd <usd> --detach`, or `ingest cancel <run>` |
 | Billed or not (a reply never came) | Whether the provider billed it | `ingest resolve <run> --charged` or `--not-charged` |
 
 A review can also be done in the browser at any time; then `ingest status` shows
 the run going on. **Who approved a review is in the run, not a guess:** each
 review step in `ingest status <run>` says "approved by the user, in the browser",
-"approved by the user, with `ingest` (a terminal or Claude Code)" or "passed
-without a person: <why>". Relay those words; never say how a review was approved
+"approved by the user, in a terminal", "approved by Claude Code, for the user" or
+"passed without a person: <why>". Always give `--claude-code` with `ingest approve`
+and `ingest reject-test`: the run log must not call your command the user's own. Relay those words; never say how a review was approved
 from anything else. Stopped or failed runs: relay the reason; continue with
 `ingest resume <run> --detach` once the user agrees (a key or folder problem is
 fixed first). To stop: `ingest pause <run>` (after the replies being written) or
@@ -222,7 +223,7 @@ fixed first). To stop: `ingest pause <run>` (after the replies being written) or
    docker compose exec ingestion ingest ontology-file <run> --put /tmp/edited.owl
    ```
    Relay the changes (and any "not supported, left out"). Nothing is applied yet.
-4. When the user agrees: `docker compose exec ingestion ingest approve <run> --apply-edits --detach`.
+4. When the user agrees: `docker compose exec ingestion ingest approve <run> --claude-code --apply-edits --detach`.
    The changes are checked and written to a new ontology version; a refusal leaves
    the run waiting.
 

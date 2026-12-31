@@ -59,6 +59,28 @@ class KeyStatus:
         return out
 
 
+# The tasks a question can use (services/retrieval.py, structured/retrieval_step.py,
+# conversations): CHAT needs the keys of these only, not those of building a graph.
+CHAT_TASKS = ("question_parse", "question_relations", "concept_expansion", "query_decompose", "retrieval_rounds_plan",
+              "entity_probes", "answer_simple_qa", "answer_deep_research", "follow_up_resolution",
+              "answer_conversation_turn", "table_query_select")
+
+
+def missing(models_config: dict[str, Any], settings: Any, tasks: tuple[str, ...]) -> list[str]:
+    """The names of the keys these tasks (and embeddings) need that are not set. A
+    provider whose fallback has a key is not needed. Asks nobody."""
+    def unset(provider: Any) -> bool:
+        info = PROVIDERS.get(str(provider))
+        value = str(getattr(settings, info["attr"], None) or "") if info else "not one this check knows"
+        return not value.strip() or is_placeholder(value)
+
+    every = models_config.get("tasks") or {}
+    specs = [every[t] for t in tasks if isinstance(every.get(t), dict) and every[t].get("enabled") is not False]
+    specs.append(models_config.get("embeddings") or {"provider": "openai"})
+    return sorted({PROVIDERS[s["provider"]]["env"] for s in specs if s.get("provider") in PROVIDERS
+                   and unset(s["provider"]) and (not s.get("fallback_provider") or unset(s["fallback_provider"]))})
+
+
 def needs(models_config: dict[str, Any]) -> dict[str, set[str]]:
     """The providers a preset uses, with the models it asks each for. Rented GPU
     models (a dedicated DeepInfra deployment, Modal) are not in any list before the
@@ -201,3 +223,19 @@ def mark_stale(rows: list[KeyStatus], before: dict[str, str]) -> None:
     for r in rows:
         if r.status == "refused" and r.fingerprint and before.get(r.provider) == r.fingerprint:
             r.message = f"{r.message} {STALE}"
+
+
+def main() -> int:
+    """`python -m backend.app.services.key_check`: the keys of the models file in use,
+    without a database (the setup command checks them before the stack starts)."""
+    from backend.app.core.config import get_settings
+
+    settings = get_settings()
+    rows = asyncio.run(check(settings.models_config, settings))
+    for row in rows:
+        print(row.message.split(HOW_TO_FIX)[0].strip() if row.status != "ok" else row.message)
+    return 1 if any(row.status != "ok" for row in rows) else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

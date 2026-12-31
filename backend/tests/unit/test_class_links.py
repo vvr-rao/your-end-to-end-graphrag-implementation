@@ -105,6 +105,36 @@ def test_a_stored_query_about_something_else_keeps_the_models_class():
     assert [q["class_iri"] for q in [*kept, mine]] == ["x:Weight"] * 6
 
 
+def _listing(*select, **query):
+    return {"id": "q", "label": "Written by the model", "class_iri": "x:Weight", "class_label": "Body weight",
+            "class_link": {"method": "model", "name": "Weight"}, "query": {"select": list(select), **query}}
+
+
+def test_a_query_that_lists_one_figure_takes_its_columns_name():
+    """One figure by visit, with the columns that say what each row is about."""
+    cols = [*COLUMNS, {"name": "visit", "source_name": "Visit"}, {"name": "weight_kg", "source_name": "Weight (kg)"}]
+    measures = [{"label": n, "measure": {"id": n, "value_column": n}} for n in ("quantity_given", "weight_kg")]
+    between = [{"column": "visit", "op": ">=", "param": "from"}, {"column": "visit", "op": "<=", "param": "to"}]
+    one = _listing("visit", "other", "quantity_given", where=between)
+    named = _listing({"column": "visit"}, {"column": "quantity_given", "as": "amount"})
+    kept = [_listing("visit", "quantity_given", "weight_kg"),  # two figures
+            _listing("visit", "other"),  # none
+            _listing("visit", {"column": {"column": "quantity_given", "fn": "round"}, "as": "x"}),  # computed
+            _listing("visit", "quantity_given", where=[{"column": "other", "op": "=", "value": "a"}])]  # some rows only
+    link_owners({"columns": cols, "measures": measures, "metrics": [one, named, *kept]}, NAMES)
+    assert [q["class_iri"] for q in (one, named)] == ["x:Dose"] * 2
+    assert one["class_link"]["alternative"]["iri"] == "x:Weight"
+    assert [q["class_iri"] for q in kept] == ["x:Weight"] * 4
+
+
+def test_a_listed_column_that_holds_several_quantities_keeps_the_models_class():
+    part = {"label": "Body weight", "measure": {"id": "n", "value_column": "quantity_given",
+                                               "item": {"column": "other", "values": ["weight"]}}}
+    listed = _listing("other", "quantity_given")
+    link_owners({"columns": COLUMNS, "measures": [part], "metrics": [listed]}, NAMES)
+    assert listed["class_iri"] == "x:Weight"
+
+
 def test_an_ontologys_own_wordings_come_from_its_annotations():
     """A made-up domain: the words are the ontology's, and apply only where it is used."""
     rules = json.dumps({"leave_out": ["(fasting)"], "one_wording": [{"write": "in blood", "for": ["in serum", "in plasma"]}]})

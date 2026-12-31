@@ -9,6 +9,8 @@ import { NewRunPage } from "./pages/ingest/NewRunPage";
 import { RunPage } from "./pages/ingest/RunPage";
 import { DocumentsPage } from "./pages/ingest/DocumentsPage";
 import { TablesPage } from "./pages/ingest/TablesPage";
+import { getIngestionBase } from "./api/client";
+import { NoAnswer } from "./components/StartProblems";
 import { useDeployment } from "./lib/deployment";
 
 /** INGESTION pages exist only where its service answers. */
@@ -16,11 +18,17 @@ function IngestionOnly({ children }: { children: React.ReactNode }) {
   const d = useDeployment();
   if (d.loading) return <p className="text-sm text-stone-500">Loading…</p>;
   if (!d.ingestion) {
+    if (d.ingestionDown) return null; // its reason is above every page (StartProblems)
     return (
-      <div className="card max-w-xl text-sm text-stone-700">
-        {d.kind === "render"
-          ? "INGESTION does not run on Render: build the graph on your own computer, then move it."
-          : "The INGESTION service does not answer here (CHAT only, or not started). Start it with docker compose up -d, or check its address in Settings."}
+      <div className="card max-w-xl text-sm text-stone-700 space-y-2">
+        {d.kind === "render" ? (
+          "INGESTION does not run on Render: build the graph on your own computer, then move it."
+        ) : (
+          <>
+            <p>INGESTION is not running (this may be a CHAT-only setup).</p>
+            <NoAnswer service="ingestion" address={getIngestionBase()} />
+          </>
+        )}
       </div>
     );
   }

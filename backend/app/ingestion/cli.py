@@ -81,6 +81,9 @@ def add_parser(sub: Any) -> None:
             a.add_argument("--unprotected", action="store_true",
                            help="For a DeepInfra GPU: rent it although the watchdog is not running. A power or network "
                                 "failure can then leave it billing past its limit.")
+        if name in ("approve", "reject-test"):
+            a.add_argument("--claude-code", action="store_true",
+                           help="Claude Code gives this decision for the user: the run log says so.")
         if name == "preview-again":
             a.add_argument("--outlier-sigma", type=float, required=True)
     pub = actions.add_parser(
@@ -175,7 +178,7 @@ def _start_args(s: Any, *, plan: bool) -> None:
     s.add_argument("--yes", action="store_true", help="Do not ask before starting.")
     cli_skill.add_detach(s)
 
-ACTION_FROM = "YEGI_ACTION_FROM"  # set to "browser" by the ingestion service
+ACTION_FROM = cli_skill.ACTION_FROM  # set to "browser" by the ingestion service
 
 
 def _dollars(value: str) -> float:
@@ -994,12 +997,13 @@ async def _preview_again(args: argparse.Namespace) -> int:
     return await _with_run(args, use)
 
 
-def _who() -> str:
-    """Who gave an approval, as the run log says it: the ingestion service marks
-    the commands it starts for the browser; anything else was typed (by the user,
-    or by Claude Code after the user's yes)."""
-    return ("the user, in the browser" if os.environ.get(ACTION_FROM) == "browser"
-            else "the user, with `ingest` (a terminal or Claude Code)")
+def _who(args: argparse.Namespace) -> str:
+    """Who gave an approval, as the run log says it. Only what is known is said:
+    the user, when the command came from the browser or from a real terminal."""
+    return {"browser": "the user, in the browser",
+            "claude-code": "Claude Code, for the user",
+            "terminal": "the user, in a terminal"}.get(
+        cli_skill.came_from(args), "a command without a terminal (a script; not known who)")
 
 
 async def _approve(args: argparse.Namespace) -> int:
@@ -1013,11 +1017,11 @@ async def _approve(args: argparse.Namespace) -> int:
         if problem["kind"] == "gpu":
             return await _approve_gpu(control, run, args)
         if problem["kind"] == "pause":
-            await control.approve(run["id"], stage, "pause", by=_who())
+            await control.approve(run["id"], stage, "pause", by=_who(args))
             return await _work(control, run["id"])
         await _review_edits(control, run, stage, args.apply_edits)
         engine = Engine(control, await control.run(run["id"]))
-        await control.approve(run["id"], stage, engine.subject_of(stage)[0], by=_who())
+        await control.approve(run["id"], stage, engine.subject_of(stage)[0], by=_who(args))
         return await _work(control, run["id"])
 
     return await _with_run(args, use)
@@ -1028,7 +1032,7 @@ async def _reject_test(args: argparse.Namespace) -> int:
         problem = run["problem"] or {}
         if run["status"] != "awaiting user" or problem.get("stage") != "review-test" or run["leased"]:
             raise IngestError(f"Run {run['id']} is not waiting for the review of its test ({run['status']}).")
-        await control.approve(run["id"], "review-test", "test", by=_who(), decision="rejected")
+        await control.approve(run["id"], "review-test", "test", by=_who(args), decision="rejected")
         await control.update(run["id"], state={"retest": "you rejected its results"})
         return await _work(control, run["id"])
 
@@ -1042,7 +1046,7 @@ async def _approve_while_waiting(control: Control, run: dict[str, Any], args: ar
     # The waiting session claims the same row when its time is up: one of the two wins.
     won = await control.one("UPDATE runs SET problem = problem - 'gpu_wait_until' WHERE id = :r "
                             "AND problem ? 'gpu_wait_until' RETURNING id", r=run["id"])
-    await control.approve(run["id"], stage, subject, by=_who())
+    await control.approve(run["id"], stage, subject, by=_who(args))
     print("Approved. The running session continues with the GPU." if won else
           f"Approved, but the GPU was just released. Continue with `ingest resume {run['id']}` when that session ends.")
     return 0
@@ -1069,7 +1073,7 @@ async def _approve_gpu(control: Control, run: dict[str, Any], args: argparse.Nam
     print("\n".join(terms_lines(t)))
     if sys.stdin.isatty() and not _yes("\nRent this GPU?"):
         return NEEDS_USER
-    await Rentals(control, {}).approve(run["id"], t, by=_who())
+    await Rentals(control, {}).approve(run["id"], t, by=_who(args))
     return await _work(control, run["id"])
 
 

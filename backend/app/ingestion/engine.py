@@ -587,13 +587,17 @@ class Engine:
             return
         if not await self.control.approved(self.id, name, subject):
             if await self._wait_with_the_gpu(name, subject, what):
-                return await self._done(name, Check(True, "approved"))
+                return await self._approved_by(name, subject)
             if not (why := self._passes_alone(name)):
                 await self.control.end_stage(self.id, name, "awaiting user")
                 raise Stop("awaiting user", "review", what + f" Then continue with `ingest approve {self.id}`.", stage=name)
             await self.control.approve(self.id, name, subject, by=f"nobody: {why}")
             await self.control.event(self.id, "review", f"passed without a person: {why}", stage=name)
             return await self._done(name, Check(True, f"passed without a person: {why}"))
+        await self._approved_by(name, subject)
+
+    async def _approved_by(self, name: str, subject: str) -> None:
+        """Ends the review, saying who approved it."""
         row = await self.control.one("SELECT decided_by FROM approvals WHERE run_id = :r AND kind = :k AND subject = :s "
                                      "AND decision = 'approved' ORDER BY decided_at DESC LIMIT 1",
                                      r=self.id, k=name, s=subject)

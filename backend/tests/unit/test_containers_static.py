@@ -38,7 +38,9 @@ def test_chat_gets_no_gpu_or_data_source_keys() -> None:
     ingestion = COMPOSE["services"]["ingestion"]["environment"]
     assert not set(GPU_AND_SOURCE_KEYS) & set(chat)
     assert {"MODAL_TOKEN_ID", "BIOPORTAL_API_KEY"} <= set(ingestion)
-    assert chat["BEARER_TOKEN"].startswith("${BEARER_TOKEN:?")  # compose refuses to start without one
+    # Without a token the services refuse everything and say why (test_start_reasons.py).
+    for service in (chat, ingestion):
+        assert service["BEARER_TOKEN"] == "${BEARER_TOKEN:-}" and service["YEGI_EXPLAIN_START"] == "yes"
 
 
 def test_images_and_tools_are_pinned() -> None:

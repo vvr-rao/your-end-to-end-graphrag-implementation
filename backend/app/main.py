@@ -28,14 +28,19 @@ from backend.app.api.middleware.auth import BearerAuthMiddleware
 from backend.app.api.middleware.updating import GraphUpdatingMiddleware
 from backend.app.core import token_check
 from backend.app.core.config import get_settings
+from backend.app.core.logs import show_logs
 from backend.app.services.saved_sources import finish_deletions
 from backend.app.services.schema_check import check_schema, last_status
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    token_check.stop_if_weak(get_settings().bearer_token, "CHAT")
-    await check_schema()
+    level = show_logs(get_settings().log_level)
+    if token_check.stop_if_weak(get_settings().bearer_token, "CHAT"):
+        yield
+        return
+    database = await check_schema()
+    log.info("CHAT started (log level %s, database %s)", level, database)
     # A hard delete that stopped halfway must not leave text in saved answers.
     try:
         await finish_deletions()
@@ -64,6 +69,7 @@ app.add_middleware(GraphUpdatingMiddleware)
 # Auth: every route except /health and the OpenAPI docs requires a
 # bearer token matching settings.bearer_token.
 app.add_middleware(BearerAuthMiddleware)
+app.add_middleware(token_check.NotStartedMiddleware, who="CHAT")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=_settings.frontend_origins,
@@ -77,16 +83,21 @@ app.add_middleware(
 async def health() -> dict[str, str]:
     """`status` is the program's. `database` is what the last check found: ok,
     behind (a migration is missing), unreachable or unchecked."""
-    return {"status": "ok", "database": last_status()}
+    return {"status": "ok", "database": last_status(), **token_check.stack()}
 
 
 @app.get("/auth/check", operation_id="auth_check")
 async def auth_check() -> dict[str, object]:
     """Reached only with the right token (the middleware answers 401 otherwise):
-    the Settings popup checks a token with it. `deployment`: render or local."""
+    the Settings popup checks a token with it. `deployment`: render or local.
+    `missing_keys`: names of keys a question needs that this service does not have."""
     import os
 
-    return {"ok": True, "deployment": "render" if os.environ.get("RENDER") else "local"}
+    from backend.app.services import key_check
+
+    s = get_settings()
+    return {"ok": True, "deployment": "render" if os.environ.get("RENDER") else "local",
+            "missing_keys": key_check.missing(s.models_config, s, key_check.CHAT_TASKS)}
 
 
 # Phase 2 / Milestone H: GraphRAG routes.

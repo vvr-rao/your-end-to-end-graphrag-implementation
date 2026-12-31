@@ -227,17 +227,34 @@ def _measure_names(meta: dict, it: dict) -> list[str | None]:
 _SAME_QUANTITY = {"sum", "min", "max", "avg"}
 
 
+def _listed_figures(meta: dict, select: list) -> list[dict]:
+    """The columns a query lists that hold a measure's values; the others say what
+    each row is about. A column whose rows hold different quantities is left out."""
+    measures = [m for i in meta.get("measures") or [] if isinstance(m := i.get("measure"), dict)]
+    mixed = {m.get("value_column") for m in measures if m.get("item") or m.get("population")}
+    figures = {m.get("value_column") for m in measures} - mixed
+    if any(isinstance(s, dict) and not isinstance(s.get("column"), str) for s in select):
+        return []  # an expression: something computed, not the column
+    listed = [{"column": s if isinstance(s, str) else s["column"]} for s in select if isinstance(s, (str, dict))]
+    if any(s["column"] in mixed for s in listed):
+        return []
+    return [s for s in listed if s["column"] in figures]
+
+
 def _query_names(meta: dict, section: str, it: dict) -> list[str]:
     """The table's own names for what a stored query is about: the header of the one
-    column a metric gives the value of, or a filter selects by. Empty, so the
-    model's choice stands, for several columns, a count, or rows fixed by a
-    condition (there the header may name more than the query returns)."""
+    column a metric gives the value of (an aggregate of it, or its values as they
+    are, e.g. by period), or a filter selects by. Empty, so the model's choice
+    stands, for several columns, a count, or rows fixed by a condition (there the
+    header may name more than the query returns)."""
     spec = it.get("query") if isinstance(it.get("query"), dict) else {}
     where = [w for w in spec.get("where") or [] if isinstance(w, dict)]
     if section == "metrics":
         used = [s for s in spec.get("select") or [] if isinstance(s, dict) and s.get("agg")]
         if any("value" in w for w in where) or any(str(s["agg"]).lower() not in _SAME_QUANTITY for s in used):
             return []
+        if not used:
+            used = _listed_figures(meta, spec.get("select") or [])
     else:
         used = where
     # Only a plain column of this table: not an expression, nor another table's column.

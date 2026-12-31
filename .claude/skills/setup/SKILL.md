@@ -12,6 +12,15 @@ engine, which shows only a status).
 
 ## Step 1 — Docker and the stack
 
+**The setup command does this whole step.** Ask the user to run it in their own
+terminal window, in the clone (never here, also not with `!`: it opens `.env`, it is
+denied in this project's settings, and it refuses to run without a terminal):
+`python3 scripts/setup.py` (Windows: `python scripts\setup.py`; a small computer:
+add `--chat-only`). It checks Docker and the ports (it names another YEGI clone that
+uses them), makes `.env` with a fresh token, asks for the documents folder, opens
+`.env` at the key, checks the key for free, starts the stack and opens the browser.
+When it is done, go to Step 2. By hand, or to fix one part:
+
 1. `docker compose version` must work. If not, the user installs Docker Desktop
    (Windows, macOS) or Docker Engine with the compose plugin (Linux).
 2. If there is no `.env` yet, the user copies `.env.example` to `.env` (in their
@@ -21,8 +30,8 @@ engine, which shows only a status).
      do not write `.env`, and the command is denied in this project's settings),
      `python3 scripts/new_token.py`, or without Python
      `docker run --rm -v "${PWD}:/w" -w /w python:3.12-slim python scripts/new_token.py`.
-     CHAT and INGESTION refuse to start with the example's placeholder or a token
-     under 32 characters, and say so in `docker compose logs chat`;
+     With the example's placeholder or a token under 32 characters CHAT and
+     INGESTION serve nothing, and the browser says why and what to run;
    - `YEGI_DOCUMENTS`: the folder with their documents (Windows: `C:/Users/me/docs`);
      `YEGI_TABLES`: their data tables, if they are elsewhere;
    - the keys of the preset they will choose (Step 2 lists them).
