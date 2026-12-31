@@ -195,4 +195,72 @@ licence_statement: >-
   filings; contains no text from them.
 
 # approved: set by `prebuilt approve finance` after the review on the run's page (hash of additions.owl).
-approved: null
+approved:
+  sha256: 6a71b5f7a9ea44bac969782778e1ae7681c0b0ceb561d7c17a82b32a2df392d4
+  date: '2026-12-31'
+  classes_added: 1014
+  provenance:
+    base:
+    - FIBO production 2026Q1 (EDM Council / OMG)
+    - OMG Commons Ontology Library (modules FIBO 2026Q1 imports, fetched 2026-12-29)
+    - YEGI core ontologies
+    - YEGI core statement set
+    corpora:
+      sources:
+      - EDGAR
+      filing_types:
+      - 10-K
+      - 10-K/A
+      - 10-Q
+      - 20-F
+      - 40-F
+      - annual report (6-K exhibit)
+      - annual report with 10-K (ARS)
+      companies: 16
+      filings: 18
+      years:
+      - '2024'
+      - '2025'
+      - '2026'
+      standards:
+      - IFRS
+      - US GAAP
+      built_from:
+      - Albemarle 10-K 2025 (US GAAP)
+      - Albemarle 10-K/A 2025 (US GAAP)
+      - BHP 20-F 2025 (IFRS)
+      - Brookfield Renewable 20-F 2025 (IFRS)
+      - Huntington Bancshares 10-K 2025 (US GAAP)
+      - ICL Group 20-F 2025 (IFRS)
+      - KeyCorp 10-K 2025 (US GAAP)
+      - Manulife 40-F 2025 (IFRS)
+      - NIO 20-F 2025 (US GAAP)
+      - NVIDIA annual report with 10-K (ARS) 2026 (US GAAP)
+      - Procter & Gamble 10-Q 2026 (US GAAP)
+      - Qualcomm 10-K 2025 (US GAAP)
+      - Rio Tinto 20-F 2025 (IFRS)
+      - Sun Life 40-F 2025 (IFRS)
+      - TSMC 20-F 2025 (IFRS)
+      - Tesla 10-K 2024 (US GAAP)
+      - Tesla 10-K 2025 (US GAAP)
+      - XPeng annual report (6-K exhibit) 2025 (US GAAP)
+    checks:
+    - SEC EDGAR company facts (US GAAP and IFRS items), 19 companies, snapshot 2026-11-12/28
+    - GLEIF legal entity records (CC0)
+    method: merge + expand-only (never prune-expand), every document
+    models:
+    - gpt-6-luna (naming each filing's subject, writing and checking summaries of the filings, matching passages
+      to classes, checking those matches, choosing general parents, reviewing classes made from relations, linking
+      classes of the base, reading the rate limit before the build)
+    - gpt-6.1-terra (proposing classes, merging duplicates, grouping related concepts, judging synonyms and writing
+      descriptions, reading the rate limit before the build)
+    - text-embedding-3-small (embeddings, reading the rate limit before the build)
+    - gpt-5.4 (only reading the rate limit before the build)
+    - gpt-6.2-sol (only reading the rate limit before the build)
+    yegi_version: 0.0.1
+    date: '2026-12-31'
+    licences:
+    - 'FIBO: MIT'
+    - 'OMG Commons Ontology Library: MIT'
+    - 'YEGI''s additions (new classes, the core statement set, descriptions, other names, links to the core ontologies):
+      CC BY 4.0, attribution required'
