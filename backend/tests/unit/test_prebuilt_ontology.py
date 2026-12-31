@@ -779,6 +779,29 @@ def test_the_description_says_what_the_ontology_covers(finance, tmp_path):
     assert f"YEGI {version}, " in said and "unknown" not in said
 
 
+def test_the_description_and_the_manifest_name_the_models_of_the_ledger(real_folder, finance, tmp_path, monkeypatch):
+    async def asked() -> dict[str, list[str]]:
+        return {"m-big": ["class_proposal", "class_definition_writer"], "m-other": [build.PROBE]}
+
+    monkeypatch.setattr(build.budget, "models_used", asked)
+    monkeypatch.setitem(finance.manifest["build"], "check_sources", {})
+    out, doc = tmp_path / "out", tmp_path / "a.txt"
+    doc.write_text("Nothing in common.", encoding="utf-8")
+    build.generalize(finance, real_folder, out)
+    asyncio.run(build.describe_kept(_Writer(), out))
+    asyncio.run(build.check(finance, _Writer(), out, [doc]))
+    models = ["m-big (proposing classes, judging synonyms and writing descriptions)",
+              "m-other (only reading the rate limit before the build)"]
+    g = Graph().parse(out / "additions.owl")
+    said = str(g.value(next(g.subjects(RDF.type, OWL.Ontology)), DCTERMS.description))
+    assert f"Models: {'; '.join(models)}. YEGI " in said
+    domain = tmp_path / "finance"
+    shutil.copytree(finance.folder, domain, ignore=shutil.ignore_patterns("sources"))
+    build.approve(catalog.Prebuilt(finance.id, domain, finance.manifest), out)
+    saved = yaml.safe_load((domain / "manifest.yaml").read_text(encoding="utf-8"))
+    assert saved["approved"]["provenance"]["models"] == models
+
+
 def test_a_description_that_stays_copied_is_dropped(tmp_path, finance, monkeypatch):
     expanded = _expand_only_folder(tmp_path)
     doc = tmp_path / "a.txt"

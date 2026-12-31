@@ -508,3 +508,28 @@ async def test_a_worker_that_stopped_stops_its_parent(tmp_path: Path, monkeypatc
     with pytest.raises(StoppedError):
         await table_extract._drive_subprocess_workers([tmp_path / "a.pdf"], run_cache_dir=None, use_vision=True, concurrency=1)
     assert said == [("budget", "no money")]
+
+
+@needs_database
+async def test_the_models_of_a_run_come_from_its_ledger(ledger, monkeypatch) -> None:
+    """Every model asked, with its tasks: also an unconfirmed request, not a refused one, not another run's."""
+    from backend.app.prebuilt.build import models_and_uses
+
+    rows = [(RUN, "class_proposal", "big", "settled"), (RUN, "class_proposal", "big", "settled"),
+            (RUN, "rate-limit probe", "big", "settled"), (RUN, "summary_question_gen", "small", "uncertain"),
+            (RUN, "summary_revise", "small", "settled"), (RUN, "rate-limit probe", "another", "settled"),
+            (RUN, "class_proposal", "refused", "released")]
+    for run, task, model, state in rows:
+        await ledger.all("INSERT INTO charges (run_id, stage, task, provider, model, state, reserved_usd, "
+                         "holder) VALUES (:r, 's', :t, 'p', :m, :s, 0, 'h')", r=run, t=task, m=model, s=state)
+    asked = await budget.models_used()
+    assert asked == {"another": ["rate-limit probe"], "big": ["class_proposal", "rate-limit probe"],
+                     "small": ["summary_question_gen", "summary_revise"]}
+    assert models_and_uses(asked) == [
+        "big (proposing classes, reading the rate limit before the build)",
+        "small (writing and checking summaries of the filings)",
+        "another (only reading the rate limit before the build)"]
+    monkeypatch.setenv("YEGI_BUDGET_RUN", "another-run")
+    assert await budget.models_used() == {}
+    monkeypatch.delenv("YEGI_BUDGET_RUN")
+    assert await budget.models_used() == {}

@@ -33,6 +33,7 @@ from backend.app.core.files import atomic_write_json
 from backend.app.prebuilt import copycheck, describe, statements, support
 from backend.app.prebuilt.catalog import ADDITIONS, FIN_NS, Prebuilt
 from backend.app.prebuilt.statements import FILINGS, _declare_annotations
+from backend.app.services import budget
 from backend.app.services.source_class_relations import ancestors
 
 PROV = Namespace("http://www.w3.org/ns/prov#")
@@ -280,7 +281,8 @@ async def check(p: Prebuilt, router: Any, out: Path, documents: list[Path], conc
     verdicts = [asdict(v) for v in objs]
     atomic_write_json(out / "verdicts.json", verdicts)
     links = judged_links(gen, p.manifest.get("core_links") or [], _corrections(p).get("not_links") or [])
-    path = write_additions(p, out, verdicts, descriptions, labels, gen, documents, links)
+    models = models_and_uses(await budget.models_used())  # after the last request of the build
+    path = write_additions(p, out, verdicts, descriptions, labels, gen, documents, links, models)
     base = (set(labels) | {v["parent"] for v in verdicts if v["parent"]}) - {v["iri"] for v in verdicts}
     _final_gate(idx, path, set(saved_iris(verdicts, base).values()), base, p)
     kept = [v for v in verdicts if v["kept"]]
@@ -358,6 +360,41 @@ def _lists(out: Path, verdicts: list[dict[str, Any]], descriptions: dict[str, st
                    "b": labels.get(x["b"], x["b"]), "b_iri": x["b"]} for x in links]})
 
 
+# What the build asks a model for, in the words of the ontology's description.
+_SUMMARIES = "writing and checking summaries of the filings"
+PROBE = "rate-limit probe"
+USES = {
+    "document_subject": "naming each filing's subject",
+    "evaluated_summary_chunk": _SUMMARIES, "summary_question_gen": _SUMMARIES, "summary_evaluate": _SUMMARIES,
+    "summary_revise": _SUMMARIES,
+    "chunk_classification": "matching passages to classes",
+    "classification_audit": "checking those matches",
+    "class_proposal": "proposing classes",
+    "match_dedup": "merging duplicates",
+    "concept_grouping": "grouping related concepts",
+    "concept_head_judge": "choosing general parents",
+    "endpoint_class_review": "reviewing classes made from relations",
+    "source_class_relation_judge": "linking classes of the base",
+    "class_definition_writer": "judging synonyms and writing descriptions",
+    "embeddings": "embeddings",
+    PROBE: "reading the rate limit before the build",
+}
+
+
+def models_and_uses(asked: dict[str, list[str]]) -> list[str]:
+    """One text per model of the run's ledger: its name and what it was used for.
+    A model that was only asked for its rate limit comes last and says so."""
+    out = []
+    for model, tasks in sorted(asked.items(), key=lambda x: (set(x[1]) == {PROBE}, x[0])):
+        order = [*USES]
+        named = sorted(set(tasks), key=lambda t: (order.index(t) if t in USES else len(order), t))
+        if set(tasks) == {PROBE}:
+            out.append(f"{model} (only {USES[PROBE]})")
+        else:
+            out.append(f"{model} ({', '.join(dict.fromkeys(USES.get(t, t.replace('_', ' ')) for t in named))})")
+    return out
+
+
 def yegi_version() -> str:
     """From pyproject.toml, which the images hold too (the app is not an
     installed package there, so its metadata does not have it)."""
@@ -365,7 +402,8 @@ def yegi_version() -> str:
     return str(tomllib.loads(path.read_text(encoding="utf-8"))["project"]["version"])
 
 
-def provenance(p: Prebuilt, gen: dict[str, Any], documents: list[Path]) -> dict[str, Any]:
+def provenance(p: Prebuilt, gen: dict[str, Any], documents: list[Path],
+               models: list[str] | None = None) -> dict[str, Any]:
     """What the ontology was built on (the documents this build read, described
     by corpus.yaml): in the file, the manifest, GUIDED and the README."""
     corpus = p.corpus()
@@ -379,8 +417,8 @@ def provenance(p: Prebuilt, gen: dict[str, Any], documents: list[Path]) -> dict[
     base = p.manifest.get("base") or {}
     expanded = Path(gen["expanded"])
     manifest = _read(expanded / "manifest.json") if (expanded / "manifest.json").is_file() else {}
-    models = sorted({str(m) for m in (manifest.get("models") or {}).values()}) if isinstance(
-        manifest.get("models"), dict) else []
+    if not models and isinstance(manifest.get("models"), dict):  # built outside a run: no ledger
+        models = sorted({str(m) for m in manifest["models"].values()})
     years = sorted({str(f.get("year")) for f in [*files, *(corpus.get("folders") or [])] if f.get("year")})
     return {
         "base": [base.get("fibo", {}).get("release"), base.get("commons", {}).get("release"),
@@ -398,7 +436,7 @@ def provenance(p: Prebuilt, gen: dict[str, Any], documents: list[Path]) -> dict[
         "checks": (p.manifest.get("build") or {}).get("checks") or [],
         "method": f"{(p.manifest.get('build') or {}).get('method')}, "
                   + ("representative subset" if (expanded / "selection.json").is_file() else "every document"),
-        "models": models,
+        "models": models or [],
         "yegi_version": yegi_version(),
         "date": dt.date.today().isoformat(),
         "licences": [f"{x['name']}: {x['licence']}" for x in p.manifest.get("licences") or []],
@@ -420,8 +458,8 @@ def saved_iris(verdicts: list[dict[str, Any]], known: Iterable[str]) -> dict[str
 
 def write_additions(p: Prebuilt, out: Path, verdicts: list[dict[str, Any]], descriptions: dict[str, str],
                     labels: dict[str, str], gen: dict[str, Any], documents: list[Path],
-                    links: list[dict[str, str]] = ()) -> Path:  # type: ignore[assignment]
-    prov = provenance(p, gen, documents)
+                    links: list[dict[str, str]] = (), models: list[str] | None = None) -> Path:  # type: ignore[assignment]
+    prov = provenance(p, gen, documents, models)
     atomic_write_json(out / "provenance.json", prov)
     g = Graph()
     g.bind("fin", FIN)
@@ -446,7 +484,7 @@ def write_additions(p: Prebuilt, out: Path, verdicts: list[dict[str, Any]], desc
         f"{b.get('min_companies', 2)} companies proposed it and it is a finance, business or disclosure concept"
         f"{wide}. Names and "
         "descriptions are written new; the classes hold no text, figures or names from the filings. Checked "
-        f"against: {'; '.join(prov['checks'])}. Models: {', '.join(prov['models']) or 'see the manifest'}. "
+        f"against: {'; '.join(prov['checks'])}. Models: {'; '.join(prov['models']) or 'see the manifest'}. "
         f"YEGI {prov['yegi_version']}, {prov['date']}.", lang="en")))
     for b in filter(None, prov["base"]):
         g.add((onto, DCTERMS.source, Literal(b)))
