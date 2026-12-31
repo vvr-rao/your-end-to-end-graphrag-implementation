@@ -89,7 +89,7 @@ class FakeRouter:
                 rel = self.answers[(bsrc, asrc)]
                 rel = flip.get(rel, rel)
             else:
-                rel = "different"
+                rel = "unrelated"
             decisions.append({"id": int(i), "relation": rel, "reason": "stub"})
         return SimpleNamespace(text=json.dumps({"decisions": decisions}))
 
@@ -233,9 +233,9 @@ async def test_judged_equivalent_subclass_and_different():
     onto = _onto()
     router = FakeRouter({
         ("foaf.rdf", "trials.zip::general.owl"): "equivalent",                 # Person pair (foaf=A)
-        ("domain_concepts.owl", "viao_intelligence_artifact_ontology_v2.owl"): "different",
+        ("domain_concepts.owl", "viao_intelligence_artifact_ontology_v2.owl"): "unrelated",
         ("trials.zip::general.owl", "domain_concepts.owl"): "a_subclass_of_b",  # Trial Event under DC Event
-        ("trials.zip::general.owl", "viao_intelligence_artifact_ontology_v2.owl"): "overlap",
+        ("trials.zip::general.owl", "viao_intelligence_artifact_ontology_v2.owl"): "related",
     })
     rep = await _run(onto, router)
     c = onto["classes_dict"]
@@ -351,3 +351,105 @@ def test_protected_class_never_gains_a_parent():
     assert DC_EVENT not in scr.superclass_iris(c[VIAO_EVENT])
     # a protected class may still be the PARENT
     assert VIAO_EVENT in scr.superclass_iris(c[TRIAL_EVENT])
+
+
+# --- source ontologies, not namespaces (M9) ----------------------------------------
+
+def _src(label: str, *sources: str) -> dict:
+    return {"labels": [label], "sources": list(sources), "superclasses": []}
+
+
+def test_one_archive_folder_is_one_source_ontology_whatever_its_namespaces():
+    from backend.app.services import source_class_relations as scr
+
+    classes = {
+        "https://spec.edmcouncil.org/fibo/ontology/FND/A/Party": _src("Party", "f.zip::fibo/FND/A.rdf", "finance-origins.owl"),
+        "https://spec.edmcouncil.org/fibo/ontology/BE/B/Party": _src("Party", "f.zip::fibo/BE/B.rdf", "finance-origins.owl"),
+        "https://www.omg.org/spec/Commons/Parties/Party": _src("Party", "f.zip::commons/Parties.rdf", "finance-origins.owl"),
+        "https://example.org/core#Party": _src("Party", "core.owl", "finance-origins.owl"),
+    }
+    groups = scr.source_groups(classes)
+    assert groups["https://spec.edmcouncil.org/fibo/ontology/FND/A/Party"] == {"f.zip::fibo"}  # origins only annotates
+    pairs = scr.label_candidates(classes)
+    fibo = [p for p in pairs if all("edmcouncil" in x for x in p)]
+    assert fibo == []  # FIBO's own look-alikes are kept apart
+    assert ("https://example.org/core#Party", "https://www.omg.org/spec/Commons/Parties/Party") in pairs
+    assert len(pairs) == 5  # 2 FIBO x (Commons, core) + Commons x core
+
+
+def test_the_report_says_how_many_look_alikes_the_cap_dropped():
+    import asyncio
+
+    import numpy as np
+
+    from backend.app.services import source_class_relations as scr
+
+    classes = {f"https://a.org/{i}": _src(f"A{i}", "a.owl") for i in range(4)}
+    classes |= {f"https://b.org/{i}": _src(f"B{i}", "b.owl") for i in range(4)}
+
+    class Same:
+        model = "fake"
+
+        async def embed(self, texts):
+            return [np.ones(4, dtype=np.float32) / 2 for _ in texts]
+
+    counts: dict = {}
+    import backend.app.services.semantic_grouping as sg
+
+    async def embed_compact(embedder, texts):
+        return await embedder.embed(texts)
+
+    old = sg._embed_compact
+    sg._embed_compact = embed_compact
+    try:
+        out = asyncio.run(scr.embedding_candidates(classes, embedder=Same(), threshold=0.5, max_pairs=3,
+                                                   log=lambda _: None, counts=counts))
+    finally:
+        sg._embed_compact = old
+    assert len(out) == 3
+    assert counts["embedding_found"] == 16 and counts["embedding_dropped_by_cap"] == 13  # 4 x 4 across, none within
+
+
+# ------------------------------------------------- the rule the judge is asked
+
+
+def test_the_rule_is_general_and_one_text_for_every_model():
+    from backend.app.services.prompts import source_class_relation_judge
+    from backend.app.services.prompts_deepseek import deepseek_source_class_relation_judge
+
+    system, _ = source_class_relation_judge([])
+    assert deepseek_source_class_relation_judge([])[0] == system
+    for relation in scr.RELATIONS:
+        assert relation in system
+    words = set(system.lower().replace(",", " ").replace(".", " ").split())
+    # Terms of the domains the tests use as examples: a rule that names one is a special case.
+    assert not words & {"finance", "financial", "interest", "cash", "salary", "wage", "wages", "segment", "company",
+                        "tax", "expense", "asset", "drug", "patient", "disease", "vehicle"}
+
+
+def test_a_changed_rule_asks_again():
+    payload = {"a": {"label": "x"}, "b": {"label": "y"}}
+    assert scr._decision_cache_path("m", "rule 1", payload) != scr._decision_cache_path("m", "rule 2", payload)
+
+
+async def test_siblings_and_related_pairs_are_reported_and_never_linked():
+    onto = _onto()
+
+    class Router(FakeRouter):
+        async def chat(self, task, *, system, user):
+            got = json.loads((await super().chat(task, system=system, user=user)).text)["decisions"]
+            for d in got:
+                d.update(relation="siblings", common_parent="Occurrence")
+            return SimpleNamespace(text=json.dumps({"decisions": got}))
+
+    before = {i: list(c["superclasses"]) for i, c in onto["classes_dict"].items()}
+    rep = await _run(onto, Router({}))
+    assert rep["judged"] and all(j["common_parent"] == "Occurrence" for j in rep["judged"])
+    assert not rep["subclass_added"] and before == {i: c["superclasses"] for i, c in onto["classes_dict"].items()}
+
+
+def test_the_main_class_the_sources_name_wins_within_a_tier():
+    a, b = "https://veerla-ramrao.ai/x#a", "https://veerla-ramrao.ai/x#b"  # by address alone, a would win
+    onto = {"classes_dict": {a: {**_cls(a, "A", ["one.owl"], eq=[b]), scr.PRIMARY_KEY: b}, b: _cls(b, "B", ["two.owl"])}}
+    done = scr.apply_relations(onto, equivalent=[(a, b)], subclass=[], core_priority=())
+    assert done["groups"][0]["primary"] == b

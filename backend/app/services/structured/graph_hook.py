@@ -22,14 +22,11 @@ from backend.app.services.structured.profiler import ClassIndex, profile_folder
 
 
 async def _db_class_index() -> ClassIndex:
-    from sqlalchemy import text
-
     from backend.app.db.session import session_scope
+    from backend.app.services.structured.concepts import class_registry
 
     async with session_scope() as s:
-        rows = (await s.execute(text(
-            "SELECT iri, label FROM graphrag.ontology_classes WHERE label IS NOT NULL"))).all()
-    return ClassIndex({iri: {"labels": [label]} for iri, label in rows})
+        return ClassIndex({iri: {**e, "labels": [e["label"]]} for iri, e in (await class_registry(s)).items() if e["label"]})
 
 
 def unmatched_class_proposals(tables: list[dict]) -> list[dict]:

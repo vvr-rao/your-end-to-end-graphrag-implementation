@@ -439,7 +439,7 @@ def _add_llm_flags(p: argparse.ArgumentParser) -> None:
         "--no-concept-heads", action="store_true",
         help=(
             "Skip Stage 3c, which gives qualified concept classes a generic "
-            "parent (SemiconductorRevenue -> Revenue). On by default whenever "
+            "parent (ShoulderInjury -> Injury). On by default whenever "
             "models.yaml defines the concept_head_judge task."
         ),
     )
@@ -556,7 +556,7 @@ def _add_source_class_relation_flags(p: argparse.ArgumentParser) -> None:
             "DIFFERENT source ontologies that look alike (same name, or close "
             "embeddings) are judged by an LLM: equivalent -> owl:equivalentClass "
             "with one PRIMARY (veerla-ramrao.ai > core ontology > domain); "
-            "narrower -> rdfs:subClassOf; overlapping/different -> left alone."
+            "narrower -> rdfs:subClassOf; siblings, related or unrelated -> left alone."
         ),
     )
     p.add_argument(
@@ -578,6 +578,9 @@ def build_parser() -> argparse.ArgumentParser:
     from backend.app.ingestion.cli import add_parser as add_ingest
 
     add_ingest(sub)
+    from backend.app.prebuilt.cli import add_parser as add_prebuilt
+
+    add_prebuilt(sub)
     sub.add_parser(
         "diagnose",
         help="Check this installation: system, memory, folders, settings files, which keys are set "
@@ -591,6 +594,9 @@ def build_parser() -> argparse.ArgumentParser:
     )
     _add_ontology_inputs(p_merge)
     _add_output_dir(p_merge)
+    p_merge.add_argument("--link-equivalents", action="store_true",
+                         help="Make the classes the sources declare equivalent one group with a primary class (free), as "
+                              "expand-only does. For an ontology used as it is.")
     p_merge.set_defaults(func=_cmd_merge)
 
     p_prune = sub.add_parser(
@@ -1509,7 +1515,7 @@ def build_parser() -> argparse.ArgumentParser:
             "Do NOT add the superclass chain of each menu entry to the "
             "candidate menu. Closure is on by default because a pure top-K "
             "menu fills every slot with hyper-specific classes: measured on a "
-            "utility 10-K the menu offered 'AESO' and 'MISO' but not "
+            "utility report the menu offered 'AESO' and 'MISO' but not "
             "'Organization', and 276 of ~340 entity mentions were abstained "
             "for want of a general class. Use this only to reproduce "
             "pre-closure behaviour."
@@ -2289,7 +2295,8 @@ def build_parser() -> argparse.ArgumentParser:
 def _cmd_merge(args: argparse.Namespace) -> int:
     from backend.app.services.pipeline import run_merge
 
-    version_dir = run_merge(input_ontologies=args.ontology, output_root=args.output_dir)
+    version_dir = run_merge(input_ontologies=args.ontology, output_root=args.output_dir,
+                            link_equivalents=args.link_equivalents)
     supervised.report(folder=str(version_dir))
     print(f"\nMERGED ontology written to: {version_dir}")
     return 0

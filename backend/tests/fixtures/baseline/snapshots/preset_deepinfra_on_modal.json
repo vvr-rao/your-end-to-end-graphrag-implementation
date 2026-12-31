@@ -114,6 +114,14 @@
    "temperature": 0.0,
    "timeout": 300
   },
+  "class_definition_writer": {
+   "max_tokens": 8192,
+   "model": "deepseek-ai/DeepSeek-V4.1-Flash",
+   "provider": "deepinfra",
+   "response_format": "json_object",
+   "temperature": 0.0,
+   "timeout": 600
+  },
   "class_pair_judge": {
    "max_tokens": 4096,
    "model": "modal/qwen27b",

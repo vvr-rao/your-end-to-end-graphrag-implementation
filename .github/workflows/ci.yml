@@ -272,6 +272,7 @@ jobs:
           backend/tests/unit/test_chat_module_boundary.py
           backend/tests/unit/test_auth_cors.py
           backend/tests/unit/test_ingestion_api.py
+          backend/tests/unit/test_prebuilt_ontology.py
 
       # Baseline of today's behaviour: presets, cache keys, CLI flags, REST and
       # MCP surface, a small ontology build, and known defects (strict xfail).

@@ -71,7 +71,7 @@ time, SKOS, domain_concepts) is ALWAYS merged in as well.
    are judged (`source_class_relation_judge`): equivalent → `owl:equivalentClass`,
    both kept, one PRIMARY (veerla-ramrao.ai > core ontology in
    `ontology.core_ontology_priority` order > domain); narrower → `rdfs:subClassOf`;
-   overlapping/different → left alone. Extraction types entities only under
+   siblings / related / unrelated → left alone, with the reason. Extraction types entities only under
    primaries; retrieval's class walks cross equivalence. Writes
    `source_class_relations.json`; `--source-class-relations-report` previews and
    stops; `--no-source-class-relations` skips. Needs migration `0015_class_primary`.
@@ -130,7 +130,7 @@ How the subset is chosen:
 2. k-means over the embeddings; **k** comes from the inertia elbow with a
    silhouette tiebreak. The document nearest each centroid is kept.
 3. **Every document type is guaranteed at least one document** — US vs EU
-   filings, drug labels by country, papers by area are each their own type.
+   reports, drug labels by country, papers by area are each their own type.
 4. **Every outlier is kept**, measured by distance to the nearest already-
    selected document (not to a centroid — a true outlier forms its own cluster,
    where it IS the centroid and would score zero).
@@ -233,9 +233,9 @@ teams" with "no information". Triples now bypass fusion entirely.
   question saying "signed with" promotes a `signedWith` edge. A question with
   no vocabulary overlap falls back to support-count order.
 - **A triple's quote is trimmed** to the span that asserts the claim. Without
-  that, a correct edge (`Windfield Holdings subsidiaryOf Albemarle`) whose quote
-  also carried Windfield's Perth address made the answer report Perth as
-  ALBEMARLE's headquarters. A prompt rule alone did NOT fix this.
+  that, a correct edge (`Marlow Holdings subsidiaryOf Castorine`) whose quote
+  also carried Marlow's Perth address made the answer report Perth as
+  CASTORINE's headquarters. A prompt rule alone did NOT fix this.
 
 If a relationship question returns "no information", check the verbose line
 `graph relationships added: N of M edge(s) among the K entities BFS reached`.
@@ -293,7 +293,7 @@ plainly which do not.
 **Worth changing.**
 - `max_fulltext_chunks_per_document` (50) -- the hard ceiling on how much of ONE
   long document can reach an answer. A 476-chunk annual report contributes 50
-  chunks however relevant the rest. Raise it for corpora of long filings; it costs
+  chunks however relevant the rest. Raise it for corpora of long reports; it costs
   vector-rerank time, not LLM spend.
 - `document_arm` (`conditional`) -- runs the document arm only where the graph
   cannot answer. Measured: running it on every query cost precision (41% vs 46%)
@@ -320,7 +320,7 @@ vanished on repeat.
 
 ## Reaching content deep inside a long document
 
-Worth knowing when someone asks why a fact in the back half of a filing is not
+Worth knowing when someone asks why a fact in the back half of a report is not
 found.
 
 **Entity edges only ever point at SUMMARY chunks** -- `extract-entities` defaults
@@ -334,7 +334,7 @@ Both cap each document's contribution at `qa.max_fulltext_chunks_per_document`
 (50). Until 2026-09-26 both also chose WHICH chunks by `chunk_index`, i.e. the
 front of the file -- so a 476-chunk annual report could only ever offer its first
 50, and 426 chunks (89%) were unreachable by any path. Measured on that corpus,
-asking for BHP's FY2025 carbon price assumptions (chunk 299) and its shareholder
+asking for QRM's FY2025 carbon price assumptions (chunk 299) and its owners
 register (chunk 449) returned "the retrieved evidence contains no ..." while the
 text sat in the database. Both now rank by embedding distance to the question, and
 both answer.

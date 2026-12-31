@@ -29,6 +29,9 @@ export function NewRunPage() {
   const ontologies = useQuery({ queryKey: ["ontologies"], queryFn: ingestion.ontologies, retry: false });
   const info = useQuery({ queryKey: ["ingestion-info"], queryFn: ingestion.info, retry: false });
   const testsets = useQuery({ queryKey: ["testsets"], queryFn: ingestion.testsets, retry: false });
+  const prebuilts = useQuery({ queryKey: ["prebuilt"], queryFn: ingestion.prebuilt, retry: false });
+  const [prebuilt, setPrebuilt] = useState<string>("");
+  const [noPrebuilt, setNoPrebuilt] = useState(false);
   // "Reprocess failed" on the Documents page opens this page on the last run's folders.
   const [params] = useSearchParams();
   const again = { documents: params.get("documents"), tables: params.get("tables") };
@@ -42,7 +45,7 @@ export function NewRunPage() {
   const [overrides, setOverrides] = useState<Record<string, unknown>>({});
   const [tablesRoot, setTablesRoot] = useState<"tables" | "uploads">("tables");
   const [testset, setTestset] = useState<string>("");
-  const [ontology, setOntology] = useState<"kept" | "core" | "folder" | "current">("core");
+  const [ontology, setOntology] = useState<"kept" | "core" | "folder" | "current" | "prebuilt">("core");
   const [folder, setFolder] = useState<string>("");
   const [keptConfirmed, setKeptConfirmed] = useState(false);
   const [choices, setChoices] = useState<Partial<RunOptions>>({});
@@ -74,8 +77,12 @@ export function NewRunPage() {
     tables_root: tablesRoot,
     ontology: ontology === "kept" ? "folder" : ontology,
     ontology_folder: ontology === "kept" ? kept?.folder : ontology === "folder" ? folder : null,
+    prebuilt: ontology === "prebuilt" ? prebuilt || null : null,
+    ...(ontology === "core" && mode === "choose-for-me" && noPrebuilt ? { no_prebuilt: true } : {}),
     testset: testset || null,
     ...choices,
+    // CHOOSE FOR ME uses a prebuilt ontology as it is; an answer given in GUIDED before does not count.
+    ...(ontology === "prebuilt" && mode === "choose-for-me" ? { ontology_mode: null, corpus: null } : {}),
     ...(mode === "guided" && Object.keys(overrides).length ? { overrides } : {}),
   };
   // Any change makes the plan out of date: it is made again before a start.
@@ -281,6 +288,48 @@ export function NewRunPage() {
           <input type="radio" checked={ontology === "core"} onChange={() => setOntology("core")} /> The core ontologies
           only
         </label>
+        {ontology === "core" && mode === "choose-for-me" && (prebuilts.data ?? []).some((p) => p.approved) && (
+          <div className="ml-6 space-y-1 text-xs text-stone-600">
+            <p>
+              When a sample of your documents clearly belongs to a domain that has a prebuilt ontology, CHOOSE FOR ME
+              suggests that one instead, and the plan says why.
+            </p>
+            <label className="flex items-center gap-2">
+              <input type="checkbox" checked={noPrebuilt} onChange={(e) => setNoPrebuilt(e.target.checked)} />
+              Do not suggest a prebuilt ontology
+            </label>
+          </div>
+        )}
+        {(prebuilts.data ?? []).map((p) => (
+          <div key={p.id} className="space-y-1">
+            <label className="flex items-center gap-2 text-sm">
+              <input
+                type="radio"
+                disabled={!p.approved || !!p.problem}
+                checked={ontology === "prebuilt" && prebuilt === p.id}
+                onChange={() => {
+                  setOntology("prebuilt");
+                  setPrebuilt(p.id);
+                  // Never pruned: ask again instead of sending an answer it does not offer.
+                  if (choices.ontology_mode === "prune-expand") setChoices({ ...choices, ontology_mode: null });
+                }}
+              />
+              The {p.title.replace(/^Prebuilt /, "prebuilt ")}
+              {!p.approved && <span className="text-stone-400">(not built yet)</span>}
+            </label>
+            {ontology === "prebuilt" && prebuilt === p.id && (
+              <>
+                <p className="ml-6 text-xs text-stone-600">
+                  {mode === "choose-for-me"
+                    ? "Used as it is: no ontology is built and there is no ontology cost. The run goes straight to your documents."
+                    : "Choose below whether to use it as it is (recommended) or to expand it with your documents."}
+                </p>
+                <PrebuiltAbout p={p} />
+              </>
+            )}
+            {p.problem && <p className="ml-6 text-xs text-rose-700">{p.problem}</p>}
+          </div>
+        ))}
         <label className="flex items-center gap-2 text-sm">
           <input type="radio" checked={ontology === "current"} onChange={() => setOntology("current")} /> The one the
           live graph uses (to add documents to it)
@@ -305,26 +354,41 @@ export function NewRunPage() {
           <Choice
             label="What happens to the ontology"
             value={choices.ontology_mode ?? ""}
-            automatic={stored["ingestion.ontology_mode"] ? `Settings: ${stored["ingestion.ontology_mode"]}` : "ask me"}
-            options={[
-              ["keep", "keep: use it unchanged"],
-              ["expand-only", "expand-only: add classes, remove none"],
-              ["prune-expand", "prune-expand: also remove classes the documents do not use"],
-            ]}
+            automatic={stored["ingestion.ontology_mode"] && ontology !== "prebuilt" ? `Settings: ${stored["ingestion.ontology_mode"]}` : "ask me"}
+            options={
+              ontology === "prebuilt"
+                ? [
+                    ["keep", "use it as it is (recommended)"],
+                    ["expand-only", "expand-only with my documents"],
+                  ]
+                : [
+                    ["keep", "keep: use it unchanged"],
+                    ["expand-only", "expand-only: add classes, remove none"],
+                    ["prune-expand", "prune-expand: also remove classes the documents do not use"],
+                  ]
+            }
             onChange={(v) => setChoices({ ...choices, ontology_mode: (v || null) as RunOptions["ontology_mode"] })}
             more={GUIDANCE.ontology_mode}
+            help={
+              ontology === "prebuilt"
+                ? "Recommended: use it as it is. It is finished and reviewed, so there is no ontology cost. Expand-only " +
+                  "adds the classes your documents need and keeps all of its own (paid)."
+                : undefined
+            }
           />
-          <Choice
-            label="Documents new classes come from"
-            value={choices.corpus ?? ""}
-            automatic="ask me"
-            options={[
-              ["full", "all of them"],
-              ["subset", "a chosen, representative part (cheaper)"],
-            ]}
-            onChange={(v) => setChoices({ ...choices, corpus: (v || null) as RunOptions["corpus"] })}
-            more={GUIDANCE.corpus}
-          />
+          {!(ontology === "prebuilt" && choices.ontology_mode === "keep") && (
+            <Choice
+              label="Documents new classes come from"
+              value={choices.corpus ?? ""}
+              automatic="ask me"
+              options={[
+                ["full", "all of them"],
+                ["subset", "a chosen, representative part (cheaper)"],
+              ]}
+              onChange={(v) => setChoices({ ...choices, corpus: (v || null) as RunOptions["corpus"] })}
+              more={GUIDANCE.corpus}
+            />
+          )}
           <Choice
             label="Tables inside PDFs"
             value={choices.pdf_tables === undefined || choices.pdf_tables === null ? "" : String(choices.pdf_tables)}
@@ -581,6 +645,31 @@ export function More({ guide }: { guide: Guidance }) {
         <p className="text-stone-500">From the {guide.source}.</p>
       </div>
     </details>
+  );
+}
+
+/** What a prebuilt ontology holds and what it was built on, in GUIDED. */
+function PrebuiltAbout({ p }: { p: import("../../api/ingestTypes").Prebuilt }) {
+  const b = p.built_on;
+  return (
+    <div className="ml-6 rounded border border-stone-200 bg-stone-50 p-3 text-xs text-stone-700 space-y-1">
+      <p>{p.summary}</p>
+      {b && (
+        <>
+          <p>
+            Built on: {b.base.filter(Boolean).join("; ")}. Classes added from {b.corpora.filings} documents of{" "}
+            {b.corpora.companies} companies ({b.corpora.sources.join(", ")}; {b.corpora.filing_types.join(", ")};{" "}
+            {b.corpora.years.join(", ")}): {p.classes_added ?? "?"} classes, each proposed from the documents of at least
+            two companies.
+          </p>
+          <p>
+            Method: {b.method}. Checked against: {b.checks.join("; ")}. Models: {b.models.join(", ") || "—"}. YEGI{" "}
+            {b.yegi_version}, {b.date}.
+          </p>
+        </>
+      )}
+      <p>{p.licence_statement || `Licences: ${p.licences.join("; ")}.`}</p>
+    </div>
   );
 }
 

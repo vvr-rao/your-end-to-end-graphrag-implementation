@@ -22,6 +22,9 @@ source_ontologies/core_ontologies/*
 !source_ontologies/core_ontologies/*.rdf
 !source_ontologies/core_ontologies/*.ttl
 !source_ontologies/core_ontologies/viao_usage_guide_v2.txt
+!source_ontologies/finance_ontologies/
+source_ontologies/finance_ontologies/*
+!source_ontologies/finance_ontologies/prod.rdf.zip
 **/*OCRe*
 **/*ocre*
 output_ontologies/

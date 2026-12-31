@@ -30,6 +30,8 @@ _COMMANDS: list[tuple[re.Pattern[str], str]] = [
 ]
 # Files and folders inside the container. The web app shows them on its own pages.
 _PATHS: list[tuple[re.Pattern[str], str]] = [
+    (re.compile(r"on the run's page in the browser", re.I), "on this page"),
+    (re.compile(r" \(also in /[^)]*classes\.md\)"), ""),
     (re.compile(r"Open (?:/[^\s`'\"]+/)?merged\.owl in Protégé", re.I),
      "Download merged.owl on this page, open it in Protégé"),
     (re.compile(r"in (?:/[^\s`'\"]+/)?table-metadata/?(?=[:\s.,])", re.I), "on this page"),

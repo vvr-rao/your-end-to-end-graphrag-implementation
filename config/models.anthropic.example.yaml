@@ -92,6 +92,16 @@ tasks:
     stream: true
     response_format: json_object
 
+  # Prebuilt ontology builds only (`ingest start --build-prebuilt`): a short general
+  # definition for each kept class, from its name and its parent's name alone (never
+  # a passage of the documents, so nothing is copied). Shipped text: a synthesis model.
+  class_definition_writer:
+    provider: anthropic
+    model: claude-sonnet-5-5
+    timeout: 600
+    max_tokens: 8192
+    response_format: json_object
+
   document_summarize:
     provider: anthropic
     model: claude-haiku-5-5
@@ -632,7 +642,7 @@ tasks:
   # Source-ontology duplicates (prune-expand / expand-only / build): pairs of
   # EXISTING classes from different ontologies with the same name or close
   # embeddings -> equivalent (owl:equivalentClass + primary) / subclass
-  # (rdfs:subClassOf) / overlap / different. Decisions are disk-cached per pair.
+  # (rdfs:subClassOf) / siblings / related / unrelated. Decisions are disk-cached per pair.
   # Same model as class_synonym_judge; on by default (--no-source-class-relations
   # skips the pass). ~10-300 pairs per merge -> cents.
   source_class_relation_judge:

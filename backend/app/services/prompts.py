@@ -102,7 +102,7 @@ def class_identification_and_expansion(
         "  CLASSES are abstract categories (CarManufacturer, Country, "
         "ChemicalElement, Regulation, Report). They describe what something "
         "IS. They are NEVER specific named individuals.\n"
-        "  Specific named companies (BYD Company Ltd., OCI N.V., Apple Inc), "
+        "  Specific named companies (NVX Company Ltd., OCI N.V., Apple Inc), "
         "specific countries / regions / cities (Myanmar, Vietnam, Asia, "
         "Tokyo), specific named people, specific products, specific named "
         "events, and specific named reports / dashboards / factbooks "
@@ -136,7 +136,7 @@ def class_identification_and_expansion(
         "(CarManufacturer, FertilizerProducer, RiskMonitoringDashboard, "
         "TradeAgreement) -- never a specific named individual. ACCEPT: "
         "'FertilizerProducer', 'RiskMonitoringDashboard', 'TradeAgreement', "
-        "'SoutheastAsianCountry'. REJECT (emit as INSTANCES instead): 'BYD "
+        "'SoutheastAsianCountry'. REJECT (emit as INSTANCES instead): 'NVX "
         "Company Ltd.', 'OCI N.V.', 'Myanmar', 'Sovereign Risk Tracker', "
         "'2025 Factbook'.\n"
         "     CRITICAL: Do NOT use a geography class (GeographicEntity, "
@@ -244,7 +244,7 @@ def class_identification_and_expansion(
         "foaf:Organization (or org:Organization) IRI from DATA_CLASSES. "
         "Then attach the individual company as a MATCH NOT FOUND "
         "INSTANCES entry whose TYPE_LABEL is the subclass label.\n"
-        "       - Examples: 'Samsung Electronics' -> instance of "
+        "       - Examples: 'Halden Electronics' -> instance of "
         "foaf:Organization. 'Air Products and Chemicals' -> instance of "
         "foaf:Organization. 'Saudi Aramco Total Refinery & Petrochemicals "
         "Co.' -> instance of foaf:Organization. 'Sinopec Maoming Company' "
@@ -449,6 +449,25 @@ def class_identification_and_expansion(
         '"MATCH NOT FOUND RELATIONS": [...], "MATCH NOT FOUND INSTANCES": [...]}'
     )
     return system, user
+
+
+def match_dedup_omitted(proposals: list[dict[str, Any]], kept: list[dict[str, Any]]) -> tuple[str, str]:
+    """Stage 3, second look: proposed classes the dedup reply left out without
+    saying why. Only a named merge removes one; every other stays."""
+    system = (
+        "You are deduplicating proposed ontology classes. PROPOSALS are new classes; KEPT are classes already "
+        "accepted that look similar. For each proposal that is the SAME concept as a KEPT class or as another "
+        "proposal (another spelling, singular/plural, word order, abbreviation or exact synonym), name the one "
+        "it merges into. A narrower, broader or merely related class is NOT the same concept: do not list it. "
+        "A proposal you do not list stays a class of its own.\n"
+        'Return ONLY one JSON object: {"merges": [{"id": "P3", "into": "K12"}, {"id": "P5", "into": "P4"}]}, '
+        'or {"merges": []}.'
+    )
+
+    def rows(prefix: str, items: list[dict[str, Any]]) -> str:
+        return "\n".join(f"{prefix}{n}. {x.get('LABEL')}: {' '.join(str(x.get('DESCRIPTION') or '').split()[:30])}"
+                         for n, x in enumerate(items, 1))
+    return system, f"PROPOSALS:\n{rows('P', proposals)}\n\nKEPT:\n{rows('K', kept)}"
 
 
 def match_dedup(
@@ -1151,9 +1170,9 @@ def entity_extract(
 
     system = (
         "You extract NAMED ENTITIES from text chunks. For each entity you find:\n"
-        "  - canonical_name: the full proper form (e.g. \"BYD Company Ltd.\", "
+        "  - canonical_name: the full proper form (e.g. \"NVX Company Ltd.\", "
         "\"United Kingdom\", \"Donald Trump\")\n"
-        "  - short_name: how it was referred to in this chunk (e.g. \"BYD\", \"UK\")\n"
+        "  - short_name: how it was referred to in this chunk (e.g. \"NVX\", \"UK\")\n"
         "  - class_iri: pick ONE IRI from the CANDIDATE CLASSES list below, "
         "or the literal string \"NONE_OF_THESE\". Do not invent IRIs.\n"
         "  - confidence: a float in [0,1] reflecting how clearly the entity "
@@ -1653,7 +1672,7 @@ def artifact_chunk_extract_with_entities(
         "  Note: this is about whether the SOURCE TEXT supports the "
         "claim, not whether the claim happens to be true.\n\n"
         "CLAIM SOURCE (who made the claim, if identifiable):\n"
-        "  - e.g. \"the report itself\", \"BYD's CEO\", \"a 2024 Reuters "
+        "  - e.g. \"the report itself\", \"NVX's CEO\", \"a 2024 Reuters "
         "article\", \"the World Bank\", \"the document author\".\n"
         "  - If the source is just \"the document\" (no named author), "
         "use \"the document itself\".\n"
@@ -2283,7 +2302,7 @@ def question_parse(question: str) -> tuple[str, str]:
 
     Returns JSON:
       {
-        "entities": ["BYD", "Vietnam"],   # proper-noun mentions
+        "entities": ["NVX", "Vietnam"],   # proper-noun mentions
         "classes":  ["regulation", "manufacturer"],   # category words
         "time_terms": ["2024", "Q1 2024", "since 2020"],
         "intent": "comparison" | "enumeration" | "summary" | "factoid" | "research"
@@ -2463,8 +2482,8 @@ def query_decompose(question: str) -> tuple[str, str]:
         "    A: ['Vietnam manufacturing prospects',\n"
         "        'Manufacturing prospects in Asia excluding Vietnam',\n"
         "        'Comparison axes across Asian manufacturing']\n"
-        "  Q: 'What is BYD's annual production capacity?'\n"
-        "    A: ['BYD annual production capacity']\n\n"
+        "  Q: 'What is NVX's annual production capacity?'\n"
+        "    A: ['NVX annual production capacity']\n\n"
         "Return ONLY {\"sub_questions\": [\"...\", ...]}."
     )
     user = f"QUESTION: {question}\n\nReturn the JSON now."
@@ -3129,10 +3148,10 @@ def follow_up_resolution(
         "  Rewrite:   'What are the FAO Hand-in-Hand Initiative, Zero "
         "Hunger 2030, and the Hunger-Free World Index, and what do they "
         "do to reduce hunger?'\n\n"
-        "  Prior answer: 'BYD produced 3 million EVs in 2024.'\n"
+        "  Prior answer: 'NVX produced 3 million EVs in 2024.'\n"
         "  Follow-up: 'And how does that compare to Honda?'\n"
         "  Rewrite:   'How does Honda's 2024 EV production compare to "
-        "BYD's 3 million EVs?'"
+        "NVX's 3 million EVs?'"
     )
     user = (
         f"CONVERSATION HISTORY:\n{hist}\n\n"
@@ -3792,27 +3811,18 @@ def table_concept_grouping(
     columns: list[dict[str, Any]],
     row_label_samples: list[str],
     anchor_buckets: list[dict[str, str]],
+    instructions: str,
+    not_fitting: str,
 ) -> tuple[str, str]:
-    """Phase 2a follow-up: classify ONE extracted table into anchor buckets
-    in `domain_concepts.owl`.
+    """Phase 2a follow-up: classify ONE extracted table into the anchor buckets of
+    the core ontology that a domain's tables go under. The buckets, the
+    instructions and the line for a table of another domain (`not_fitting`) are the
+    domain's data (prebuilt catalog.table_mining).
 
-    - The TABLE itself is classified as a subclass of `FinancialTable`
-      (proposed_label is the table-type label; parent_iri is always
-      FinancialTable's IRI).
-    - Each COLUMN is classified as a subclass of one of:
-      Metric, Dimension, Measure, TimePeriod, FinancialObservation.
-      The LLM picks the best fit. If no anchor fits a column, omit it.
-    - Each ROW LABEL is classified the same way.
-
-    Rows are proposal targets, not just context. In a financial statement
-    the columns are fiscal periods ("2018", "2017(1)") and the ROWS carry
-    the line items ("Costs of services", "Depreciation and amortization")
-    -- i.e. the actual domain concepts. An earlier version passed row
-    labels only as disambiguating context and emitted proposals for the
-    table and its columns alone, so the stage structurally could not mint
-    a term for a financial line item: it yielded one class proposal out of
-    799 on a financial corpus, because a fiscal year is correctly rejected
-    as a concept and nothing else was ever offered.
+    - The TABLE itself becomes a subclass of the domain's table class.
+    - Each COLUMN and each ROW LABEL goes under one of the other buckets; what fits
+      none is left out. Rows are proposal targets, not just context: in many tables
+      the columns are periods and the rows carry the domain's concepts.
 
     `anchor_buckets`: list of {iri, label, description} for the 6
     bucket classes the LLM may pick as parent_iri. The validator drops
@@ -3860,71 +3870,7 @@ def table_concept_grouping(
         else "  (none)"
     )
 
-    system = (
-        "You classify ONE extracted financial-report table, its columns "
-        "AND its row labels into a small fixed set of anchor bucket "
-        "classes. You will emit a JSON object naming a candidate subclass "
-        "for the table itself (under FinancialTable) and for each column "
-        "and each row label (under one of the other 5 buckets: Metric / "
-        "Dimension / Measure / TimePeriod / FinancialObservation).\n\n"
-        "ORIENTATION -- READ THIS FIRST:\n"
-        "  In a financial statement the COLUMNS are usually reporting "
-        "periods ('2018', '2017(1)', 'Q3 FY24') and the ROWS carry the "
-        "line items ('Costs of services', 'Depreciation and "
-        "amortization', 'Net revenue'). The line items are the domain "
-        "concepts worth minting. Do NOT treat the row labels as mere "
-        "context: each meaningful row label deserves its own proposal, "
-        "usually under Measure or Metric. A bare fiscal period is a "
-        "TimePeriod; it is not a subject-matter concept.\n"
-        "  Some tables are transposed (periods down the side, line items "
-        "across the top). Judge by content, not by position.\n\n"
-        "BUCKET DEFINITIONS:\n"
-        "  - FinancialTable: parent for the TABLE-as-a-whole's "
-        "type subclass (e.g. RevenueBySegmentTable).\n"
-        "  - Metric: a DERIVED or calculated numerical value (e.g. "
-        "Net Margin %, ROE, Debt-to-Equity).\n"
-        "  - Measure: a RAW measured quantity with units (e.g. "
-        "RevenueUSDM, UnitsSold, EmployeesCount).\n"
-        "  - Dimension: a CATEGORICAL / qualitative axis used to slice "
-        "metrics or measures (e.g. ReportingSegment, Geography).\n"
-        "  - TimePeriod: a bounded reporting interval used as a slicing "
-        "axis (e.g. FY2024, Q1_2024, H1_2022).\n"
-        "  - FinancialObservation: an individual factual reading from a "
-        "row+column intersection. Use only when a column carries direct "
-        "observation strings rather than a pure measure/metric/dimension.\n\n"
-        "RULES:\n"
-        "  1. parent_iri MUST be one of the bucket IRIs listed below.\n"
-        "  2. proposed_label is CamelCase, no spaces, no punctuation, "
-        "as short as practical (e.g. RevenueUSDM, ReportingSegment, "
-        "FY2024). Strip thousands separators / units from the original "
-        "column header; PROMOTE the unit into the label suffix when it "
-        "disambiguates (e.g. RevenueUSDM vs Revenue).\n"
-        "  3. definition is one short sentence stating what the class "
-        "represents.\n"
-        "  4. The TABLE-level proposal goes under FinancialTable and MUST "
-        "name what kind of table it is, derived from the caption and the "
-        "row/column labels -- e.g. RevenueBySegmentTable, "
-        "BalanceSheetTable, UnrecognizedTaxBenefitsTable, "
-        "ProductSalesTable, CostsAndExpensesTable. "
-        "'GenericFinancialTable' is a LAST RESORT for a table whose "
-        "subject genuinely cannot be named; do not reach for it when the "
-        "caption or the row labels tell you what the table is about.\n"
-        "  5. Columns or rows whose meaning is unclear or empty: OMIT "
-        "them. Do not invent. Totals and subtotals ('Total', 'Balance at "
-        "end of year') are structural, not concepts -- omit those too.\n"
-        "  6. In the `rows` array, echo the source label verbatim in "
-        "`row_label` so the caller can tie the proposal back to the row.\n"
-        "  7. DOMAIN CHECK -- these buckets describe FINANCIAL reporting. "
-        "If this table belongs to a different domain entirely (clinical "
-        "trial results, adverse-reaction rates, drug composition, "
-        "laboratory measurements, engineering specifications), do NOT "
-        "force its concepts into these buckets. Return exactly "
-        '{\"no_anchor_fits\": true} and nothing else. Filing '
-        "'NonFatalStroke' or 'Nausea' beside 'RevenueUSDM' corrupts the "
-        "taxonomy; minting nothing is the correct outcome.\n"
-        "  8. Return ONLY the JSON object. No prose, no markdown, no "
-        "comments."
-    )
+    system = instructions
 
     user = (
         "ANCHOR BUCKETS (pick parent_iri from these IRIs ONLY):\n"
@@ -3944,7 +3890,7 @@ def table_concept_grouping(
         '  "rows": [{"row_label": ..., "parent_iri": ..., '
         '"proposed_label": ..., "definition": ...}]\n'
         '}\n\n'
-        "OR, if this table is not financial (see rule 7):\n"
+        + not_fitting + "\n"
         '{"no_anchor_fits": true}'
     )
     return system, user
@@ -4166,9 +4112,9 @@ def document_subject(document_opening: str, file_name: str) -> tuple[str, str]:
     """Who and what a document is about, read from its opening text.
 
     Becomes the `[Document: ...]` line on every stored summary piece. Without
-    it a later piece names no company at all: the LGES revenue piece said
+    it a later piece names no company at all: the KRES revenue piece said
     "Revenue: 2,177,068" and nothing else, so it could not be linked to
-    LG Energy Solution. Read from the SOURCE opening (cover page, report
+    KR Energy Solution. Read from the SOURCE opening (cover page, report
     header), not the summary, which may not have a title line.
     """
     system = (
@@ -4177,13 +4123,13 @@ def document_subject(document_opening: str, file_name: str) -> tuple[str, str]:
         "\"document_type\": str|null, \"period\": str|null}.\n"
         "- organization: the organization or person the document is BY or ABOUT "
         "(the issuer of a financial statement, the company a profile covers), in "
-        "its full name as written (\"LG Energy Solution, Ltd.\", not \"LGES\"). "
+        "its full name as written (\"KR Energy Solution, Ltd.\", not \"KRES\"). "
         "null for a document about many organizations or none.\n"
         "- document_type: what it is (\"interim condensed separate financial "
         "statements\", \"news article\", \"drug label\").\n"
         "- period: the date or period it covers, if stated.\n"
         "- subject: one line under 160 characters combining these, e.g. "
-        "\"LG Energy Solution, Ltd. -- interim condensed separate financial "
+        "\"KR Energy Solution, Ltd. -- interim condensed separate financial "
         "statements, Q1 2025\". For a document about many organizations, its "
         "topic: \"Top 10 EV battery manufacturers -- 2026 guide\".\n"
         "Use only what the text states. Never guess."
@@ -5365,7 +5311,7 @@ def eval_typing_judge(items: list[dict[str, Any]]) -> tuple[str, str]:
         "no = the class is wrong (a company typed as a Person; revenue typed as "
         "a Condition), the item is not what the class describes, or the name is "
         "garbage (a sentence fragment, a bare number). A broad but correct class "
-        "is yes (Samsung SDI as Organization). Judge only the class given; do "
+        "is yes (Halden SDI as Organization). Judge only the class given; do "
         "not ask for a better one.\n"
         "Answer every id. reason: at most 12 words."
     )
@@ -5451,7 +5397,8 @@ def endpoint_class_review(items: list[dict[str, Any]], roots: list[dict[str, str
 def _source_relation_lines(pairs: list[dict]) -> str:
     def side(x: dict) -> str:
         parents = ", ".join(x.get("parents") or []) or "none"
-        return (f'"{x["label"]}" [from {x.get("source", "?")}; parents: {parents}] '
+        also = f'; also called: {", ".join(x["also"])}' if x.get("also") else ""
+        return (f'"{x["label"]}" [from {x.get("source", "?")}; parents: {parents}{also}] '
                 f'{(x.get("desc") or "")[:220]}')
     return "\n".join(f'{p["id"]}. A={side(p["a"])}\n   B={side(p["b"])}' for p in pairs)
 
@@ -5460,36 +5407,53 @@ def source_class_relation_judge(pairs: list[dict]) -> tuple[str, str]:
     """Relate pairs of EXISTING classes from different source ontologies.
 
     `pairs`: [{"id", "a": {label, iri, desc, parents, source}, "b": {...}}].
-    Returns JSON {"decisions": [{"id", "relation", "reason"}]} with relation in
-    equivalent | a_subclass_of_b | b_subclass_of_a | overlap | different.
+    Returns JSON {"decisions": [{"id", "relation", "common_parent", "reason"}]} with relation in
+    equivalent | a_subclass_of_b | b_subclass_of_a | siblings | related | unrelated.
+    The rule is general: no example or term of any one domain belongs in it.
     """
     system = (
-        "You compare pairs of classes that come from DIFFERENT published "
-        "ontologies and decide how the two concepts relate. Judge by meaning "
-        "(definition and parents), not by the name alone: two ontologies often "
-        "use the same word for different things. Return ONE JSON object and "
-        "nothing else.\n\n"
-        "Relations:\n"
-        "- equivalent: A and B denote the same set of things; every A is a B "
-        "and every B is an A (e.g. a person class defined as 'a human being' "
-        "in both; an organization class in two agent vocabularies).\n"
-        "- a_subclass_of_b: every A is a B but not every B is an A (A is "
-        "narrower).\n"
-        "- b_subclass_of_a: every B is an A but not every A is a B.\n"
-        "- overlap: some things are both A and B, but neither contains the "
-        "other.\n"
-        "- different: the same or similar word names unrelated concepts (e.g. "
-        "a source document artifact vs a creative work; a role in a process "
-        "vs a post in an organization; a system/infrastructure class vs a "
-        "real-world class).\n"
-        "When unsure between equivalent and anything else, do NOT answer "
+        "You compare pairs of ontology classes and decide how the two concepts "
+        "relate. Judge by meaning (definition, then parents), not by the name "
+        "alone: the same word can name different things, and different words the "
+        "same thing. Return ONE JSON object and nothing else.\n\n"
+        "Ask these questions in order and stop at the first yes:\n"
+        "1. Is every possible A also a B, AND every possible B also an A? -> "
+        "equivalent. Test both directions: look for one thing that is an A but "
+        "not a B, then for one that is a B but not an A. If you can name either, "
+        "it is not equivalent.\n"
+        "2. Is every possible A a B, while some B is not an A? -> a_subclass_of_b "
+        "(A is a kind of B).\n"
+        "3. Is every possible B an A, while some A is not a B? -> b_subclass_of_a "
+        "(B is a kind of A).\n"
+        "4. Are A and B two different kinds of one more general concept that is "
+        "specific enough to define both? -> siblings; name that concept in "
+        "common_parent. A concept as wide as thing, object, amount or activity "
+        "does not count.\n"
+        "5. Are they connected in another way? -> related: used, listed or "
+        "reported together; a part and its whole; a cause and its effect; an "
+        "activity and its result; a thing and a record, measure or property of "
+        "it; two sides of one exchange.\n"
+        "6. Otherwise -> unrelated.\n\n"
+        "Rules:\n"
+        "- 'A kind of' is not 'a part of', 'included in' or 'counted with'. A "
+        "definition that lists A beside B ('A and B') makes neither a kind of "
+        "the other.\n"
+        "- When one definition covers more cases than the other, they are not "
+        "equivalent, even if people use the names loosely for each other.\n"
+        "- 'Also called' lists other names the ontology gives that same class: "
+        "they show what it covers, together with its definition.\n"
+        "- When a definition is missing, use the name and parents, and be "
+        "stricter: answer equivalent only when the names can mean one thing.\n"
+        "- When unsure between equivalent and anything else, do NOT answer "
         "equivalent: a wrong equivalence merges two concepts for every "
-        "downstream user, a missed one only leaves two classes.\n\n"
-        "For each pair return id (as given), relation, and reason (at most 15 "
-        "words). Write the JSON on ONE line."
+        "downstream user, a missed one only leaves two classes. When unsure "
+        "between a kind of and related, answer related.\n\n"
+        "For each pair return id (as given), relation, common_parent (siblings "
+        "only, else null) and reason (at most 20 words; when it is not "
+        "equivalent, the case that tells them apart). Write the JSON on ONE line."
     )
     user = (
         f"PAIRS:\n{_source_relation_lines(pairs)}\n\n"
-        'Return JSON: {"decisions": [{"id": ..., "relation": ..., "reason": ...}]}'
+        'Return JSON: {"decisions": [{"id": ..., "relation": ..., "common_parent": ..., "reason": ...}]}'
     )
     return system, user

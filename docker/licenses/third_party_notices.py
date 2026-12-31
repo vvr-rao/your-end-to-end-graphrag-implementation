@@ -297,6 +297,10 @@ def write(args: argparse.Namespace) -> int:
             if p.get("text"):
                 lines += ["  License text:", *("    " + x for x in p["text"].strip().splitlines())]
             lines.append("")
+    if ontologies := getattr(args, "ontologies", None):
+        # FOAF, ORG, OWL-Time, SKOS, FIBO, OMG Commons: their licences and every copyright holder.
+        lines += ["=" * 78, "Ontologies shipped in this image", "=" * 78, "",
+                  Path(ontologies).read_text(encoding="utf-8").rstrip(), ""]
     lines += ["=" * 78, "Notes", "=" * 78, "", *(f"- {n}" for n in notes), ""]
     if needed:
         lines += ["=" * 78, "Full texts of the LGPL and MPL licenses used above", "=" * 78, ""]
@@ -323,6 +327,7 @@ def main() -> None:
     p.add_argument("--apk")
     p.add_argument("--npm")
     p.add_argument("--yegi-code", nargs="*")
+    p.add_argument("--ontologies", help="The repository's THIRD_PARTY_NOTICES (third-party ontologies): added as it is.")
     sys.exit(write(p.parse_args()))
 
 

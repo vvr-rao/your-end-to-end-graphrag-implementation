@@ -996,7 +996,7 @@ uv run python -m backend.app.cli ingest start --documents path/to/docs --structu
 | `ingest status [RUN]` | The runs, or the steps, results and spending of one |
 | `ingest approve [RUN]` | Approve what the run waits for: the ontology, the chosen subset, the test run, a long pause. Changes saved in Protégé are found; `--apply-edits` applies them |
 | `ingest reject-test [RUN]` | Reject the test run's results: they are discarded and the test runs again (change the run's settings first if you want it different) |
-| `ingest resume [RUN]` | Continue after a pause, an error or a kill. `--max-cost-usd` sets a new limit for the whole run |
+| `ingest resume [RUN]` | Continue after a pause, an error or a kill. `--max-cost-usd` sets a new limit for the whole run. `--redo-prebuilt`: for a prebuilt ontology's build waiting at `review-prebuilt`, filter, describe (paid) and check its classes again from the saved expansion |
 | `ingest resolve [RUN]` | Requests whose reply never came: say whether the provider billed them |
 | `ingest preview-again --outlier-sigma 1.5` | Choose the subset again before approving it |
 | `ingest pause`, `ingest cancel` | Stop after the replies being written, or end the run and remove its copy |
@@ -1883,6 +1883,32 @@ The Stage 1 → Stage 2 narrowing is the whole reason this scales. Without it ev
 - Cross-file `owl:imports` — resolved to local copies via an IRI map (OASIS `catalog-v001.xml`, FIBO's HTTPS imports, OntoCAPE's `file:/C:/...` Windows-style imports).
 - HTTP(S) imports owlready2 doesn't already know about — stripped from the extracted copies so owlready2 doesn't hang on a TCP SYN trying to fetch them.
 - A file that cannot be read (defective XML, owlready2 incompatibility) — stops the merge, naming every such file. Repair it or leave it out.
+
+## Prebuilt ontologies
+
+A prebuilt ontology is a reviewed starting point for one kind of document, so a run does not have to grow one from the core ontologies alone. New run lists it under "Ontology to start from"; choose it and go straight to loading your documents. CHOOSE FOR ME uses it as it is (`keep`): no ontology is built, so there is no ontology cost, and no ontology review. GUIDED offers two ways: use it as it is (recommended), or expand it with your documents (expand-only: classes they need are added, paid, and none is removed). It is never pruned.
+
+The first use merges its sources on your computer (free, no model calls; from seconds to a few minutes) and puts its classes into the graph (a fraction of a cent for their embeddings).
+
+CHOOSE FOR ME suggests one only when it reads a sample of your documents (up to 10, the first pages of each) and most of them are clearly of its kind, and the plan says why. "Do not suggest a prebuilt ontology" (`--no-prebuilt`) turns that off.
+
+### Finance
+
+| | |
+|---|---|
+| Base | FIBO production release 2026Q1 (6 modules: FND, BE, FBC, SEC, IND, LOAN; code lists, examples and individuals left out), the OMG Commons library FIBO imports (20 modules), and YEGI's core ontologies, linked where they name the same thing |
+| Core statement set | 68 financial-statement concepts (revenue, cost of sales, gross profit, operating income, net income, EPS, total assets, cash, debt, equity, operating cash flow, capital expenditure, ...), under income-statement, balance-sheet and cash-flow item classes, each with its period type (duration or instant), unit kind (monetary, shares, per share or ratio) and balance (debit or credit). Chosen from the facts 19 companies report to the SEC; each concept is reported by at least 5 of them |
+| Other names | Each statement concept has other names (e.g. Revenue: sales, net sales, turnover, total revenues), so a data table's columns reach the right class whatever they are called |
+| Classes from the filings | Proposed by expand-only from public SEC EDGAR filings only: 10-Ks, 20-Fs, 40-Fs, a 10-Q and annual reports filed there, US GAAP and IFRS; one is kept only when the filings of at least two companies support it. The forms, companies, years and standards it was built from are in the ontology file (`additions.owl`, `owl:Ontology` annotations), in `prebuilt_ontologies/finance/manifest.yaml` and in New run |
+| Origin | Every class says where it comes from: core, FIBO, Commons, the core statement set, or the filings |
+| Size | About 2,400 classes before the classes from the filings; about 40 MB in the graph database |
+| Licences | YEGI Finance Ontology (c) 2026 Veerla Venkata Ram Rao. YEGI's additions and core ontologies are licensed under CC BY 4.0: you may share and adapt them, including commercially, with attribution to "Veerla Venkata Ram Rao, YEGI Finance Ontology", a link to the licence, and an indication of changes. Includes FIBO (c) EDM Council, Inc. and OMG Commons (c) Object Management Group, both under the MIT licence; their notices are in THIRD_PARTY_NOTICES. Built from public SEC EDGAR filings; contains no text from them. Every copyright holder is in [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES) |
+
+No text from the filings is in it. Every description of a class from the filings is written fresh from its name and its parent only, and the build refuses a label or description that shares 8 or more words in a row with a filing or with the US GAAP and IFRS taxonomies' labels and definitions, or that is a company's or person's name. No US GAAP or IFRS element name is stored: the IFRS Foundation's terms do not allow it in a product, and the FASB's do not say.
+
+The filings it was built from are the companies' own and are never in this repository or the images.
+
+Adding another domain: see [prebuilt_ontologies/README.md](prebuilt_ontologies/README.md).
 
 ## Third-party ontologies
 

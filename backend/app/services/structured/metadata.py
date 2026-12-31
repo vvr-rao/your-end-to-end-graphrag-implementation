@@ -9,7 +9,9 @@ Shape (``format`` 2)::
       "row_count": 58822,
       "description": "...", "grain": "one row per commodity per month",
       "columns": [{"name", "source_name", "type", "role", "description", "unit",
-                   "entity_kind", "examples", "class_iri", "class_label"}],
+                   "entity_kind", "examples", "class_iri", "class_label",
+                   "class_link": {"method": "exact name" | "other name" | "model" | "person",
+                                  "name", "text", "alternative": {iri, label, method}}}],
       "metrics":  [ITEM], "filters": [ITEM], "queries": [ITEM], "lookups": [ITEM],
       "ontology": {"MATCHES FOUND": [...], "MATCH NOT FOUND": [...]},
       "dropped": [{"id", "section", "sql", "error"}],
@@ -825,12 +827,14 @@ def class_refs(meta: dict) -> list[dict]:
     for c in meta.get("columns") or []:
         if c.get("class_iri") or c.get("class_label"):
             out.append({"kind": "tableColumn", "name": c["name"],
-                        "class_iri": c.get("class_iri"), "class_label": c.get("class_label")})
+                        "class_iri": c.get("class_iri"), "class_label": c.get("class_label"),
+                        **({"class_link": c["class_link"]} if c.get("class_link") else {})})
     for sec, kind in (("measures", "tableMetric"), ("metrics", "tableMetric"), ("filters", "tableFilter")):
         for it in meta.get(sec) or []:
             if it.get("class_iri") or it.get("class_label"):
                 out.append({"kind": kind, "name": it["id"],
-                            "class_iri": it.get("class_iri"), "class_label": it.get("class_label")})
+                            "class_iri": it.get("class_iri"), "class_label": it.get("class_label"),
+                            **({"class_link": it["class_link"]} if it.get("class_link") else {})})
     # concepts of the final verified catalog (structured.concepts), one per key
     from backend.app.services.structured.table_facts import concept_class_refs
 

@@ -4,7 +4,7 @@ Class proposals name concepts as the passage qualifies them, so one idea
 arrives as many siblings with no shared parent. Measured on the Qwen
 fin-gen build (2026-10-24): SemiconductorRevenue sat under Metric,
 RelatedPartyRevenue and GeographicalRevenue under EconomicConcept, and no
-`Revenue` class existed -- so "What was the revenue for LG Electronics?"
+`Revenue` class existed -- so "What was the revenue for KR Electronics?"
 matched three unrelated classes and no single concept. The same happens in
 any domain (ObjectiveResponseRate / OverallResponseRate, WeldDefect /
 PaintDefect).

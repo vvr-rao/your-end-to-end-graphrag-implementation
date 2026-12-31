@@ -1,0 +1,1086 @@
+# Links of the added classes, prebuilt Finance ontology. CC BY 4.0, Copyright 2026 Veerla Venkata Ram Rao.
+about: 'Links between the classes of additions.owl and the classes that were there before them. Data: decided by
+  YEGI''s general class judge (backend/app/prebuilt/base_links.py) from both classes'' names and descriptions, no
+  filing text; a link with `decided_by` was decided by that person instead.'
+additions_sha256: 6a71b5f7a9ea44bac969782778e1ae7681c0b0ceb561d7c17a82b32a2df392d4
+provenance:
+  date: '2026-12-31'
+  judge: gpt-6-luna
+  neighbours: text-embedding-3-small
+  pairs_judged: 2945
+  method: each new class against its nearest base classes; every link asked twice, the second time with the two
+    classes swapped, and kept only when both answers agree
+  answers:
+    related: 2109
+    siblings: 235
+    unrelated: 257
+    a_subclass_of_b: 163
+    b_subclass_of_a: 91
+    unconfirmed: 77
+    equivalent: 13
+  left_out_would_make_a_cycle: 0
+equivalent:
+- class: https://veerla-ramrao.ai/ontology/finance#AccountingProvision
+  main_class: https://veerla-ramrao.ai/ontology/finance#Provisions
+  names: AccountingProvision = Provisions
+  reason: Both describe recognized liabilities whose timing or amount is uncertain.
+- class: https://veerla-ramrao.ai/ontology/finance#AdditionalPaidInCapital
+  main_class: https://spec.edmcouncil.org/fibo/ontology/FND/Accounting/AccountingEquity/CapitalSurplus
+  names: AdditionalPaidInCapital = capital surplus
+  reason: Both describe contributed capital in excess of the stated or par value of issued ownership interests.
+- class: https://veerla-ramrao.ai/ontology/finance#ComprehensiveIncomeStatement
+  main_class: https://veerla-ramrao.ai/ontology/domain-concepts#StatementOfComprehensiveIncome
+  names: ComprehensiveIncomeStatement = StatementOfComprehensiveIncome
+  reason: Both describe a statement presenting profit or loss together with other comprehensive income.
+- class: https://veerla-ramrao.ai/ontology/finance#CreditRatingDowngrade
+  main_class: https://spec.edmcouncil.org/fibo/ontology/FBC/DebtAndEquities/CreditEvents/Downgrade
+  names: CreditRatingDowngrade = downgrade
+  reason: Both denote an event in which a party’s or obligation’s credit rating is lowered.
+- class: https://veerla-ramrao.ai/ontology/finance#FinancialStatementNote
+  main_class: https://veerla-ramrao.ai/ontology/domain-concepts#NotesToFinancialStatements
+  names: FinancialStatementNote = NotesToFinancialStatements
+  reason: Both denote the explanatory notes accompanying financial statements.
+- class: https://veerla-ramrao.ai/ontology/finance#ForeignExchangeRisk
+  main_class: https://veerla-ramrao.ai/ontology/domain-concepts#CurrencyRisk
+  names: ForeignExchangeRisk = CurrencyRisk
+  reason: Both describe currency exchange risk; B also lists foreign exchange risk as an alternate name.
+- class: https://veerla-ramrao.ai/ontology/finance#InvestmentFund
+  main_class: https://veerla-ramrao.ai/ontology/domain-concepts#Fund
+  names: InvestmentFund = Fund
+  reason: Both definitions describe a pooled investment vehicle managed to invest contributors' money.
+- class: https://veerla-ramrao.ai/ontology/finance#InvestmentPortfolio
+  main_class: https://spec.edmcouncil.org/fibo/ontology/SEC/Securities/SecurityAssets/Portfolio
+  names: InvestmentPortfolio = portfolio
+  reason: Both definitions describe a collection of assets or investments held for investment purposes.
+- class: https://veerla-ramrao.ai/ontology/finance#PrincipalAmount
+  main_class: https://spec.edmcouncil.org/fibo/ontology/FBC/DebtAndEquities/Debt/Principal
+  names: PrincipalAmount = principal
+  reason: Both denote the underlying debt or investment amount, separate from interest.
+- class: https://veerla-ramrao.ai/ontology/finance#PrincipalRepayment
+  main_class: https://spec.edmcouncil.org/fibo/ontology/FBC/DebtAndEquities/Debt/PrincipalPayment
+  names: PrincipalRepayment = principal payment
+  reason: Both describe an actual payment of principal that reduces the debt owed.
+- class: https://veerla-ramrao.ai/ontology/finance#ShareBasedCompensationExpense
+  main_class: https://veerla-ramrao.ai/ontology/finance#ShareBasedCompensation
+  names: ShareBasedCompensationExpense = Share-based compensation
+  reason: Both describe the period expense or cost of compensating employees or others with shares or share options.
+- class: https://veerla-ramrao.ai/ontology/finance#SharePrice
+  main_class: https://spec.edmcouncil.org/fibo/ontology/SEC/Equities/EquityInstruments/PricePerShare
+  names: SharePrice = price per share
+  reason: Both mean the price for a share at which it is bought, sold, or valued.
+- class: https://veerla-ramrao.ai/ontology/finance#StatementOfFinancialPosition
+  main_class: https://veerla-ramrao.ai/ontology/domain-concepts#BalanceSheet
+  names: StatementOfFinancialPosition = BalanceSheet
+  reason: BalanceSheet explicitly lists statement of financial position as another name, and both describe assets,
+    liabilities, and equity at a date.
+- class: https://veerla-ramrao.ai/ontology/finance#TaxProvision
+  main_class: https://veerla-ramrao.ai/ontology/domain-concepts#IncomeTax
+  names: TaxProvision = IncomeTax
+  reason: provision for income taxes is income-tax expense (current and deferred)
+  decided_by: Veerla Venkata Ram Rao (the ontology's author), 2026-12-31, not the judge
+  judge_said: equivalent one way, related with the two classes swapped
+a_kind_of:
+- class: https://veerla-ramrao.ai/ontology/finance#AccountingJudgment
+  broader: https://veerla-ramrao.ai/ontology/intelligence-artifact#Conclusion
+  names: AccountingJudgment < Conclusion
+  reason: An accounting judgment is a conclusion; conclusions also arise from findings in other fields.
+- class: https://veerla-ramrao.ai/ontology/finance#ActuarialValuation
+  broader: https://spec.edmcouncil.org/fibo/ontology/FND/Arrangements/Assessments/ValueAssessment
+  names: ActuarialValuation < value assessment
+  reason: An actuarial valuation estimates value, using assumptions specific to uncertain future obligations or
+    benefits.
+- class: https://veerla-ramrao.ai/ontology/finance#AdjustableInsuranceContract
+  broader: https://spec.edmcouncil.org/fibo/ontology/FBC/DebtAndEquities/Guaranty/InsurancePolicy
+  names: AdjustableInsuranceContract < insurance policy
+  reason: An adjustable insurance contract is an insurance policy; many policies have no adjustable terms.
+- class: https://spec.edmcouncil.org/fibo/ontology/BE/OwnershipAndControl/CorporateControl/Affiliate
+  broader: https://veerla-ramrao.ai/ontology/finance#RelatedParty
+  names: affiliate < RelatedParty
+  reason: An affiliate is related through control; a related party may instead be connected through influence or
+    family.
+- class: https://veerla-ramrao.ai/ontology/finance#AgencySecurity
+  broader: https://spec.edmcouncil.org/fibo/ontology/FBC/FinancialInstruments/FinancialInstruments/Security
+  names: AgencySecurity < security
+  reason: An agency security is a security issued or guaranteed by an agency; other securities have different issuers.
+- class: https://spec.edmcouncil.org/fibo/ontology/FBC/DebtAndEquities/Debt/Amortization
+  broader: https://veerla-ramrao.ai/ontology/finance#AmortizationProcess
+  names: amortization < AmortizationProcess
+  reason: Debt or cost reduction through periodic charges is amortization; amortization processes also allocate
+    costs over time.
+- class: https://spec.edmcouncil.org/fibo/ontology/FND/Arrangements/Assessments/AppraisedValue
+  broader: https://veerla-ramrao.ai/ontology/finance#FinancialEstimate
+  names: appraised value < FinancialEstimate
+  reason: An appraised value estimates an asset's monetary value; financial estimates also cover other financial
+    amounts.
+- class: https://spec.edmcouncil.org/fibo/ontology/FND/Utilities/Analytics/ArithmeticMean
+  broader: https://veerla-ramrao.ai/ontology/finance#WeightedAverage
+  names: arithmetic mean < WeightedAverage
+  reason: An arithmetic mean is an equal-weight average; unequal weighting yields weighted averages that are not
+    arithmetic means.
+- class: https://spec.edmcouncil.org/fibo/ontology/BE/OwnershipAndControl/Executives/ArticlesOfIncorporation
+  broader: https://veerla-ramrao.ai/ontology/finance#CorporateCharter
+  names: articles of incorporation < CorporateCharter
+  reason: Articles of incorporation establish a corporation; a corporate charter is broader and may take other forms.
+- class: https://veerla-ramrao.ai/ontology/finance#AssetValuation
+  broader: https://spec.edmcouncil.org/fibo/ontology/FND/Arrangements/Assessments/ValueAssessment
+  names: AssetValuation < value assessment
+  reason: Asset valuation assesses an asset's value; value assessment also covers things other than assets.
+- class: https://veerla-ramrao.ai/ontology/finance#AuditFee
+  broader: https://spec.edmcouncil.org/fibo/ontology/FBC/ProductsAndServices/ClientsAndAccounts/Fee
+  names: AuditFee < fee
+  reason: Every audit fee is a fee for services; many fees are not for audit services.
+- class: https://veerla-ramrao.ai/ontology/finance#AvailableForSaleSecurity
+  broader: https://spec.edmcouncil.org/fibo/ontology/FBC/FinancialInstruments/FinancialInstruments/Security
+  names: AvailableForSaleSecurity < security
+  reason: An available-for-sale security is a security; securities also include those not classified as available
+    for sale.
+- class: https://veerla-ramrao.ai/ontology/finance#BalancedFund
+  broader: https://veerla-ramrao.ai/ontology/domain-concepts#Fund
+  names: BalancedFund < Fund
+  reason: A balanced fund is an investment fund; Fund also covers funds without a balanced asset mix.
+- class: https://veerla-ramrao.ai/ontology/finance#BankingRegulator
+  broader: https://www.omg.org/spec/Commons/RegulatoryAgencies/RegulatoryAgency
+  names: BankingRegulator < regulatory agency
+  reason: Banking regulators are regulatory agencies; some regulatory agencies oversee matters other than banks.
+- class: https://spec.edmcouncil.org/fibo/ontology/SEC/Securities/NorthAmericanSecurities/USSecuritiesRestrictions/BlueSkyLaw
+  broader: https://veerla-ramrao.ai/ontology/finance#SecurityLaw
+  names: blue sky law < SecurityLaw
+  reason: A blue sky law is a state-level securities law; SecurityLaw covers securities laws generally.
+- class: https://spec.edmcouncil.org/fibo/ontology/BE/OwnershipAndControl/Executives/BoardOfDirectors
+  broader: https://veerla-ramrao.ai/ontology/finance#GoverningBoard
+  names: board of directors < GoverningBoard
+  reason: A board of directors is a governing board; governing boards can also take other organizational forms.
+- class: https://spec.edmcouncil.org/fibo/ontology/SEC/Debt/Bonds/BondInsurance
+  broader: https://veerla-ramrao.ai/ontology/finance#InsuranceContract
+  names: bond insurance < InsuranceContract
+  reason: Bond insurance is an insurance policy, hence an insurance contract; other insurance contracts cover different
+    risks.
+- class: https://veerla-ramrao.ai/ontology/finance#BusinessDisposition
+  broader: https://spec.edmcouncil.org/fibo/ontology/FND/ProductsAndServices/ProductsAndServices/TransactionEvent
+  names: BusinessDisposition < transaction event
+  reason: A business disposition transfers or disposes of business property; transaction events include transfers
+    of property or rights generally.
+- class: https://veerla-ramrao.ai/ontology/finance#CallOption
+  broader: https://spec.edmcouncil.org/fibo/ontology/FBC/FinancialInstruments/FinancialInstruments/Option
+  names: CallOption < option
+  reason: A call option permits purchase; B also includes options granting a privilege to sell.
+- class: https://spec.edmcouncil.org/fibo/ontology/FND/Accounting/AccountingEquity/CapitalSurplus
+  broader: https://veerla-ramrao.ai/ontology/finance#ContributedSurplus
+  names: capital surplus < ContributedSurplus
+  reason: Capital surplus is contributed capital above par; contributed surplus also covers certain other non-share-capital
+    equity transactions.
+- class: https://veerla-ramrao.ai/ontology/finance#CapitalInstrument
+  broader: https://veerla-ramrao.ai/ontology/domain-concepts#FinancialInstruments
+  names: CapitalInstrument < FinancialInstruments
+  reason: A capital instrument is a financial instrument; many financial instruments do not provide capital funding.
+- class: https://veerla-ramrao.ai/ontology/finance#CashEquivalent
+  broader: https://veerla-ramrao.ai/ontology/finance#CurrentAssets
+  names: CashEquivalent < Current assets
+  reason: Cash equivalents are short-term assets convertible to cash; current assets also include other assets.
+- class: https://veerla-ramrao.ai/ontology/finance#CashOutflow
+  broader: https://spec.edmcouncil.org/fibo/ontology/FND/Accounting/CashFlows/CashFlow
+  names: CashOutflow < cash flow
+  reason: Every cash outflow moves money from source to sink; cash flow also includes movements into an entity.
+- class: https://veerla-ramrao.ai/ontology/finance#CodeOfConduct
+  broader: https://veerla-ramrao.ai/ontology/domain-concepts#PolicyConcept
+  names: CodeOfConduct < PolicyConcept
+  reason: A code of conduct is a policy or governance standard; PolicyConcept also includes accounting policies
+    and other instruments.
+- class: https://veerla-ramrao.ai/ontology/finance#CollateralDependentLoan
+  broader: https://spec.edmcouncil.org/fibo/ontology/LOAN/LoansGeneral/Loans/SecuredLoan
+  names: CollateralDependentLoan < secured loan
+  reason: A collateral-dependent loan is secured by collateral; some secured loans are not substantially dependent
+    on collateral for repayment.
+- class: https://veerla-ramrao.ai/ontology/finance#CollateralizedMortgageObligation
+  broader: https://spec.edmcouncil.org/fibo/ontology/SEC/Debt/PoolBackedSecurities/PoolBackedSecurity
+  names: CollateralizedMortgageObligation < pool-backed security
+  reason: A CMO derives payments from a mortgage pool; pool-backed securities also include instruments backed by
+    other receivables.
+- class: https://veerla-ramrao.ai/ontology/finance#CommercialLoan
+  broader: https://veerla-ramrao.ai/ontology/domain-concepts#Loan
+  names: CommercialLoan < Loan
+  reason: A is a business-purpose loan; B also includes loans made for other purposes.
+- class: https://veerla-ramrao.ai/ontology/finance#CommercialMortgageBackedSecurity
+  broader: https://spec.edmcouncil.org/fibo/ontology/SEC/Debt/PoolBackedSecurities/PoolBackedSecurity
+  names: CommercialMortgageBackedSecurity < pool-backed security
+  reason: A commercial mortgage-backed security derives cash flow from pooled commercial mortgage loans; pool-backed
+    securities also use other receivables.
+- class: https://veerla-ramrao.ai/ontology/finance#CommercialRealEstate
+  broader: https://spec.edmcouncil.org/fibo/ontology/FND/Places/RealProperty/RealEstate
+  names: CommercialRealEstate < real estate
+  reason: Commercial real estate is real estate; real estate also includes mortgage interests and REIT shares.
+- class: https://veerla-ramrao.ai/ontology/finance#Committee
+  broader: https://www.omg.org/spec/Commons/Organizations/OrganizationalSubUnit
+  names: Committee < organisational sub-unit
+  reason: A committee is an organizational sub-unit; many other sub-units are not committees.
+- class: https://veerla-ramrao.ai/ontology/finance#CommodityDerivative
+  broader: https://veerla-ramrao.ai/ontology/domain-concepts#Derivative
+  names: CommodityDerivative < Derivative
+  reason: Commodity derivatives are derivatives; derivatives can be based on non-commodity prices, rates, or indexes.
+- class: https://veerla-ramrao.ai/ontology/finance#CommodityDerivative
+  broader: https://spec.edmcouncil.org/fibo/ontology/FBC/FinancialInstruments/FinancialInstruments/DerivativeInstrument
+  names: CommodityDerivative < derivative instrument
+  reason: Commodity derivatives derive value from commodities; derivative instruments can derive value from other
+    underlying assets.
+- class: https://veerla-ramrao.ai/ontology/finance#CompensationPolicy
+  broader: https://veerla-ramrao.ai/ontology/domain-concepts#PolicyConcept
+  names: CompensationPolicy < PolicyConcept
+  reason: A compensation policy is a kind of governance policy; PolicyConcept also covers rules and standards.
+- class: https://veerla-ramrao.ai/ontology/finance#ConsolidatedFinancialStatement
+  broader: https://veerla-ramrao.ai/ontology/domain-concepts#FinancialStatements
+  names: ConsolidatedFinancialStatement < FinancialStatements
+  reason: A consolidated financial statement is a financial statement; many financial statements are not consolidated.
+- class: https://veerla-ramrao.ai/ontology/finance#ConstructionInProgress
+  broader: https://veerla-ramrao.ai/ontology/finance#NoncurrentAssets
+  names: ConstructionInProgress < Non-current assets
+  reason: Construction in progress is a long-lived physical asset; non-current assets also include many other assets.
+- class: https://veerla-ramrao.ai/ontology/finance#ConstructionLoan
+  broader: https://veerla-ramrao.ai/ontology/domain-concepts#Loan
+  names: ConstructionLoan < Loan
+  reason: Every construction loan is a loan; many loans finance purposes other than construction.
+- class: https://veerla-ramrao.ai/ontology/finance#ConsumerBorrower
+  broader: https://spec.edmcouncil.org/fibo/ontology/FND/ProductsAndServices/ProductsAndServices/Consumer
+  names: ConsumerBorrower < consumer
+  reason: A consumer borrower obtains credit for personal use; consumers need not borrow.
+- class: https://veerla-ramrao.ai/ontology/finance#ConsumerLoan
+  broader: https://veerla-ramrao.ai/ontology/domain-concepts#Loan
+  names: ConsumerLoan < Loan
+  reason: A consumer loan is a loan; many loans are not for personal, family, or household purposes.
+- class: https://veerla-ramrao.ai/ontology/finance#ContingentLiability
+  broader: https://spec.edmcouncil.org/fibo/ontology/FND/Law/LegalCapacity/ContingentObligation
+  names: ContingentLiability < contingent obligation
+  reason: A contingent liability is a contingent obligation; contingent obligations can be duties other than liabilities.
+- class: https://veerla-ramrao.ai/ontology/finance#ContractTermination
+  broader: https://spec.edmcouncil.org/fibo/ontology/FBC/ProductsAndServices/FinancialProductsAndServices/ContractLifecycleEvent
+  names: ContractTermination < contract lifecycle event
+  reason: Contract termination is an event in an agreement's lifecycle; other lifecycle events are not terminations.
+- class: https://spec.edmcouncil.org/fibo/ontology/BE/OwnershipAndControl/CorporateControl/ControlledAffiliate
+  broader: https://veerla-ramrao.ai/ontology/finance#RelatedParty
+  names: controlled affiliate < RelatedParty
+  reason: A controlled affiliate is related through control; related parties also include other relationships.
+- class: https://veerla-ramrao.ai/ontology/finance#CoreDepositIntangible
+  broader: https://spec.edmcouncil.org/fibo/ontology/FND/OwnershipAndControl/Ownership/IntangibleAsset
+  names: CoreDepositIntangible < intangible asset
+  reason: A core deposit intangible is an identifiable, nonphysical asset.
+- class: https://spec.edmcouncil.org/fibo/ontology/SEC/Debt/Bonds/CorporateBond
+  broader: https://veerla-ramrao.ai/ontology/finance#CorporateDebtSecurity
+  names: corporate bond < CorporateDebtSecurity
+  reason: A corporate bond is a corporate debt security; corporate debt securities can also be non-bond instruments.
+- class: https://veerla-ramrao.ai/ontology/finance#CorporateDebtSecurity
+  broader: https://spec.edmcouncil.org/fibo/ontology/SEC/Debt/DebtInstruments/IssuedDebt
+  names: CorporateDebtSecurity < issued debt
+  reason: A corporate debt security is debt set out in a financial security; issued debt need not be corporate.
+- class: https://veerla-ramrao.ai/ontology/finance#Covenant
+  broader: https://spec.edmcouncil.org/fibo/ontology/FND/Agreements/Contracts/ContractualCommitment
+  names: Covenant < contractual commitment
+  reason: A covenant is a contractual commitment; contractual commitments also include promises not characterized
+    as covenants.
+- class: https://veerla-ramrao.ai/ontology/finance#CoveredFund
+  broader: https://veerla-ramrao.ai/ontology/domain-concepts#Fund
+  names: CoveredFund < Fund
+  reason: A covered investment fund is a fund; many funds are not within a particular regulatory scope.
+- class: https://spec.edmcouncil.org/fibo/ontology/FBC/DebtAndEquities/Debt/CreditEnhancementAgreement
+  broader: https://veerla-ramrao.ai/ontology/finance#CreditProtection
+  names: credit enhancement agreement < CreditProtection
+  reason: A collateral agreement mitigating counterparty credit risk is credit protection; other protection arrangements
+    need not govern collateral exchange.
+- class: https://veerla-ramrao.ai/ontology/finance#CreditDefault
+  broader: https://spec.edmcouncil.org/fibo/ontology/FBC/DebtAndEquities/CreditEvents/DefaultEvent
+  names: CreditDefault < default event
+  reason: Every debt default is a contractual-obligation default; defaults of non-debt obligations are also included
+    in B.
+- class: https://veerla-ramrao.ai/ontology/finance#CreditDefault
+  broader: https://spec.edmcouncil.org/fibo/ontology/FBC/DebtAndEquities/CreditEvents/ObligationDefault
+  names: CreditDefault < obligation default
+  reason: A concerns debt defaults; B also covers obligation-specific defaults involving obligations other than
+    debt.
+- class: https://veerla-ramrao.ai/ontology/finance#CreditDerivative
+  broader: https://veerla-ramrao.ai/ontology/domain-concepts#Derivative
+  names: CreditDerivative < Derivative
+  reason: A credit derivative is a derivative; derivatives can instead derive value from non-credit prices, rates,
+    or indices.
+- class: https://veerla-ramrao.ai/ontology/finance#CreditDerivative
+  broader: https://spec.edmcouncil.org/fibo/ontology/FBC/FinancialInstruments/FinancialInstruments/DerivativeInstrument
+  names: CreditDerivative < derivative instrument
+  reason: A credit derivative is a derivative instrument; derivative instruments can be based on non-credit underlyings.
+- class: https://veerla-ramrao.ai/ontology/finance#CreditRatingAgency
+  broader: https://spec.edmcouncil.org/fibo/ontology/FND/Arrangements/Ratings/RatingParty
+  names: CreditRatingAgency < rating party
+  reason: A credit rating agency is a party that develops ratings; rating parties also include other people or groups.
+- class: https://veerla-ramrao.ai/ontology/finance#CreditRatingScale
+  broader: https://spec.edmcouncil.org/fibo/ontology/FND/Arrangements/Ratings/RatingScale
+  names: CreditRatingScale < rating scale
+  reason: A credit-rating scale is a rating scale; rating scales also cover non-credit quality or ranking systems.
+- class: https://veerla-ramrao.ai/ontology/finance#CreditScore
+  broader: https://spec.edmcouncil.org/fibo/ontology/FND/Arrangements/Ratings/QuantitativeRatingScore
+  names: CreditScore < quantitative rating score
+  reason: A credit score is a numerical rating score; quantitative rating scores can assess matters other than borrower
+    creditworthiness.
+- class: https://veerla-ramrao.ai/ontology/finance#CurrentTaxExpense
+  broader: https://veerla-ramrao.ai/ontology/domain-concepts#IncomeTax
+  names: CurrentTaxExpense < IncomeTax
+  reason: Current-period tax expense is income tax; income tax also includes amounts outside the current-period
+    portion.
+- class: https://veerla-ramrao.ai/ontology/finance#CustomerRelationshipIntangible
+  broader: https://spec.edmcouncil.org/fibo/ontology/FND/OwnershipAndControl/Ownership/IntangibleAsset
+  names: CustomerRelationshipIntangible < intangible asset
+  reason: A customer relationship intangible is an identifiable, nonphysical asset.
+- class: https://spec.edmcouncil.org/fibo/ontology/BE/OwnershipAndControl/ControlParties/DeFactoControllingInterestParty
+  broader: https://veerla-ramrao.ai/ontology/finance#RelatedParty
+  names: de facto controlling interest party < RelatedParty
+  reason: A de facto controlling party is related through control; related parties need not exercise control.
+- class: https://veerla-ramrao.ai/ontology/finance#Debenture
+  broader: https://spec.edmcouncil.org/fibo/ontology/FBC/FinancialInstruments/FinancialInstruments/DebtInstrument
+  names: Debenture < debt instrument
+  reason: A debenture is a debt instrument; the broader class also includes other instruments and credit agreements.
+- class: https://veerla-ramrao.ai/ontology/finance#DebtCovenant
+  broader: https://spec.edmcouncil.org/fibo/ontology/FBC/DebtAndEquities/Debt/DebtTerms
+  names: DebtCovenant < debt terms
+  reason: A debt covenant is a condition in a debt arrangement; debt terms include other borrower and lender rights
+    and obligations.
+- class: https://veerla-ramrao.ai/ontology/finance#DebtMaturity
+  broader: https://spec.edmcouncil.org/fibo/ontology/FBC/ProductsAndServices/ClientsAndAccounts/PaymentDueDate
+  names: DebtMaturity < payment due date
+  reason: A debt maturity is a payment due date; payment due dates also cover installments and other balances.
+- class: https://veerla-ramrao.ai/ontology/finance#DebtService
+  broader: https://spec.edmcouncil.org/fibo/ontology/LOAN/LoansGeneral/Loans/IndividualPaymentTransaction
+  names: DebtService < individual payment transaction
+  reason: Debt-service payments are payments toward debt; B also includes debt-related fees and other amounts.
+- class: https://veerla-ramrao.ai/ontology/finance#DeferredTaxAssets
+  broader: https://veerla-ramrao.ai/ontology/finance#TaxAsset
+  names: Deferred tax assets < TaxAsset
+  reason: Deferred tax assets are future tax recoveries; tax assets also include refunds and credits.
+- class: https://veerla-ramrao.ai/ontology/finance#DeferredTaxLiabilities
+  broader: https://veerla-ramrao.ai/ontology/finance#TaxLiability
+  names: Deferred tax liabilities < TaxLiability
+  reason: Deferred tax liabilities are future tax obligations; some tax liabilities are not deferred income taxes.
+- class: https://spec.edmcouncil.org/fibo/ontology/FBC/ProductsAndServices/ClientsAndAccounts/DemandDepositAccount
+  broader: https://veerla-ramrao.ai/ontology/finance#DemandDeposit
+  names: demand deposit account < DemandDeposit
+  reason: A demand deposit account is payable on demand or short notice; demand deposits may also bear interest.
+- class: https://veerla-ramrao.ai/ontology/finance#DemandDeposit
+  broader: https://spec.edmcouncil.org/fibo/ontology/FBC/ProductsAndServices/ClientsAndAccounts/DepositAccount
+  names: DemandDeposit < deposit account
+  reason: A demand deposit is an account holding money at a depository institution; deposit accounts also include
+    other types.
+- class: https://spec.edmcouncil.org/fibo/ontology/FBC/FunctionalEntities/Markets/DesignatedContractMarket
+  broader: https://veerla-ramrao.ai/ontology/finance#Market
+  names: designated contract market < Market
+  reason: A designated contract market enables trading in specified contracts; A also includes markets for goods,
+    services, or other assets.
+- class: https://veerla-ramrao.ai/ontology/finance#DiscountedCashFlowMethod
+  broader: https://spec.edmcouncil.org/fibo/ontology/FND/Arrangements/Assessments/ValuationMethod
+  names: DiscountedCashFlowMethod < valuation method
+  reason: Discounted cash flow is a valuation method; other valuation methods use different approaches.
+- class: https://spec.edmcouncil.org/fibo/ontology/FBC/DebtAndEquities/CreditEvents/DistressedRatingsDowngrade
+  broader: https://veerla-ramrao.ai/ontology/finance#RatingDowngrade
+  names: distressed ratings downgrade < RatingDowngrade
+  reason: A distressed downgrade is limited to distressed debt levels; a rating downgrade need not be distressed.
+- class: https://spec.edmcouncil.org/fibo/ontology/FBC/DebtAndEquities/CreditEvents/Downgrade
+  broader: https://veerla-ramrao.ai/ontology/finance#RatingDowngrade
+  names: downgrade < RatingDowngrade
+  reason: A credit-rating downgrade is specific to credit ratings; a rating downgrade can concern other kinds of
+    ratings.
+- class: https://veerla-ramrao.ai/ontology/finance#EffectOfExchangeRatesOnCash
+  broader: https://veerla-ramrao.ai/ontology/finance#ForeignExchangeEffect
+  names: Effect of exchange rate changes on cash < ForeignExchangeEffect
+  reason: The cash effect is one outcome of exchange-rate changes; other such outcomes need not affect reported
+    cash.
+- class: https://spec.edmcouncil.org/fibo/ontology/IND/MarketIndices/BasketIndices/EquityIndex
+  broader: https://veerla-ramrao.ai/ontology/finance#MarketIndex
+  names: equity index < MarketIndex
+  reason: An equity index benchmarks equity instruments; market indices can measure other groups of market assets
+    or prices.
+- class: https://veerla-ramrao.ai/ontology/finance#EquityDerivative
+  broader: https://veerla-ramrao.ai/ontology/domain-concepts#Derivative
+  names: EquityDerivative < Derivative
+  reason: An equity derivative derives value from equity; derivatives can derive value from other prices, rates,
+    or indexes.
+- class: https://veerla-ramrao.ai/ontology/finance#EquityDerivative
+  broader: https://spec.edmcouncil.org/fibo/ontology/FBC/FinancialInstruments/FinancialInstruments/DerivativeInstrument
+  names: EquityDerivative < derivative instrument
+  reason: Equity derivatives derive value from equity; derivative instruments may instead derive value from other
+    underlying assets.
+- class: https://veerla-ramrao.ai/ontology/finance#EquitySecurity
+  broader: https://spec.edmcouncil.org/fibo/ontology/FBC/FinancialInstruments/FinancialInstruments/EquityInstrument
+  names: EquitySecurity < equity instrument
+  reason: Every A represents ownership in an entity; B also covers ownership in a pool of assets.
+- class: https://veerla-ramrao.ai/ontology/finance#EquityShare
+  broader: https://spec.edmcouncil.org/fibo/ontology/FBC/FinancialInstruments/FinancialInstruments/EquityInstrument
+  names: EquityShare < equity instrument
+  reason: An equity share is an equity instrument; equity instruments can represent interests beyond shares.
+- class: https://spec.edmcouncil.org/fibo/ontology/IND/ForeignExchange/ForeignExchange/ExchangeRateVolatility
+  broader: https://veerla-ramrao.ai/ontology/finance#EconomicVolatility
+  names: exchange rate volatility < EconomicVolatility
+  reason: Exchange-rate volatility measures fluctuation in one economic measure; economic volatility covers other
+    conditions and measures too.
+- class: https://veerla-ramrao.ai/ontology/finance#ExchangeTradedFund
+  broader: https://veerla-ramrao.ai/ontology/domain-concepts#Fund
+  names: ExchangeTradedFund < Fund
+  reason: Every exchange-traded fund is a fund, but mutual funds and pension funds need not be exchange-traded.
+- class: https://veerla-ramrao.ai/ontology/finance#ExpenseRisk
+  broader: https://veerla-ramrao.ai/ontology/intelligence-artifact#Risk
+  names: ExpenseRisk < Risk
+  reason: Expense risk is a potential adverse outcome; risks can involve many other adverse outcomes.
+- class: https://veerla-ramrao.ai/ontology/finance#FederalFundsRate
+  broader: https://spec.edmcouncil.org/fibo/ontology/IND/InterestRates/InterestRates/InterbankOfferedRate
+  names: FederalFundsRate < interbank offered rate
+  reason: The federal funds rate concerns banks lending reserve balances; interbank offered rates cover bank lending
+    more broadly.
+- class: https://veerla-ramrao.ai/ontology/finance#FederalFundsRate
+  broader: https://spec.edmcouncil.org/fibo/ontology/IND/InterestRates/InterestRates/InterbankRate
+  names: FederalFundsRate < interbank rate
+  reason: The federal funds rate is a short-term rate on loans between banks; interbank rates include other such
+    loans.
+- class: https://veerla-ramrao.ai/ontology/finance#FederalFundsRate
+  broader: https://spec.edmcouncil.org/fibo/ontology/IND/InterestRates/InterestRates/OvernightRate
+  names: FederalFundsRate < overnight rate
+  reason: The federal funds rate is an overnight interbank rate; overnight rates also include other short-term or
+    central-bank rates.
+- class: https://veerla-ramrao.ai/ontology/finance#FeeIncome
+  broader: https://spec.edmcouncil.org/fibo/ontology/FND/Accounting/AccountingEquity/Income
+  names: FeeIncome < income
+  reason: Fee income is income received from fees; income also comes from other sources.
+- class: https://spec.edmcouncil.org/fibo/ontology/FBC/FunctionalEntities/FinancialServicesEntities/FinancialInstitution
+  broader: https://veerla-ramrao.ai/ontology/finance#FinancialIntermediary
+  names: financial institution < FinancialIntermediary
+  reason: Financial institutions mediate funds, but intermediaries also include organizations that are not financial
+    institutions.
+- class: https://veerla-ramrao.ai/ontology/finance#FinancialCovenant
+  broader: https://spec.edmcouncil.org/fibo/ontology/FND/Agreements/Contracts/ContractualCommitment
+  names: FinancialCovenant < contractual commitment
+  reason: Every financial covenant promises financial conditions or limits; contractual commitments also cover other
+    duties.
+- class: https://veerla-ramrao.ai/ontology/finance#FinancialGuarantee
+  broader: https://spec.edmcouncil.org/fibo/ontology/FBC/DebtAndEquities/Guaranty/Guaranty
+  names: FinancialGuarantee < guaranty
+  reason: Every financial guarantee assures a financial obligation on default; a guaranty can also assure nonfinancial
+    performance.
+- class: https://veerla-ramrao.ai/ontology/finance#FinancialRollforward
+  broader: https://spec.edmcouncil.org/fibo/ontology/FND/Arrangements/Documents/FinancialRecord
+  names: FinancialRollforward < financial record
+  reason: A financial rollforward is a record of financial information, specifically a table reconciling balances.
+- class: https://veerla-ramrao.ai/ontology/finance#FiscalYear
+  broader: https://spec.edmcouncil.org/fibo/ontology/FND/DatesAndTimes/FinancialDates/CalendarPeriod
+  names: FiscalYear < calendar period
+  reason: A fiscal year is a calendar interval, while calendar periods also include shorter segments such as quarters.
+- class: https://veerla-ramrao.ai/ontology/finance#FiscalYear
+  broader: https://veerla-ramrao.ai/ontology/domain-concepts#TimePeriod
+  names: FiscalYear < TimePeriod
+  reason: Every fiscal year is a bounded time interval, while time periods also include quarters and other spans.
+- class: https://spec.edmcouncil.org/fibo/ontology/SEC/Debt/DebtInstruments/FixedIncomeSecurity
+  broader: https://veerla-ramrao.ai/ontology/finance#DebtSecurity
+  names: fixed income security < DebtSecurity
+  reason: A fixed income security is a tradable debt instrument; debt securities need not provide fixed periodic
+    returns.
+- class: https://spec.edmcouncil.org/fibo/ontology/SEC/Debt/DebtInstruments/FixedIncomeSecurity
+  broader: https://veerla-ramrao.ai/ontology/finance#FixedIncomeInstrument
+  names: fixed income security < FixedIncomeInstrument
+  reason: A tradable fixed-payment debt security fits A; A also covers nontradable instruments with other specified
+    payment terms.
+- class: https://spec.edmcouncil.org/fibo/ontology/SEC/Debt/DebtInstruments/FixedIncomeSecurity
+  broader: https://veerla-ramrao.ai/ontology/finance#FixedIncomeInvestment
+  names: fixed income security < FixedIncomeInvestment
+  reason: A fixed income security is a tradable debt investment; FixedIncomeInvestment also covers non-security
+    investments with contractual payments.
+- class: https://veerla-ramrao.ai/ontology/finance#ForeignExchangeDerivative
+  broader: https://veerla-ramrao.ai/ontology/domain-concepts#Derivative
+  names: ForeignExchangeDerivative < Derivative
+  reason: ForeignExchangeDerivative depends on exchange rates; Derivative includes contracts based on any underlying
+    price, rate, or index.
+- class: https://spec.edmcouncil.org/fibo/ontology/FBC/FinancialInstruments/FinancialInstruments/Future
+  broader: https://veerla-ramrao.ai/ontology/finance#ForwardContract
+  names: future < ForwardContract
+  reason: A future obligates a later exchange under agreed terms; forward contracts also include other future-settlement
+    contracts.
+- class: https://veerla-ramrao.ai/ontology/finance#FuturesContract
+  broader: https://veerla-ramrao.ai/ontology/domain-concepts#Derivative
+  names: FuturesContract < Derivative
+  reason: Futures contracts are derivatives; derivatives also include options and swaps.
+- class: https://veerla-ramrao.ai/ontology/finance#FuturesContract
+  broader: https://spec.edmcouncil.org/fibo/ontology/FBC/FinancialInstruments/FinancialInstruments/Future
+  names: FuturesContract < future
+  reason: Futures contracts are standardized; the defined future does not require standardization.
+- class: https://spec.edmcouncil.org/fibo/ontology/SEC/Debt/Bonds/GovernmentBond
+  broader: https://veerla-ramrao.ai/ontology/finance#GovernmentSecurity
+  names: government bond < GovernmentSecurity
+  reason: A government bond is a government security; government securities also include other debt instruments.
+- class: https://spec.edmcouncil.org/fibo/ontology/SEC/Debt/Bonds/GovernmentIssuedDebtSecurity
+  broader: https://veerla-ramrao.ai/ontology/finance#GovernmentSecurity
+  names: government issued debt security < GovernmentSecurity
+  reason: Government-issued debt securities are government securities; the latter may cover a broader range of instruments.
+- class: https://veerla-ramrao.ai/ontology/finance#GovernmentSponsoredEnterprise
+  broader: https://spec.edmcouncil.org/fibo/ontology/IND/EconomicIndicators/EconomicIndicators/Enterprise
+  names: GovernmentSponsoredEnterprise < enterprise
+  reason: A government-sponsored enterprise conducts commercial or financial activities; enterprises include those
+    without government sponsorship.
+- class: https://veerla-ramrao.ai/ontology/finance#GuaranteedAnnuitizationOption
+  broader: https://spec.edmcouncil.org/fibo/ontology/FND/Law/LegalCapacity/ContractualOption
+  names: GuaranteedAnnuitizationOption < contractual option
+  reason: Every guaranteed annuitization option is an exercisable contractual right; some contractual options concern
+    unrelated rights.
+- class: https://veerla-ramrao.ai/ontology/finance#HedgeFund
+  broader: https://veerla-ramrao.ai/ontology/domain-concepts#Fund
+  names: HedgeFund < Fund
+  reason: Every hedge fund pools investment capital; mutual funds, ETFs, and pension funds need not be hedge funds.
+- class: https://veerla-ramrao.ai/ontology/finance#HedgeFund
+  broader: https://spec.edmcouncil.org/fibo/ontology/SEC/Securities/Pools/PooledFund
+  names: HedgeFund < pooled fund
+  reason: Hedge funds pool investor capital; pooled funds also include pools without hedge-fund strategies.
+- class: https://veerla-ramrao.ai/ontology/finance#HeldToMaturitySecurity
+  broader: https://spec.edmcouncil.org/fibo/ontology/SEC/Debt/DebtInstruments/TradableDebtInstrument
+  names: HeldToMaturitySecurity < tradable debt instrument
+  reason: A held-to-maturity debt security is a tradable debt instrument; many such instruments are not held to
+    maturity.
+- class: https://spec.edmcouncil.org/fibo/ontology/IND/Indicators/Indicators/HistoricalPriceVolatility
+  broader: https://veerla-ramrao.ai/ontology/finance#MarketVolatility
+  names: historical price volatility < MarketVolatility
+  reason: Historical price volatility concerns past price ranges; market volatility also covers other market fluctuations.
+- class: https://veerla-ramrao.ai/ontology/finance#HomeEquityLoan
+  broader: https://spec.edmcouncil.org/fibo/ontology/LOAN/LoansGeneral/Loans/SecuredLoan
+  names: HomeEquityLoan < secured loan
+  reason: A home equity loan is secured by home ownership interest; secured loans can use other collateral or guarantees.
+- class: https://spec.edmcouncil.org/fibo/ontology/IND/Indicators/Indicators/ImpliedPriceVolatility
+  broader: https://veerla-ramrao.ai/ontology/finance#EconomicVolatility
+  names: implied price volatility < EconomicVolatility
+  reason: Implied price volatility measures expected fluctuations in a stock or index, a specific economic measure.
+- class: https://spec.edmcouncil.org/fibo/ontology/IND/Indicators/Indicators/ImpliedPriceVolatility
+  broader: https://veerla-ramrao.ai/ontology/finance#MarketVolatility
+  names: implied price volatility < MarketVolatility
+  reason: Implied price volatility forecasts fluctuations for an underlying stock or index; market volatility also
+    includes other measures.
+- class: https://veerla-ramrao.ai/ontology/finance#IncomeTaxBenefitOrExpense
+  broader: https://veerla-ramrao.ai/ontology/finance#IncomeStatementItem
+  names: IncomeTaxBenefitOrExpense < Income statement item
+  reason: An income tax benefit or expense for a period is an income statement item; other items are not tax amounts.
+- class: https://veerla-ramrao.ai/ontology/finance#IncrementalBorrowingRate
+  broader: https://spec.edmcouncil.org/fibo/ontology/FND/Accounting/CurrencyAmount/InterestRate
+  names: IncrementalBorrowingRate < interest rate
+  reason: An incremental borrowing rate is a rate charged for borrowing; interest rates also include rates for other
+    uses of assets.
+- class: https://spec.edmcouncil.org/fibo/ontology/FBC/DebtAndEquities/Guaranty/InsurancePolicy
+  broader: https://veerla-ramrao.ai/ontology/finance#InsuranceContract
+  names: insurance policy < InsuranceContract
+  reason: Every insurance policy is an insurance contract; an insurance contract need not be a policy.
+- class: https://veerla-ramrao.ai/ontology/finance#InsuranceAcquisitionExpense
+  broader: https://veerla-ramrao.ai/ontology/domain-concepts#Expense
+  names: InsuranceAcquisitionExpense < Expense
+  reason: Insurance acquisition expense is a cost recognized for a period, specifically for obtaining insurance
+    contracts.
+- class: https://veerla-ramrao.ai/ontology/finance#InsuranceProduct
+  broader: https://spec.edmcouncil.org/fibo/ontology/FBC/ProductsAndServices/FinancialProductsAndServices/FinancialProduct
+  names: InsuranceProduct < financial product
+  reason: An insurance product is a financial product providing protection against specified risks.
+- class: https://spec.edmcouncil.org/fibo/ontology/FBC/FunctionalEntities/NorthAmericanEntities/USFinancialServicesEntities/InsuredStateBranchOfForeignBankingOrganization
+  broader: https://veerla-ramrao.ai/ontology/finance#InsuredDepositoryInstitution
+  names: insured state branch of foreign banking organization < InsuredDepositoryInstitution
+  reason: An insured deposit-taking state branch is a kind of insured depository institution.
+- class: https://veerla-ramrao.ai/ontology/finance#InterestExpense
+  broader: https://veerla-ramrao.ai/ontology/finance#FinancialExpense
+  names: Interest expense < FinancialExpense
+  reason: Interest expense is a financial expense; financial expenses also include other financing costs.
+- class: https://veerla-ramrao.ai/ontology/finance#InterestExpense
+  broader: https://veerla-ramrao.ai/ontology/finance#FinancingCost
+  names: Interest expense < FinancingCost
+  reason: Interest expense is a financing cost; financing costs also include borrowing fees not classified as interest
+    expense.
+- class: https://veerla-ramrao.ai/ontology/finance#InterestExpense
+  broader: https://veerla-ramrao.ai/ontology/finance#FundingCost
+  names: Interest expense < FundingCost
+  reason: Interest expense is a funding cost, while funding costs also include other financing charges.
+- class: https://spec.edmcouncil.org/fibo/ontology/IND/InterestRates/InterestRates/InterestRateBenchmark
+  broader: https://veerla-ramrao.ai/ontology/finance#FinancialBenchmark
+  names: interest rate benchmark < FinancialBenchmark
+  reason: Interest rate benchmarks are financial reference values; financial benchmarks also cover other values.
+- class: https://veerla-ramrao.ai/ontology/finance#InterestBearingDeposit
+  broader: https://spec.edmcouncil.org/fibo/ontology/FBC/ProductsAndServices/ClientsAndAccounts/DepositAccount
+  names: InterestBearingDeposit < deposit account
+  reason: An interest-bearing deposit is a deposit account that earns interest.
+- class: https://veerla-ramrao.ai/ontology/finance#InterestRateFuture
+  broader: https://veerla-ramrao.ai/ontology/domain-concepts#Derivative
+  names: InterestRateFuture < Derivative
+  reason: An interest-rate future is a derivative; derivatives also include options and swaps.
+- class: https://spec.edmcouncil.org/fibo/ontology/FBC/FinancialInstruments/InstrumentPricing/InternalRateOfReturn
+  broader: https://veerla-ramrao.ai/ontology/finance#DiscountRate
+  names: internal rate of return < DiscountRate
+  reason: Every IRR is a discount rate, but many discount rates do not produce zero NPV.
+- class: https://spec.edmcouncil.org/fibo/ontology/FBC/FunctionalEntities/FinancialServicesEntities/InvestmentBank
+  broader: https://veerla-ramrao.ai/ontology/finance#FinancialIntermediary
+  names: investment bank < FinancialIntermediary
+  reason: Investment banks act as intermediaries; other financial intermediaries need not be investment banks.
+- class: https://veerla-ramrao.ai/ontology/finance#InvestmentContractLiability
+  broader: https://spec.edmcouncil.org/fibo/ontology/FND/Law/LegalCapacity/ContractualObligation
+  names: InvestmentContractLiability < contractual obligation
+  reason: An investment contract liability is an obligation arising under a contract; contractual obligations also
+    arise under other contracts.
+- class: https://veerla-ramrao.ai/ontology/finance#InvestmentGradeRating
+  broader: https://spec.edmcouncil.org/fibo/ontology/FND/Arrangements/Ratings/RatingScore
+  names: InvestmentGradeRating < rating score
+  reason: An investment-grade rating is a rating score; rating scores can represent other classifications.
+- class: https://veerla-ramrao.ai/ontology/finance#InvestmentManagementFirm
+  broader: https://spec.edmcouncil.org/fibo/ontology/FBC/FunctionalEntities/EuropeanEntities/EUFinancialServicesEntities/InvestmentFirm
+  names: InvestmentManagementFirm < investment firm
+  reason: A firm managing investments for clients provides investment services; investment firms provide a broader
+    range of services.
+- class: https://veerla-ramrao.ai/ontology/finance#InvestmentProperty
+  broader: https://spec.edmcouncil.org/fibo/ontology/FND/Places/RealProperty/RealEstate
+  names: InvestmentProperty < real estate
+  reason: Investment property is real estate; real estate also includes mortgage interests and qualified REIT shares.
+- class: https://spec.edmcouncil.org/fibo/ontology/BE/OwnershipAndControl/OwnershipParties/InvestorContract
+  broader: https://veerla-ramrao.ai/ontology/finance#InvestmentAgreement
+  names: investor contract < InvestmentAgreement
+  reason: An investor contract sets investment terms; investment agreements also cover other arrangements for making
+    or managing investments.
+- class: https://spec.edmcouncil.org/fibo/ontology/BE/OwnershipAndControl/OwnershipParties/InvestorContract
+  broader: https://veerla-ramrao.ai/ontology/finance#InvestmentContract
+  names: investor contract < InvestmentContract
+  reason: An investor contract is an investment contract, while investment contracts need not concern an investor
+    investing in an entity.
+- class: https://veerla-ramrao.ai/ontology/finance#JuniorSubordinatedDebenture
+  broader: https://spec.edmcouncil.org/fibo/ontology/SEC/Debt/DebtInstruments/IssuedDebt
+  names: JuniorSubordinatedDebenture < issued debt
+  reason: A junior subordinated debenture is issued debt; issued debt also includes instruments with other seniority.
+- class: https://veerla-ramrao.ai/ontology/finance#LandAsset
+  broader: https://veerla-ramrao.ai/ontology/domain-concepts#Asset
+  names: LandAsset < Asset
+  reason: Land held as an asset is an asset; assets also include receivables, patents, and other resources.
+- class: https://veerla-ramrao.ai/ontology/finance#LandAsset
+  broader: https://spec.edmcouncil.org/fibo/ontology/FND/Accounting/AccountingEquity/PhysicalAsset
+  names: LandAsset < physical asset
+  reason: Land is tangible and material; physical assets also include equipment and inventory.
+- class: https://veerla-ramrao.ai/ontology/finance#LandUseRight
+  broader: https://spec.edmcouncil.org/fibo/ontology/FND/Law/LegalCapacity/LegalRight
+  names: LandUseRight < legal right
+  reason: Every land-use right is a legal right, but legal rights include rights unrelated to land use.
+- class: https://veerla-ramrao.ai/ontology/finance#LeaseLiabilities
+  broader: https://veerla-ramrao.ai/ontology/finance#FinancialLiability
+  names: Lease liabilities < FinancialLiability
+  reason: Lease liabilities are obligations to make remaining lease payments; financial liabilities also include
+    other obligations.
+- class: https://veerla-ramrao.ai/ontology/finance#LeaseExtensionOption
+  broader: https://spec.edmcouncil.org/fibo/ontology/FND/Law/LegalCapacity/ContractualOption
+  names: LeaseExtensionOption < contractual option
+  reason: A lease extension option is a contractual option; contractual options also cover rights other than extending
+    a lease.
+- class: https://veerla-ramrao.ai/ontology/finance#LifeInsurer
+  broader: https://spec.edmcouncil.org/fibo/ontology/FBC/FunctionalEntities/FinancialServicesEntities/InsuranceCompany
+  names: LifeInsurer < insurance company
+  reason: A life insurer is an insurance company; insurance companies also insure risks unrelated to human life.
+- class: https://veerla-ramrao.ai/ontology/finance#LoanBalance
+  broader: https://veerla-ramrao.ai/ontology/domain-concepts#DebtBalance
+  names: LoanBalance < DebtBalance
+  reason: A loan balance is debt outstanding; debt balance also includes non-loan debt such as bonds.
+- class: https://veerla-ramrao.ai/ontology/finance#LoanCovenant
+  broader: https://spec.edmcouncil.org/fibo/ontology/FBC/DebtAndEquities/Debt/DebtTerms
+  names: LoanCovenant < debt terms
+  reason: A loan covenant is a loan-agreement condition; debt terms also include other rights and obligations.
+- class: https://veerla-ramrao.ai/ontology/finance#LoanPrincipal
+  broader: https://spec.edmcouncil.org/fibo/ontology/FBC/DebtAndEquities/Debt/Principal
+  names: LoanPrincipal < principal
+  reason: Loan principal is principal for a loan; principal also covers other debt and investments.
+- class: https://veerla-ramrao.ai/ontology/finance#LongevityRisk
+  broader: https://veerla-ramrao.ai/ontology/intelligence-artifact#Risk
+  names: LongevityRisk < Risk
+  reason: Longevity risk is a potential adverse outcome; risks also include many other adverse outcomes.
+- class: https://veerla-ramrao.ai/ontology/finance#ManagementDiscussionAndAnalysis
+  broader: https://veerla-ramrao.ai/ontology/domain-concepts#ReportingDocument
+  names: ManagementDiscussionAndAnalysis < ReportingDocument
+  reason: An MD&A is a formal document reporting finances; reporting documents also include statements and audit
+    reports.
+- class: https://veerla-ramrao.ai/ontology/finance#MarketApproach
+  broader: https://spec.edmcouncil.org/fibo/ontology/FND/Arrangements/Assessments/ValuationMethod
+  names: MarketApproach < valuation method
+  reason: A market approach is one valuation method; valuation methods can use other approaches.
+- class: https://veerla-ramrao.ai/ontology/finance#MarketVolatility
+  broader: https://spec.edmcouncil.org/fibo/ontology/IND/Indicators/Indicators/Volatility
+  names: MarketVolatility < volatility
+  reason: Market volatility measures market-price or return fluctuations, a subset of dispersion in random variables.
+- class: https://veerla-ramrao.ai/ontology/finance#MarkToMarket
+  broader: https://spec.edmcouncil.org/fibo/ontology/FND/Arrangements/Assessments/ValuationMethod
+  names: MarkToMarket < valuation method
+  reason: Mark-to-market is one valuation method; valuation methods also include other approaches.
+- class: https://spec.edmcouncil.org/fibo/ontology/SEC/Debt/TradedShortTermDebt/MoneyMarketInstrument
+  broader: https://veerla-ramrao.ai/ontology/finance#ShortTermSecurity
+  names: money market instrument < ShortTermSecurity
+  reason: Every money market instrument is short-term, but short-term securities can include non-debt instruments.
+- class: https://veerla-ramrao.ai/ontology/finance#MoneyMarketDeposit
+  broader: https://spec.edmcouncil.org/fibo/ontology/FBC/ProductsAndServices/ClientsAndAccounts/DepositAccount
+  names: MoneyMarketDeposit < deposit account
+  reason: Every money market deposit is a deposit account; some deposit accounts are not money market deposits.
+- class: https://veerla-ramrao.ai/ontology/finance#MorbidityRisk
+  broader: https://veerla-ramrao.ai/ontology/intelligence-artifact#Risk
+  names: MorbidityRisk < Risk
+  reason: Morbidity risk is a potential adverse outcome involving illness or disability; risk also includes other
+    adverse outcomes.
+- class: https://veerla-ramrao.ai/ontology/finance#MortgageBackedSecurity
+  broader: https://spec.edmcouncil.org/fibo/ontology/SEC/Debt/PoolBackedSecurities/PoolBackedSecurity
+  names: MortgageBackedSecurity < pool-backed security
+  reason: Mortgage-backed securities use mortgage pools; pool-backed securities may also use other receivables.
+- class: https://veerla-ramrao.ai/ontology/finance#MortgageLoan
+  broader: https://veerla-ramrao.ai/ontology/domain-concepts#Loan
+  names: MortgageLoan < Loan
+  reason: A mortgage loan is a loan; loans also include those not secured by real property.
+- class: https://veerla-ramrao.ai/ontology/finance#MortgageLoan
+  broader: https://spec.edmcouncil.org/fibo/ontology/LOAN/LoansGeneral/Loans/SecuredLoan
+  names: MortgageLoan < secured loan
+  reason: A mortgage loan is secured by real property; secured loans also include loans secured by other collateral
+    or guarantees.
+- class: https://veerla-ramrao.ai/ontology/finance#MortgagePrepayment
+  broader: https://spec.edmcouncil.org/fibo/ontology/FBC/DebtAndEquities/Debt/PrincipalPayment
+  names: MortgagePrepayment < principal payment
+  reason: A mortgage prepayment is a principal payment; principal payments also include scheduled payments and other
+    debts.
+- class: https://veerla-ramrao.ai/ontology/finance#MutualFund
+  broader: https://veerla-ramrao.ai/ontology/domain-concepts#Fund
+  names: MutualFund < Fund
+  reason: A mutual fund is a pooled investment vehicle; Fund also includes ETFs and pension funds.
+- class: https://veerla-ramrao.ai/ontology/finance#NonFinancialRisk
+  broader: https://veerla-ramrao.ai/ontology/intelligence-artifact#Risk
+  names: NonFinancialRisk < Risk
+  reason: Nonfinancial risk is a potential adverse outcome; risks also include financial risks.
+- class: https://veerla-ramrao.ai/ontology/finance#NoninterestIncome
+  broader: https://spec.edmcouncil.org/fibo/ontology/FND/Accounting/AccountingEquity/Income
+  names: NoninterestIncome < income
+  reason: Noninterest income is revenue from noninterest sources; income also includes other revenue.
+- class: https://spec.edmcouncil.org/fibo/ontology/FBC/DebtAndEquities/CreditEvents/ObligationAcceleration
+  broader: https://veerla-ramrao.ai/ontology/finance#DebtAcceleration
+  names: obligation acceleration < DebtAcceleration
+  reason: Obligation acceleration makes obligations immediately due after a credit event; debt acceleration also
+    covers other causes.
+- class: https://spec.edmcouncil.org/fibo/ontology/FBC/FinancialInstruments/FinancialInstruments/Option
+  broader: https://veerla-ramrao.ai/ontology/finance#OptionContract
+  names: option < OptionContract
+  reason: A derivative option grants a choice to buy or sell an asset; an option contract can grant other transaction
+    choices.
+- class: https://veerla-ramrao.ai/ontology/finance#OrganizationalSegment
+  broader: https://www.omg.org/spec/Commons/Organizations/OrganizationalSubUnit
+  names: OrganizationalSegment < organisational sub-unit
+  reason: An organizational segment is a sub-unit identified for specific purposes; other sub-units may not be segments.
+- class: https://veerla-ramrao.ai/ontology/finance#OtherIncome
+  broader: https://spec.edmcouncil.org/fibo/ontology/FND/Accounting/AccountingEquity/Income
+  names: OtherIncome < income
+  reason: Other income is income; income also includes amounts not separately reported from main revenue.
+- class: https://veerla-ramrao.ai/ontology/finance#OtherIncome
+  broader: https://veerla-ramrao.ai/ontology/finance#IncomeStatementItem
+  names: OtherIncome < Income statement item
+  reason: Other income is reported as an income statement item; that item also includes many other categories.
+- class: https://veerla-ramrao.ai/ontology/finance#OtherRealEstateOwned
+  broader: https://spec.edmcouncil.org/fibo/ontology/FBC/ProductsAndServices/FinancialProductsAndServices/Holding
+  names: OtherRealEstateOwned < holding
+  reason: Other real estate owned is property held by a lender; holding also covers personal property and other
+    real estate.
+- class: https://veerla-ramrao.ai/ontology/finance#OtherRealEstateOwned
+  broader: https://spec.edmcouncil.org/fibo/ontology/FND/Places/RealProperty/RealEstate
+  names: OtherRealEstateOwned < real estate
+  reason: Lender-held real estate acquired through foreclosure is real estate; the broader class includes other
+    property interests.
+- class: https://veerla-ramrao.ai/ontology/finance#OverTheCounterDerivative
+  broader: https://veerla-ramrao.ai/ontology/domain-concepts#Derivative
+  names: OverTheCounterDerivative < Derivative
+  reason: An OTC derivative is a derivative contract; derivatives also trade on organized exchanges.
+- class: https://veerla-ramrao.ai/ontology/finance#OwnCreditRisk
+  broader: https://veerla-ramrao.ai/ontology/domain-concepts#FinancialRisk
+  names: OwnCreditRisk < FinancialRisk
+  reason: Own credit risk is a way finances can be harmed; financial risks include other forms of harm.
+- class: https://veerla-ramrao.ai/ontology/finance#PensionExpense
+  broader: https://veerla-ramrao.ai/ontology/domain-concepts#Expense
+  names: PensionExpense < Expense
+  reason: Pension expense is a cost recognized for a period; expenses also include many non-pension costs.
+- class: https://veerla-ramrao.ai/ontology/finance#PensionFund
+  broader: https://veerla-ramrao.ai/ontology/domain-concepts#Fund
+  names: PensionFund < Fund
+  reason: A pension fund is a pooled investment vehicle; funds also include mutual funds and ETFs.
+- class: https://veerla-ramrao.ai/ontology/finance#PerformanceGuarantee
+  broader: https://spec.edmcouncil.org/fibo/ontology/FBC/DebtAndEquities/Guaranty/Guaranty
+  names: PerformanceGuarantee < guaranty
+  reason: A performance guarantee is an assurance commitment; a guaranty can assure obligations beyond performance
+    guarantees.
+- class: https://veerla-ramrao.ai/ontology/finance#PerformanceObligation
+  broader: https://spec.edmcouncil.org/fibo/ontology/FND/Agreements/Contracts/ContractualCommitment
+  names: PerformanceObligation < contractual commitment
+  reason: A performance obligation promises goods or services; contractual commitments also cover other promises
+    and duties.
+- class: https://veerla-ramrao.ai/ontology/finance#PolicyholderOption
+  broader: https://spec.edmcouncil.org/fibo/ontology/FND/Law/LegalCapacity/ContractualRight
+  names: PolicyholderOption < contractual right
+  reason: Every policyholder option is a right under an insurance contract; other contractual rights are broader.
+- class: https://veerla-ramrao.ai/ontology/finance#PremisesAndEquipment
+  broader: https://spec.edmcouncil.org/fibo/ontology/FND/Accounting/AccountingEquity/PhysicalAsset
+  names: PremisesAndEquipment < physical asset
+  reason: Premises and equipment are physical assets; physical assets also include items such as inventory.
+- class: https://spec.edmcouncil.org/fibo/ontology/IND/Indicators/Indicators/PriceVolatility
+  broader: https://veerla-ramrao.ai/ontology/finance#EconomicVolatility
+  names: price volatility < EconomicVolatility
+  reason: Price volatility is a specific measure of fluctuation in pricing, whereas economic volatility also covers
+    other economic conditions and measures.
+- class: https://spec.edmcouncil.org/fibo/ontology/IND/Indicators/Indicators/PriceVolatility
+  broader: https://veerla-ramrao.ai/ontology/finance#MarketVolatility
+  names: price volatility < MarketVolatility
+  reason: Price volatility is limited to pricing; market volatility also covers fluctuations in returns.
+- class: https://veerla-ramrao.ai/ontology/finance#PrivateEquityFund
+  broader: https://veerla-ramrao.ai/ontology/domain-concepts#Fund
+  names: PrivateEquityFund < Fund
+  reason: A private equity fund is a pooled investment vehicle; funds also include vehicles focused on other investments.
+- class: https://veerla-ramrao.ai/ontology/finance#ProductionCost
+  broader: https://veerla-ramrao.ai/ontology/domain-concepts#Cost
+  names: ProductionCost < Cost
+  reason: Production costs are costs incurred to produce goods or services; costs may also arise from delivery.
+- class: https://veerla-ramrao.ai/ontology/finance#ProfessionalFee
+  broader: https://spec.edmcouncil.org/fibo/ontology/FBC/ProductsAndServices/ClientsAndAccounts/Fee
+  names: ProfessionalFee < fee
+  reason: Every professional fee is a charge for services; fees may cover nonprofessional services.
+- class: https://veerla-ramrao.ai/ontology/finance#PublicEquity
+  broader: https://spec.edmcouncil.org/fibo/ontology/BE/OwnershipAndControl/OwnershipParties/InvestmentEquity
+  names: PublicEquity < investment equity
+  reason: Public equity is an ownership investment; investment equity also includes interests that are not publicly
+    traded.
+- class: https://veerla-ramrao.ai/ontology/finance#PutOption
+  broader: https://spec.edmcouncil.org/fibo/ontology/FND/Law/LegalCapacity/ContractualOption
+  names: PutOption < contractual option
+  reason: A put option is a contractual option; some contractual options concern extensions or other rights, not
+    selling assets.
+- class: https://veerla-ramrao.ai/ontology/finance#PutOption
+  broader: https://spec.edmcouncil.org/fibo/ontology/FBC/FinancialInstruments/FinancialInstruments/Option
+  names: PutOption < option
+  reason: Every put option grants a right to sell; options also include rights to purchase.
+- class: https://spec.edmcouncil.org/fibo/ontology/FND/Places/RealProperty/RealPropertyAppraisal
+  broader: https://veerla-ramrao.ai/ontology/finance#PropertyAppraisal
+  names: real property appraisal < PropertyAppraisal
+  reason: Real property appraisal concerns real property; property appraisal can also concern other kinds of property.
+- class: https://veerla-ramrao.ai/ontology/finance#RealEstateAsset
+  broader: https://spec.edmcouncil.org/fibo/ontology/FND/Places/RealProperty/RealEstate
+  names: RealEstateAsset < real estate
+  reason: Real estate assets include land, buildings, or property interests; real estate also includes mortgage
+    interests and REIT shares.
+- class: https://spec.edmcouncil.org/fibo/ontology/SEC/Debt/DebtInstruments/RedemptionEvent
+  broader: https://veerla-ramrao.ai/ontology/finance#Redemption
+  names: redemption event < Redemption
+  reason: A redemption event concerns specified securities or fund units; redemption transactions can settle other
+    instruments or obligations.
+- class: https://spec.edmcouncil.org/fibo/ontology/SEC/Debt/Bonds/RedemptionPayment
+  broader: https://veerla-ramrao.ai/ontology/finance#DebtRedemption
+  names: redemption payment < DebtRedemption
+  reason: Bond principal redemption payments are debt redemptions; debt redemptions need not involve bond principal
+    payments.
+- class: https://spec.edmcouncil.org/fibo/ontology/SEC/Debt/Bonds/RedemptionPayment
+  broader: https://veerla-ramrao.ai/ontology/finance#Redemption
+  names: redemption payment < Redemption
+  reason: A redemption payment repays bond principal; a redemption can settle other instruments or obligations.
+- class: https://spec.edmcouncil.org/fibo/ontology/SEC/Debt/Bonds/RedemptionPayment
+  broader: https://veerla-ramrao.ai/ontology/finance#Repayment
+  names: redemption payment < Repayment
+  reason: A redemption payment repays bond principal; repayment also includes payments that are not bond redemptions.
+- class: https://spec.edmcouncil.org/fibo/ontology/FBC/FunctionalEntities/FinancialServicesEntities/RegisteredInvestmentAdvisor
+  broader: https://veerla-ramrao.ai/ontology/finance#InvestmentAdviser
+  names: registered investment advisor < InvestmentAdviser
+  reason: Every registered investment advisor advises on investments; investment advisers need not be registered
+    or serve high-net-worth clients.
+- class: https://spec.edmcouncil.org/fibo/ontology/FBC/FunctionalEntities/Markets/RegulatedExchange
+  broader: https://veerla-ramrao.ai/ontology/finance#Market
+  names: regulated exchange < Market
+  reason: A regulated exchange is a financial-instrument market; A also includes other kinds of markets.
+- class: https://www.omg.org/spec/Commons/RegulatoryAgencies/RegulatoryAgency
+  broader: https://veerla-ramrao.ai/ontology/finance#Regulator
+  names: regulatory agency < Regulator
+  reason: A regulatory agency is a regulator; regulators can also be non-governmental organizations.
+- class: https://veerla-ramrao.ai/ontology/finance#RegulatoryRatingSystem
+  broader: https://spec.edmcouncil.org/fibo/ontology/FND/Arrangements/Ratings/RatingScale
+  names: RegulatoryRatingSystem < rating scale
+  reason: A is a regulatory rating scheme; rating scales also include non-regulatory schemes.
+- class: https://veerla-ramrao.ai/ontology/finance#ReinsuranceContractAsset
+  broader: https://spec.edmcouncil.org/fibo/ontology/FND/Accounting/AccountingEquity/FinancialAsset
+  names: ReinsuranceContractAsset < financial asset
+  reason: A represents contractual reinsurance claims; financial assets also include many non-reinsurance claims.
+- class: https://veerla-ramrao.ai/ontology/finance#ReinsuranceContractLiability
+  broader: https://spec.edmcouncil.org/fibo/ontology/FND/Law/LegalCapacity/ContractualObligation
+  names: ReinsuranceContractLiability < contractual obligation
+  reason: A reinsurance contract liability is a contractual obligation; contractual obligations also arise from
+    other contracts.
+- class: https://veerla-ramrao.ai/ontology/finance#Reinsurer
+  broader: https://spec.edmcouncil.org/fibo/ontology/FBC/FunctionalEntities/FinancialServicesEntities/InsuranceCompany
+  names: Reinsurer < insurance company
+  reason: A is an insurer accepting reinsurance risk; B includes entities whose business is reinsuring risks.
+- class: https://veerla-ramrao.ai/ontology/finance#RentalIncome
+  broader: https://spec.edmcouncil.org/fibo/ontology/FND/Accounting/AccountingEquity/Income
+  names: RentalIncome < income
+  reason: Rental income is revenue received over time; income also includes revenue from other sources.
+- class: https://veerla-ramrao.ai/ontology/finance#RepaymentsOfBorrowings
+  broader: https://veerla-ramrao.ai/ontology/finance#CashOutflow
+  names: Repayments of borrowings < CashOutflow
+  reason: Repayments of borrowing are cash outflows; A also includes payments for expenses, assets, and other obligations.
+- class: https://veerla-ramrao.ai/ontology/finance#ResidentialCollateralizedMortgageObligation
+  broader: https://spec.edmcouncil.org/fibo/ontology/SEC/Debt/PoolBackedSecurities/PoolBackedSecurity
+  names: ResidentialCollateralizedMortgageObligation < pool-backed security
+  reason: A residential CMO derives cash flow from residential mortgage pools; pool-backed securities also cover
+    other receivables.
+- class: https://veerla-ramrao.ai/ontology/finance#ResidentialMortgageBackedSecurity
+  broader: https://spec.edmcouncil.org/fibo/ontology/SEC/Debt/PoolBackedSecurities/PoolBackedSecurity
+  names: ResidentialMortgageBackedSecurity < pool-backed security
+  reason: Residential mortgage-backed securities derive cash flow from mortgage-loan pools; pool-backed securities
+    also include other receivables.
+- class: https://veerla-ramrao.ai/ontology/finance#RestrictedCash
+  broader: https://veerla-ramrao.ai/ontology/domain-concepts#Cash
+  names: RestrictedCash < Cash
+  reason: Restricted cash is cash held at a date; the cash balance can also include unrestricted cash.
+- class: https://veerla-ramrao.ai/ontology/finance#RevolvingCreditFacility
+  broader: https://spec.edmcouncil.org/fibo/ontology/FBC/DebtAndEquities/Debt/CreditFacility
+  names: RevolvingCreditFacility < credit facility
+  reason: A revolving facility allows repeated borrowing; B also covers facilities that do not permit repayment
+    and redrawing.
+- class: https://veerla-ramrao.ai/ontology/finance#Salary
+  broader: https://veerla-ramrao.ai/ontology/domain-concepts#Wages
+  names: Salary < Wages
+  reason: A fixed regular salary is employee pay; wages also include other forms of employee pay.
+- class: https://spec.edmcouncil.org/fibo/ontology/FBC/FinancialInstruments/FinancialInstruments/SecuritiesTransaction
+  broader: https://veerla-ramrao.ai/ontology/finance#FinancialTransaction
+  names: securities transaction < FinancialTransaction
+  reason: Securities transactions exchange financial products; financial transactions also include non-securities
+    activity.
+- class: https://veerla-ramrao.ai/ontology/finance#SecuritiesLending
+  broader: https://spec.edmcouncil.org/fibo/ontology/FBC/FinancialInstruments/FinancialInstruments/SecuritiesTransaction
+  names: SecuritiesLending < securities transaction
+  reason: Securities lending is a securities transaction, while securities transactions also include other exchanges
+    of financial products.
+- class: https://veerla-ramrao.ai/ontology/finance#SecurityConversion
+  broader: https://spec.edmcouncil.org/fibo/ontology/FBC/FinancialInstruments/FinancialInstruments/SecuritiesTransaction
+  names: SecurityConversion < securities transaction
+  reason: A security conversion exchanges securities, while securities transactions also include other exchanges
+    of financial products.
+- class: https://spec.edmcouncil.org/fibo/ontology/FBC/FunctionalEntities/FinancialServicesEntities/SelfRegulatingOrganization
+  broader: https://veerla-ramrao.ai/ontology/finance#Regulator
+  names: self-regulating organization < Regulator
+  reason: A self-regulating organization exercises regulatory authority; regulators can also be public agencies.
+- class: https://spec.edmcouncil.org/fibo/ontology/FBC/FunctionalEntities/FinancialServicesEntities/SelfRegulatingOrganization
+  broader: https://veerla-ramrao.ai/ontology/finance#SelfRegulatoryOrganization
+  names: self-regulating organization < SelfRegulatoryOrganization
+  reason: B is a non-governmental self-regulating organization; A also covers organizations that are not self-regulating.
+- class: https://veerla-ramrao.ai/ontology/finance#SeniorNote
+  broader: https://spec.edmcouncil.org/fibo/ontology/SEC/Debt/DebtInstruments/IssuedDebt
+  names: SeniorNote < issued debt
+  reason: A senior note is issued debt; issued debt also includes debt securities without senior repayment priority.
+- class: https://spec.edmcouncil.org/fibo/ontology/FND/ProductsAndServices/ProductsAndServices/ServiceAgreement
+  broader: https://veerla-ramrao.ai/ontology/finance#CustomerContract
+  names: service agreement < CustomerContract
+  reason: A service agreement is a written contract for services; customer contracts also cover goods and may be
+    unwritten.
+- class: https://spec.edmcouncil.org/fibo/ontology/SEC/Equities/EquityInstruments/ShareYield
+  broader: https://veerla-ramrao.ai/ontology/finance#DividendYield
+  names: share yield < DividendYield
+  reason: Share yield is specifically annualized dividend per share over current price; dividend yield can use other
+    periods.
+- class: https://veerla-ramrao.ai/ontology/finance#ShareBasedCompensation
+  broader: https://veerla-ramrao.ai/ontology/finance#Compensation
+  names: Share-based compensation < Compensation
+  reason: B is compensation paid with shares or options; A also includes other benefits and forms of compensation.
+- class: https://veerla-ramrao.ai/ontology/finance#SharesOutstanding
+  broader: https://veerla-ramrao.ai/ontology/finance#ShareCount
+  names: Shares outstanding < ShareCount
+  reason: B counts shares held by investors; A can count other specified groups of shares.
+- class: https://veerla-ramrao.ai/ontology/finance#SoftwareAsset
+  broader: https://veerla-ramrao.ai/ontology/domain-concepts#Asset
+  names: SoftwareAsset < Asset
+  reason: Every software asset is an asset, but assets also include plants, receivables, and patents.
+- class: https://veerla-ramrao.ai/ontology/finance#SoftwareAsset
+  broader: https://veerla-ramrao.ai/ontology/finance#IntangibleAssets
+  names: SoftwareAsset < Intangible assets
+  reason: Software assets are among the intangible assets covered by B; B also includes patents and licences.
+- class: https://spec.edmcouncil.org/fibo/ontology/SEC/Debt/Bonds/SovereignDebtInstrument
+  broader: https://veerla-ramrao.ai/ontology/finance#GovernmentSecurity
+  names: sovereign debt instrument < GovernmentSecurity
+  reason: Sovereign debt is issued by a country’s government; government securities also include municipal debt.
+- class: https://spec.edmcouncil.org/fibo/ontology/IND/InterestRates/InterestRates/SpecificProviderInterestRateBenchmark
+  broader: https://veerla-ramrao.ai/ontology/finance#FinancialBenchmark
+  names: specific-provider interest rate benchmark < FinancialBenchmark
+  reason: A provider-specific interest rate benchmark is a financial benchmark; many financial benchmarks are not
+    provider-specific rates.
+- class: https://veerla-ramrao.ai/ontology/finance#StandbyLetterOfCredit
+  broader: https://spec.edmcouncil.org/fibo/ontology/FBC/DebtAndEquities/Guaranty/LetterOfCreditGuaranty
+  names: StandbyLetterOfCredit < letter of credit guaranty
+  reason: Every standby letter of credit guarantees payment conditionally; some letter-of-credit guaranties are
+    not standby letters of credit.
+- class: https://veerla-ramrao.ai/ontology/finance#StockExchange
+  broader: https://spec.edmcouncil.org/fibo/ontology/FBC/FunctionalEntities/Markets/Exchange
+  names: StockExchange < exchange
+  reason: A stock exchange brings buyers and sellers of securities together; an exchange can cover other financial
+    instruments too.
+- class: https://veerla-ramrao.ai/ontology/finance#StockMarketIndex
+  broader: https://spec.edmcouncil.org/fibo/ontology/IND/MarketIndices/BasketIndices/EquityIndex
+  names: StockMarketIndex < equity index
+  reason: A stock market index tracks stocks; an equity index can also include other equity instruments.
+- class: https://veerla-ramrao.ai/ontology/finance#StockOption
+  broader: https://spec.edmcouncil.org/fibo/ontology/FBC/FinancialInstruments/FinancialInstruments/Option
+  names: StockOption < option
+  reason: A stock option concerns shares; an option may concern other specified assets.
+- class: https://veerla-ramrao.ai/ontology/finance#SubordinatedDebenture
+  broader: https://spec.edmcouncil.org/fibo/ontology/SEC/Debt/DebtInstruments/IssuedDebt
+  names: SubordinatedDebenture < issued debt
+  reason: A subordinated debenture is issued debt; issued debt need not be subordinated.
+- class: https://veerla-ramrao.ai/ontology/finance#TaxableProfit
+  broader: https://veerla-ramrao.ai/ontology/domain-concepts#Profit
+  names: TaxableProfit < Profit
+  reason: Taxable profit is a profit amount; profit also includes measures not used as a tax basis.
+- class: https://veerla-ramrao.ai/ontology/finance#TaxPolicy
+  broader: https://veerla-ramrao.ai/ontology/domain-concepts#PolicyConcept
+  names: TaxPolicy < PolicyConcept
+  reason: A tax policy is a kind of policy or governance instrument; PolicyConcept also includes non-tax policies.
+- class: https://veerla-ramrao.ai/ontology/finance#TermLoan
+  broader: https://veerla-ramrao.ai/ontology/domain-concepts#Loan
+  names: TermLoan < Loan
+  reason: Every term loan is a loan; some loans do not have a specified repayment period.
+- class: https://spec.edmcouncil.org/fibo/ontology/FBC/ProductsAndServices/ClientsAndAccounts/TimeCertificateOfDepositAccount
+  broader: https://veerla-ramrao.ai/ontology/finance#TimeDeposit
+  names: time certificate of deposit account < TimeDeposit
+  reason: A time certificate of deposit account is a specific kind of time deposit account.
+- class: https://veerla-ramrao.ai/ontology/finance#TimeDeposit
+  broader: https://spec.edmcouncil.org/fibo/ontology/FBC/ProductsAndServices/ClientsAndAccounts/DepositAccount
+  names: TimeDeposit < deposit account
+  reason: Every time deposit is a deposit account, while deposit accounts also include other account types.
+- class: https://veerla-ramrao.ai/ontology/finance#TotalShareholderReturn
+  broader: https://veerla-ramrao.ai/ontology/domain-concepts#InvestmentReturn
+  names: TotalShareholderReturn < InvestmentReturn
+  reason: Total shareholder return is an investment return; many investment returns are not shareholder total returns.
+- class: https://veerla-ramrao.ai/ontology/finance#TotalShareholderReturn
+  broader: https://spec.edmcouncil.org/fibo/ontology/FBC/FinancialInstruments/InstrumentPricing/RateOfReturn
+  names: TotalShareholderReturn < rate of return
+  reason: Total shareholder return is a rate of return; many rates of return measure other investments or returns.
+- class: https://spec.edmcouncil.org/fibo/ontology/FBC/ProductsAndServices/FinancialProductsAndServices/TradingStrategy
+  broader: https://veerla-ramrao.ai/ontology/finance#InvestmentStrategy
+  names: trading strategy < InvestmentStrategy
+  reason: A trading strategy is an investment strategy for buying and selling securities; investment strategies
+    need not involve trading.
+- class: https://veerla-ramrao.ai/ontology/finance#TradingSecurity
+  broader: https://spec.edmcouncil.org/fibo/ontology/FBC/FinancialInstruments/FinancialInstruments/Security
+  names: TradingSecurity < security
+  reason: A trading security is a security; securities also include instruments not held primarily for trading.
+- class: https://veerla-ramrao.ai/ontology/finance#TreasurySecurity
+  broader: https://spec.edmcouncil.org/fibo/ontology/SEC/Debt/Bonds/GovernmentIssuedDebtSecurity
+  names: TreasurySecurity < government issued debt security
+  reason: Treasury securities are government-issued debt securities; the broader class also includes other government
+    debt.
+- class: https://veerla-ramrao.ai/ontology/finance#TreasuryShare
+  broader: https://veerla-ramrao.ai/ontology/domain-concepts#Share
+  names: TreasuryShare < Share
+  reason: Every treasury share is a share; many shares have not been reacquired and held by their issuer.
+- class: https://spec.edmcouncil.org/fibo/ontology/SEC/Debt/Bonds/USTreasurySecurity
+  broader: https://veerla-ramrao.ai/ontology/finance#TreasurySecurity
+  names: U.S. Treasury security < TreasurySecurity
+  reason: A U.S. Treasury security is one government-treasury-issued debt security; other governments issue treasury
+    securities too.
+- class: https://veerla-ramrao.ai/ontology/finance#Warrant
+  broader: https://spec.edmcouncil.org/fibo/ontology/FBC/FinancialInstruments/FinancialInstruments/Option
+  names: Warrant < option
+  reason: A warrant is an option-like right to acquire or sell an underlying asset; options need not be warrants.
+- class: https://spec.edmcouncil.org/fibo/ontology/FBC/FunctionalEntities/FinancialServicesEntities/WealthManagementService
+  broader: https://veerla-ramrao.ai/ontology/finance#WealthManagement
+  names: wealth management service < WealthManagement
+  reason: A wealth management service is a specific service; wealth management also covers broader asset and goal
+    management.
+- class: https://veerla-ramrao.ai/ontology/finance#WeightedAverageSharesBasic
+  broader: https://veerla-ramrao.ai/ontology/finance#WeightedAverageShareCount
+  names: Weighted average shares, basic < WeightedAverageShareCount
+  reason: B is limited to basic ordinary shares; A can measure other shares outstanding.
+held_back:
+- class: AccruedExpense
+  broader: Expense
+  judged: Every accrued expense is an expense, but expenses paid when incurred are not accrued expenses.
+  why_held_back: An accrued expense is an amount owed (a liability); an expense is a cost of a period.

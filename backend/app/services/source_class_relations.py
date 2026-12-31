@@ -17,9 +17,10 @@ This pass, run once on the loaded ontology before Stage 1:
   2. DECLARED -- pairs the sources already link with owl:equivalentClass are
      equivalent without asking anyone.
   3. JUDGE -- the rest go to the `source_class_relation_judge` task, which
-     answers equivalent / a_subclass_of_b / b_subclass_of_a / overlap /
-     different. Decisions are disk-cached per pair (+ model), so re-runs on
-     the same merge cost nothing.
+     answers equivalent / a_subclass_of_b / b_subclass_of_a / siblings (two
+     kinds of one named parent) / related (connected, not a kind of) /
+     unrelated. Decisions are disk-cached per pair (+ model + the rule asked),
+     so re-runs on the same merge cost nothing.
   4. APPLY --
        equivalent -> reciprocal owl:equivalentClass; every group member gets
                      `primary_class_iri`. Primary order: IRI under
@@ -28,7 +29,8 @@ This pass, run once on the loaded ontology before Stage 1:
                      subclasses + attached properties, then IRI alphabetical.
        subclass   -> rdfs:subClassOf narrower -> broader, refused when it
                      would create a cycle or contradict owl:disjointWith.
-       overlap / different -> nothing (both kept, unlinked).
+       siblings / related / unrelated -> nothing (both kept, unlinked; the
+                     reason and a sibling pair's common parent are reported).
 
 Nothing is deleted: both classes stay, so the merge remains lossless. Stage 2
 menus, the label index, prune, entity extraction and retrieval consult
@@ -36,6 +38,7 @@ menus, the label index, prune, entity extraction and retrieval consult
 """
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import re
@@ -62,7 +65,8 @@ DEFAULT_CORE_PRIORITY: tuple[str, ...] = (
     "skos.rdf",
 )
 
-RELATIONS = ("equivalent", "a_subclass_of_b", "b_subclass_of_a", "overlap", "different")
+SKOS_DEFINITION = "http://www.w3.org/2004/02/skos/core#definition"
+RELATIONS = ("equivalent", "a_subclass_of_b", "b_subclass_of_a", "siblings", "related", "unrelated")
 
 
 # ---------------------------------------------------------------- helpers
@@ -125,6 +129,9 @@ def class_description(rec: dict[str, Any], limit: int = 240) -> str:
                     break
             if text:
                 break
+    if not text:  # FIBO and Commons define their classes with skos:definition only
+        text = next((v.strip() for v in (rec.get("annotations") or {}).get(SKOS_DEFINITION) or []
+                     if isinstance(v, str) and v.strip()), "")
     return (text or "")[:limit]
 
 
@@ -143,6 +150,43 @@ def _source_files(rec: dict[str, Any]) -> list[str]:
         for part in str(s).split("::"):
             out.append(Path(part).name)
     return out
+
+
+def _source_key(source: str) -> str:
+    """One source ontology: a file, or an archive's top folder ('x.zip::fibo/a/b.rdf'
+    -> 'x.zip::fibo', so FIBO's many modules and namespaces count as one)."""
+    archive, _, member = str(source).partition("::")
+    name = Path(archive).name
+    return f"{name}::{member.split('/')[0]}" if member else name
+
+
+# Files that only annotate classes defined elsewhere: a prebuilt ontology's base
+# writes the origin of every class and its links to the core ontologies into
+# these (backend/app/prebuilt/catalog.base_files). They define nothing.
+ANNOTATION_ONLY_SUFFIXES = ("-origins.owl", "-links.owl")
+# A prebuilt ontology's additions define their own classes and only mention the
+# base's (as parents, or linked), so they are the source of a class only alone.
+ADDITIONS_FILE = "additions.owl"
+
+
+def source_groups(classes: dict[str, Any]) -> dict[str, frozenset[str]]:
+    """{iri: the source ontologies that define it}: a file, or an archive's top
+    folder. Annotation-only files are left out. A class with no defining source
+    falls back to its namespace (classes added by a build)."""
+    out: dict[str, frozenset[str]] = {}
+    for iri, rec in classes.items():
+        if not isinstance(rec, dict):
+            continue
+        keys = {_source_key(x) for x in (rec.get("sources") or [])}
+        keys = {k for k in keys if not k.endswith(ANNOTATION_ONLY_SUFFIXES)}
+        if len(keys) > 1:
+            keys.discard(ADDITIONS_FILE)
+        out[iri] = frozenset(keys) or frozenset({"ns:" + namespace_of(iri, rec)})
+    return out
+
+
+def _same_source(groups: dict[str, frozenset[str]], a: str, b: str) -> bool:
+    return bool(groups.get(a, frozenset()) & groups.get(b, frozenset()))
 
 
 def superclass_iris(rec: dict[str, Any]) -> list[str]:
@@ -243,6 +287,10 @@ def _related(classes: dict[str, Any], a: str, b: str, anc_cache: dict[str, set[s
 
 
 def label_candidates(classes: dict[str, Any]) -> list[tuple[str, str]]:
+    """Same-name pairs from DIFFERENT source ontologies (not namespaces: FIBO
+    alone spans dozens of namespaces, and keeps its own look-alikes apart on
+    purpose)."""
+    groups = source_groups(classes)
     by_key: dict[str, list[str]] = {}
     for iri, rec in classes.items():
         if iri == OWL_THING or not isinstance(rec, dict):
@@ -258,7 +306,7 @@ def label_candidates(classes: dict[str, Any]) -> list[tuple[str, str]]:
             continue
         for i, a in enumerate(members):
             for b in members[i + 1:]:
-                if namespace_of(a, classes[a]) != namespace_of(b, classes[b]):
+                if not _same_source(groups, a, b):
                     pairs.add((a, b))
     return sorted(pairs)
 
@@ -282,8 +330,8 @@ def _vector_cache_path(model: str, texts: list[str]) -> Path:
 
 
 async def embedding_candidates(classes: dict[str, Any], *, embedder: Any, threshold: float,
-                               max_pairs: int, log: Callable[[str], None] = print
-                               ) -> list[tuple[str, str, float]]:
+                               max_pairs: int, log: Callable[[str], None] = print,
+                               counts: dict[str, Any] | None = None) -> list[tuple[str, str, float]]:
     import numpy as np
 
     from backend.app.services.class_synonym_merge import candidate_pairs
@@ -300,7 +348,7 @@ async def embedding_candidates(classes: dict[str, Any], *, embedder: Any, thresh
             vectors = np.load(path)
             if len(vectors) != len(iris):
                 vectors = None
-        except Exception:  # noqa: BLE001 -- corrupt cache: re-embed
+        except Exception:
             vectors = None
     if vectors is None:
         from backend.app.services.semantic_grouping import _embed_compact
@@ -313,16 +361,25 @@ async def embedding_candidates(classes: dict[str, Any], *, embedder: Any, thresh
             pass
     else:
         log(f"[source-classes] class embeddings: cache hit ({len(iris)} classes)")
-    # Over-fetch: same-namespace pairs are filtered out afterwards.
-    raw = candidate_pairs(vectors, threshold, max_pairs * 4)
-    out: list[tuple[str, str, float]] = []
+    # Over-fetch: pairs within one source ontology are left out afterwards, and
+    # the rest are counted, so the report says how many the cap dropped.
+    fetch = max_pairs * 20
+    raw = candidate_pairs(vectors, threshold, fetch)
+    groups = source_groups(classes)
+    found: list[tuple[str, str, float]] = []
     for i, j, sim in raw:
         a, b = sorted((iris[i], iris[j]))
-        if namespace_of(a, classes[a]) == namespace_of(b, classes[b]):
-            continue
-        out.append((a, b, float(sim)))
-        if len(out) >= max_pairs:
-            break
+        if not _same_source(groups, a, b):
+            found.append((a, b, float(sim)))
+    out = found[:max_pairs]
+    if counts is not None:
+        counts.update({"embedding_found": len(found), "embedding_kept": len(out),
+                       "embedding_dropped_by_cap": len(found) - len(out), "max_pairs": max_pairs,
+                       "found_is_a_lower_bound": len(raw) >= fetch})
+    if len(found) > len(out):
+        log(f"[source-classes] WARNING: {len(found)}{'+' if len(raw) >= fetch else ''} look-alike pairs across "
+            f"source ontologies, only the {max_pairs} most similar are judged (max_pairs of task {TASK}); "
+            f"{len(found) - len(out)} dropped")
     return out
 
 
@@ -342,19 +399,23 @@ def _judge_prompt(prompt_set: str | None):
 
 
 def _pair_payload(classes: dict[str, Any], a: str, b: str, core_priority: tuple[str, ...]) -> dict[str, Any]:
+    from backend.app.services.structured.class_names import alt_labels
+
     def side(iri: str) -> dict[str, Any]:
         rec = classes[iri]
         parents = [class_label(p, classes.get(p) or {}) for p in superclass_iris(rec) if p != OWL_THING][:4]
         files = [str(x) for x in (rec.get("sources") or [])][:2]
-        return {"label": class_label(iri, rec), "iri": iri, "desc": class_description(rec),
+        also = alt_labels(rec.get("annotations"))[:10]
+        return {"label": class_label(iri, rec), "iri": iri, "desc": class_description(rec), **({"also": also} if also else {}),
                 "parents": parents, "source": ", ".join(files) or namespace_of(iri, rec)}
     return {"a": side(a), "b": side(b)}
 
 
-def _decision_cache_path(model: str, payload: dict[str, Any]) -> Path:
+def _decision_cache_path(model: str, rule: str, payload: dict[str, Any]) -> Path:
+    """`rule`: the prompt asked. A changed rule asks again instead of reusing old verdicts."""
     from backend.app.core.config import cache_root
 
-    h = hashlib.sha256((model + "\n" + json.dumps(payload, sort_keys=True)).encode("utf-8")).hexdigest()[:32]
+    h = hashlib.sha256((model + "\n" + rule + "\n" + json.dumps(payload, sort_keys=True)).encode("utf-8")).hexdigest()[:32]
     return cache_root() / "source_class_relations" / "decisions" / f"{h}.json"
 
 
@@ -370,18 +431,20 @@ def _parse_json(text: str) -> dict[str, Any]:
 
 async def judge_pairs(router: Any, spec: dict[str, Any], classes: dict[str, Any],
                       pairs: list[tuple[str, str]], core_priority: tuple[str, ...],
-                      log: Callable[[str], None] = print) -> dict[tuple[str, str], dict[str, Any]]:
-    """{(a, b): {"relation", "reason", "cached"}} for every pair answered."""
+                      log: Callable[[str], None] = print,
+                      concurrency: int = 1) -> dict[tuple[str, str], dict[str, Any]]:
+    """{(a, b): {"relation", "reason", "common_parent" (siblings), "cached"}} for every pair answered."""
     build = _judge_prompt(spec.get("prompt_set"))
     if build is None:
         log(f"[source-classes] judge skipped: no {TASK} prompt for prompt_set={spec.get('prompt_set')!r}")
         return {}
     model = str(spec.get("model", ""))
+    rule = build([])[0]
     out: dict[tuple[str, str], dict[str, Any]] = {}
     todo: list[tuple[tuple[str, str], dict[str, Any], Path]] = []
     for a, b in pairs:
         payload = _pair_payload(classes, a, b, core_priority)
-        path = _decision_cache_path(model, payload)
+        path = _decision_cache_path(model, rule, payload)
         if path.exists():
             try:
                 rec = json.loads(path.read_text(encoding="utf-8"))
@@ -394,17 +457,20 @@ async def judge_pairs(router: Any, spec: dict[str, Any], classes: dict[str, Any]
     if out:
         log(f"[source-classes] judge cache: {len(out)} pair(s) reused")
     batch = max(1, int(spec.get("pairs_per_call", 40)))
-    for start in range(0, len(todo), batch):
-        chunk = todo[start:start + batch]
-        ask = [{"id": k, **payload} for k, (_, payload, _) in enumerate(chunk)]
-        system, user = build(ask)
+    from backend.app.services import rate_gate
+
+    sem = asyncio.Semaphore(rate_gate.at_once(max(1, concurrency)))  # each model's gate decides
+
+    async def ask(chunk: list[tuple[tuple[str, str], dict[str, Any], Path]]) -> None:
+        system, user = build([{"id": k, **payload} for k, (_, payload, _) in enumerate(chunk)])
         try:
-            res = await router.chat(TASK, system=system, user=user)
+            async with sem:
+                res = await router.chat(TASK, system=system, user=user)
             decisions = _parse_json(res.text).get("decisions") or []
-        except Exception as exc:  # noqa: BLE001 -- a failed call relates nothing
+        except Exception as exc:
             log(f"[source-classes] judge call failed ({type(exc).__name__}: {exc}); "
                 f"{len(chunk)} pair(s) left unrelated")
-            continue
+            return
         for d in decisions:
             try:
                 key, _, path = chunk[int(d["id"])]
@@ -414,12 +480,16 @@ async def judge_pairs(router: Any, spec: dict[str, Any], classes: dict[str, Any]
             if rel not in RELATIONS:
                 continue
             rec = {"relation": rel, "reason": str(d.get("reason", ""))[:200]}
+            if rel == "siblings" and d.get("common_parent"):
+                rec["common_parent"] = str(d["common_parent"])[:120]
             out[key] = {**rec, "cached": False}
             try:
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_text(json.dumps(rec), encoding="utf-8")
             except OSError:
                 pass
+
+    await asyncio.gather(*(ask(todo[i:i + batch]) for i in range(0, len(todo), batch)))
     return out
 
 
@@ -465,7 +535,14 @@ def apply_relations(ontology: dict[str, Any], *, equivalent: list[tuple[str, str
         members = [m for m in members if m in classes]
         if len(members) < 2:
             continue
-        primary = min(members, key=lambda i: primary_sort_key(i, classes[i], core_priority, usage))
+        # A main class the sources name themselves decides between classes of one tier.
+        named = {primary_of(classes, m) for m in members if is_secondary(m, classes[m])} & set(members)
+
+        def order(i: str) -> tuple:
+            dep, tier, *rest = primary_sort_key(i, classes[i], core_priority, usage)  # noqa: B023
+            return (dep, tier, i not in named, *rest)  # noqa: B023
+
+        primary = min(members, key=order)
         for m in members:
             rec = classes[m]
             rec[PRIMARY_KEY] = primary
@@ -509,6 +586,18 @@ def apply_relations(ontology: dict[str, Any], *, equivalent: list[tuple[str, str
         classes[child]["superclasses"] = sup
         added.append(rec)
     return {"groups": groups_out, "subclass_added": added, "subclass_refused": refused}
+
+
+def link_declared(ontology: dict[str, Any]) -> int:
+    """Only the links the sources declare (owl:equivalentClass), without a model:
+    what an ontology used as it is needs, since the full pass runs in expand-only.
+    Returns the number of groups."""
+    from backend.app.core.config import get_settings
+
+    cfg = get_settings().app_config.get("ontology") or {}
+    done = apply_relations(ontology, equivalent=declared_pairs(ontology.get("classes_dict") or {}), subclass=[],
+                           core_priority=tuple(cfg.get("core_ontology_priority") or DEFAULT_CORE_PRIORITY))
+    return len(done["groups"])
 
 
 # ---------------------------------------------------------------- entry point
@@ -560,9 +649,11 @@ async def run_source_class_relations(
         try:
             if embedder is None:
                 embedder = _default_embedder()
+            cap_counts: dict[str, Any] = {}
             emb_pairs = await embedding_candidates(classes, embedder=embedder, threshold=threshold,
-                                                   max_pairs=max_pairs, log=log)
-        except Exception as exc:  # noqa: BLE001 -- labels alone still work
+                                                   max_pairs=max_pairs, log=log, counts=cap_counts)
+            report["candidates"] = cap_counts
+        except Exception as exc:
             log(f"[source-classes] embedding candidates failed ({type(exc).__name__}: {exc}); "
                 f"using same-name candidates only")
             emb_pairs = []
@@ -574,6 +665,8 @@ async def run_source_class_relations(
                 continue
             seen.add((a, b))
             to_judge.append((a, b))
+        report.setdefault("candidates", {}).update({"declared": len(declared), "same_name": len(label_pairs),
+                                                    "to_judge": len(to_judge)})
         log(f"[source-classes] candidates: {len(declared)} declared equivalent, "
             f"{len(label_pairs)} same-name, {len(emb_pairs)} embedding >= {threshold}; "
             f"{len(to_judge)} pair(s) to judge")
@@ -591,6 +684,7 @@ async def run_source_class_relations(
     report["judged"] = [
         {"a": a, "b": b, "a_label": class_label(a, classes[a]), "b_label": class_label(b, classes[b]),
          "relation": v["relation"], "reason": v.get("reason", ""), "cached": v.get("cached", False),
+         **({"common_parent": v["common_parent"]} if v.get("common_parent") else {}),
          **({"similarity": round(sim_of[(a, b)], 3)} if (a, b) in sim_of else {})}
         for (a, b), v in sorted(judged.items())
     ]
@@ -608,7 +702,10 @@ async def run_source_class_relations(
     counts: dict[str, int] = {}
     for v in judged.values():
         counts[v["relation"]] = counts.get(v["relation"], 0) + 1
+    cand = report.get("candidates") or {}
     report["counts"] = {
+        "candidates_found": cand.get("embedding_found", 0) + cand.get("same_name", 0),
+        "dropped_by_cap": cand.get("embedding_dropped_by_cap", 0),
         "judged": len(judged), **counts,
         "equivalence_groups": len(result["groups"]),
         "subclass_added": len(result["subclass_added"]),

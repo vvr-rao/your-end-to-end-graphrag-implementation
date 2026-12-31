@@ -24,6 +24,7 @@ class Facts:
     source_classes: int | None = None  # classes of the ontology, when known
     quota_bytes: int | None = None  # of the graph database, when known
     financial: bool = False
+    prebuilt: str | None = None  # the prebuilt ontology used (title), when one is
 
 
 @dataclass
@@ -55,22 +56,40 @@ def decide(mode: str, facts: Facts, told: Choices, settings: dict[str, Any]) -> 
     max_documents = int(limits.get("small_corpus_max_documents", 50))
     max_tokens = int(limits.get("small_corpus_max_tokens", 2_000_000))
 
+    if facts.prebuilt and told.ontology_mode == PRUNE:
+        raise ValueError(f"The {facts.prebuilt} is used as it is (keep) or with expand-only: pruning would remove the "
+                         "classes it was chosen for")
+
     if not facts.documents:
         # Adding classes needs text. Classes found in the tables are added after they are loaded.
-        keep = (told.ontology_mode or saved.get("ontology_mode")) == KEEP
+        keep = (told.ontology_mode or (KEEP if facts.prebuilt else saved.get("ontology_mode"))) == KEEP
         d.set("ontology_mode", KEEP, "this run" if told.ontology_mode == KEEP else "rule",
               "there are no documents to take classes from")
         d.set("corpus", FULL, "rule", "there are no documents")
-        d.set("classes_from_tables", not keep, "rule", "Keep was chosen" if keep else "classes the tables need are added")
+        d.set("classes_from_tables", not keep, "rule", (
+            f"the {facts.prebuilt} is used as it is" if facts.prebuilt and not told.ontology_mode else "Keep was chosen") if keep else "classes the tables need are added")
         d.set("pdf_tables", False, "rule", "there are no PDFs")
         d.set("table_mining", False, "rule", "there are no PDFs")
         _where(d, mode, told, settings)
         return d
 
-    if (value := told.ontology_mode) or (value := saved.get("ontology_mode")):
+    if facts.prebuilt and not told.ontology_mode:
+        # The saved setting is for ontologies that still have to grow; this one is finished.
+        if mode == CHOOSE_FOR_ME:
+            d.set("ontology_mode", KEEP, "rule", f"the {facts.prebuilt} is ready to use as it is: no ontology is built, "
+                                                 "so it costs nothing")
+        else:
+            d.questions.append("ontology_mode")
+    elif mode == CHOOSE_FOR_ME and told.ontology_mode == PRUNE:
+        raise ValueError("CHOOSE FOR ME never prunes the ontology; choose prune-expand in GUIDED")
+    elif (value := told.ontology_mode) or (value := saved.get("ontology_mode")):
         if value not in (KEEP, EXPAND, PRUNE):
             raise ValueError(f"unknown ontology mode {value!r}")
-        d.set("ontology_mode", value, "this run" if told.ontology_mode else "settings", "chosen by the user")
+        if mode == CHOOSE_FOR_ME and value == PRUNE:  # a saved setting: CHOOSE FOR ME never prunes
+            d.set("ontology_mode", EXPAND, "rule", "CHOOSE FOR ME never removes classes (your saved setting "
+                                                   "prune-expand applies in GUIDED)")
+        else:
+            d.set("ontology_mode", value, "this run" if told.ontology_mode else "settings", "chosen by the user")
     elif mode == CHOOSE_FOR_ME:
         d.set("ontology_mode", EXPAND, "rule", "no source class is removed without your choice")
     else:
@@ -102,7 +121,7 @@ def decide(mode: str, facts: Facts, told: Choices, settings: dict[str, Any]) -> 
           "only for financial documents with PDF tables")
     d.set("classes_from_tables", False, "rule", "classes come from the documents")
 
-    if chosen == EXPAND:
+    if chosen == EXPAND or (facts.prebuilt and chosen == KEEP):
         d.warnings += large_ontology(facts, limits)
     _where(d, mode, told, settings)
     return d
@@ -132,11 +151,15 @@ def large_ontology(facts: Facts, limits: dict[str, Any]) -> list[str]:
         return []
     size = n * _BYTES_PER_CLASS
     share = float(limits.get("large_ontology_quota_fraction", 0.25))
-    many = n > int(limits.get("large_ontology_min_classes", 2000))
+    # A prebuilt ontology is large on purpose and already compact: only its share of the space counts.
+    many = n > int(limits.get("large_ontology_min_classes", 2000)) and not facts.prebuilt
     heavy = facts.quota_bytes is not None and size > share * facts.quota_bytes
     if not (many or heavy):
         return []
     of = (f", {size / facts.quota_bytes:.0%} of the database's space" if facts.quota_bytes
           else " (the database's space is not known)")
+    if facts.prebuilt:
+        return [f"The {facts.prebuilt} has {n:,} classes, about {size / 1e6:.0f} MB in the graph{of}, before your "
+                "documents. Choose a server with more space, or your own ontology instead."]
     return [f"The source ontology has {n:,} classes and expand-only keeps them all: about {size / 1e6:.0f} MB{of}. "
             "Prune-expand would remove the unused ones; it is never chosen for you."]

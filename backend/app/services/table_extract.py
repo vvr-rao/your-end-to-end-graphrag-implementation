@@ -1101,7 +1101,7 @@ def _vision_body_to_jsonld(
 # Audited statements draw no grid lines, so find_tables() keeps only the ruled
 # header strip above each statement. Measured 2026-10-23 on fin-gen-subset:
 # all 37 "tables" of one A$ filing were 1-4 row strips like
-# ['', 'Note', "A$'000", '', "A$'000"] (no labels, no figures), and the LGES
+# ['', 'Note', "A$'000", '', "A$'000"] (no labels, no figures), and the KRES
 # (58 pp) and SDI (99 pp) audit reports yielded none at all. A page that is
 # dense with figures but produced no real table is sent WHOLE to the vision
 # model, and every figure it returns must appear in the page's text layer.
@@ -1153,7 +1153,7 @@ def _printed_numbers(page_text: str) -> set[str]:
     """Digit strings of every number printed on the page."""
     # Compare NUMBERS, not cells: the model writes "₩ (2,700)" and
     # "3.00% – 3.97%", which a whole-cell numeric test skipped -- 34 of 35
-    # LGES rejections (2026-10-23) were real tables scored as having no
+    # KRES rejections (2026-10-23) were real tables scored as having no
     # figures at all. A Notes cell "3,5,7,29" is one number, "35729".
     printed = {_digits(m) for m in _NUMBER_RE.findall(page_text)}
     printed |= {_digits(t) for t in page_text.split()}
@@ -1178,7 +1178,7 @@ def _ungrounded_share(payload: dict[str, Any], page_text: str) -> float:
 def _blank_ungrounded_cells(payload: dict[str, Any], page_text: str) -> int:
     """Empty every cell holding a number the page does not print; returns how
     many. A kept table may still carry misreads under the ungrounded limit
-    (SDI 2024 revenue read as ...884,368, printed ...884,388: 1-4% of figures
+    (one 2024 revenue read as ...884,368, printed ...884,388: 1-4% of figures
     in the 2026-10-23 smoke) -- a gap is better than a citable wrong figure."""
     printed = _printed_numbers(page_text)
     n = 0

@@ -1,0 +1,357 @@
+{
+ "rule_sha256": "7f5ee1551a8aebe41e7485de7a0c96ab5a6d2c82c36d486932f000ffb35fd2d5",
+ "model": "gpt-6-luna",
+ "recorded": "2026-12-31",
+ "pairs": [
+  {
+   "a": {
+    "label": "FinancialExpense",
+    "description": "An expense associated with financing or other financial activities, such as interest or borrowing costs."
+   },
+   "b": {
+    "label": "Interest expense",
+    "description": "The cost in a period of borrowing money and of other financing arrangements.",
+    "also": [
+     "finance costs",
+     "interest costs",
+     "borrowing costs",
+     "interest and finance charges"
+    ]
+   },
+   "answer": {
+    "relation": "b_subclass_of_a",
+    "reason": "Interest expense is a financial expense; financial expenses also include other financing costs.",
+    "cached": true
+   },
+   "swapped": {
+    "relation": "a_subclass_of_b",
+    "reason": "Interest expense is a financial expense; financial expenses also include costs beyond interest and borrowing.",
+    "cached": true
+   }
+  },
+  {
+   "a": {
+    "label": "FinancingCost",
+    "description": "A cost incurred to obtain or maintain financing, such as interest or borrowing fees."
+   },
+   "b": {
+    "label": "Interest expense",
+    "description": "The cost in a period of borrowing money and of other financing arrangements.",
+    "also": [
+     "finance costs",
+     "interest costs",
+     "borrowing costs",
+     "interest and finance charges"
+    ]
+   },
+   "answer": {
+    "relation": "b_subclass_of_a",
+    "reason": "Interest expense is a financing cost; financing costs also include borrowing fees not classified as interest expense.",
+    "cached": true
+   },
+   "swapped": {
+    "relation": "a_subclass_of_b",
+    "reason": "Interest expense is a financing cost; financing costs also include fees and other costs of maintaining financing.",
+    "cached": true
+   }
+  },
+  {
+   "a": {
+    "label": "Salary",
+    "description": "A fixed amount of employee compensation paid regularly for work performed."
+   },
+   "b": {
+    "label": "Wages",
+    "description": "Pay to employees for their work.",
+    "also": [
+     "salaries"
+    ]
+   },
+   "answer": {
+    "relation": "a_subclass_of_b",
+    "reason": "A fixed regular salary is employee pay; wages also include other forms of employee pay.",
+    "cached": true
+   },
+   "swapped": {
+    "relation": "b_subclass_of_a",
+    "reason": "A salary is pay for work; wages also include pay that is not a fixed regular amount.",
+    "cached": true
+   }
+  },
+  {
+   "a": {
+    "label": "CashEquivalent",
+    "description": "A highly liquid, short-term financial asset that can readily be converted to a known amount of cash and is subject to insignificant risk of value changes."
+   },
+   "b": {
+    "label": "Cash",
+    "description": "Cash and cash equivalents held at a date.",
+    "also": [
+     "cash and cash equivalents",
+     "Cash and cash equivalents",
+     "cash",
+     "cash and equivalents",
+     "cash and bank balances",
+     "cash and short-term deposits"
+    ]
+   },
+   "answer": {
+    "relation": "related",
+    "reason": "A is a liquid asset; B is cash and cash equivalents held as of a date.",
+    "cached": true
+   },
+   "swapped": {
+    "relation": "related",
+    "reason": "Cash is a balance-sheet amount; a cash equivalent is an asset included in that amount.",
+    "cached": false
+   }
+  },
+  {
+   "a": {
+    "label": "FinancialStatementSegment",
+    "description": "A component of an organization whose financial results are identified for reporting purposes."
+   },
+   "b": {
+    "label": "OperatingSegment",
+    "description": "A component of a business whose results are reported separately.",
+    "also": [
+     "reportable segment",
+     "business segment"
+    ]
+   },
+   "answer": {
+    "relation": "b_subclass_of_a",
+    "reason": "An operating segment is a business component reported separately; financial statement segments may include other organizational components.",
+    "cached": true
+   },
+   "swapped": {
+    "relation": "a_subclass_of_b",
+    "reason": "A is a business component reported separately; B also covers other organizational components identified for financial reporting.",
+    "cached": true
+   }
+  },
+  {
+   "a": {
+    "label": "ReportableSegment",
+    "description": "An operating segment, or group of operating segments, for which separate financial information must be disclosed."
+   },
+   "b": {
+    "label": "OperatingSegment",
+    "description": "A component of a business whose results are reported separately.",
+    "also": [
+     "reportable segment",
+     "business segment"
+    ]
+   },
+   "answer": {
+    "relation": "b_subclass_of_a",
+    "reason": "A reportable segment can be a group of operating segments, not a single operating segment.",
+    "cached": true
+   },
+   "swapped": {
+    "relation": "related",
+    "reason": "A reportable segment may group operating segments; an operating segment need not be reportable.",
+    "cached": false
+   }
+  },
+  {
+   "a": {
+    "label": "TaxProvision",
+    "description": "An amount recognized for income taxes relating to a reporting period, including current and deferred tax effects."
+   },
+   "b": {
+    "label": "IncomeTax",
+    "description": "Tax charged on an organization's taxable profit for a period.",
+    "also": [
+     "income tax expense",
+     "Income tax expense",
+     "provision for income taxes",
+     "income tax provision",
+     "tax provision",
+     "income taxes",
+     "tax expense",
+     "income tax expense (benefit)",
+     "taxation"
+    ]
+   },
+   "answer": {
+    "relation": "equivalent",
+    "reason": "Both describe the period’s income tax expense or provision, including the recognized tax effects.",
+    "cached": true
+   },
+   "swapped": {
+    "relation": "related",
+    "reason": "Income tax is tax charged on profit; a tax provision is a recognized amount including deferred effects.",
+    "cached": true
+   }
+  },
+  {
+   "a": {
+    "label": "Net interest expense",
+    "description": "Interest cost of a period less the interest income of the same period, shown as one amount.",
+    "also": [
+     "interest, net",
+     "interest expense, net",
+     "net interest cost",
+     "net finance costs"
+    ]
+   },
+   "b": {
+    "label": "NetInterestIncome",
+    "description": "The difference between interest earned and interest paid during a period."
+   },
+   "answer": {
+    "relation": "related",
+    "reason": "They express the same interest difference with opposite sign conventions.",
+    "cached": true
+   },
+   "swapped": {
+    "relation": "related",
+    "reason": "Net interest income subtracts interest paid from earned; net interest expense subtracts income from cost.",
+    "cached": true
+   }
+  },
+  {
+   "a": {
+    "label": "Physician",
+    "description": "A person licensed to practise medicine."
+   },
+   "b": {
+    "label": "Doctor of medicine",
+    "description": "A person qualified and licensed to practise medicine."
+   },
+   "answer": {
+    "relation": "equivalent",
+    "reason": "Both definitions describe a person qualified and licensed to practise medicine.",
+    "cached": true
+   },
+   "swapped": {
+    "relation": "a_subclass_of_b",
+    "reason": "A requires qualification as well as licensure; B requires only licensure.",
+    "cached": false
+   }
+  },
+  {
+   "a": {
+    "label": "Bicycle",
+    "description": "A vehicle with two wheels moved by pedals."
+   },
+   "b": {
+    "label": "Vehicle",
+    "description": "A thing that carries people or goods from place to place."
+   },
+   "answer": {
+    "relation": "a_subclass_of_b",
+    "reason": "A bicycle is a vehicle; vehicles also include cars and other non-bicycles.",
+    "cached": true
+   },
+   "swapped": {
+    "relation": "b_subclass_of_a",
+    "reason": "A bicycle is a vehicle, but many vehicles are not bicycles.",
+    "cached": false
+   }
+  },
+  {
+   "a": {
+    "label": "Tree",
+    "description": "A tall perennial plant with a woody trunk."
+   },
+   "b": {
+    "label": "Oak",
+    "description": "A tree of the genus that bears acorns."
+   },
+   "answer": {
+    "relation": "b_subclass_of_a",
+    "reason": "An oak is a tree; trees also include non-oak species.",
+    "cached": true
+   },
+   "swapped": {
+    "relation": "a_subclass_of_b",
+    "reason": "An oak is a tree, but many trees are not oaks.",
+    "cached": false
+   }
+  },
+  {
+   "a": {
+    "label": "Violin",
+    "description": "A bowed string instrument played under the chin."
+   },
+   "b": {
+    "label": "Cello",
+    "description": "A large bowed string instrument played seated."
+   },
+   "answer": {
+    "relation": "siblings",
+    "reason": "A violin and cello are distinct kinds of bowed string instrument.",
+    "common_parent": "bowed string instrument",
+    "cached": true
+   },
+   "swapped": {
+    "relation": "siblings",
+    "reason": "Cellos and violins are different kinds of bowed string instrument.",
+    "common_parent": "bowed string instrument",
+    "cached": false
+   }
+  },
+  {
+   "a": {
+    "label": "Vaccination",
+    "description": "The act of giving a vaccine to a person."
+   },
+   "b": {
+    "label": "Immunity",
+    "description": "The state of being protected against an infection."
+   },
+   "answer": {
+    "relation": "related",
+    "reason": "Vaccination can cause immunity, but one is an act and the other a resulting state.",
+    "cached": true
+   },
+   "swapped": {
+    "relation": "related",
+    "reason": "Vaccination is an act that can produce immunity, which is a protected state.",
+    "cached": false
+   }
+  },
+  {
+   "a": {
+    "label": "Engine",
+    "description": "The machine that gives a car its power."
+   },
+   "b": {
+    "label": "Car",
+    "description": "A road vehicle with an engine and four wheels."
+   },
+   "answer": {
+    "relation": "related",
+    "reason": "An engine is a part of a car, not a kind of car.",
+    "cached": true
+   },
+   "swapped": {
+    "relation": "related",
+    "reason": "An engine is part of a car, not a kind of car.",
+    "cached": false
+   }
+  },
+  {
+   "a": {
+    "label": "River",
+    "description": "A large natural stream of water."
+   },
+   "b": {
+    "label": "Copyright",
+    "description": "The legal right to control copies of a work."
+   },
+   "answer": {
+    "relation": "unrelated",
+    "reason": "A river is a natural waterway; copyright is a legal right.",
+    "cached": true
+   },
+   "swapped": {
+    "relation": "unrelated",
+    "reason": "Copyright is a legal right; a river is a natural watercourse.",
+    "cached": false
+   }
+  }
+ ]
+}

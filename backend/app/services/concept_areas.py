@@ -1,6 +1,6 @@
 """Concept areas: from the words people ask with, down to the chunks about them.
 
-"Financial information for Samsung SDI" names nothing the graph holds: `revenue` is
+"Financial information for Halden SDI" names nothing the graph holds: `revenue` is
 a Quantity, with no link to anything financial, and concept seeding found 0 entities
 for that term (measured 2026-11-04). `domain_concepts.owl` keeps three layers apart:
 

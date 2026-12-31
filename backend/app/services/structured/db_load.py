@@ -454,11 +454,14 @@ async def rebuild_edges(session: AsyncSession, node_id: uuid.UUID, meta: dict, g
     refs = class_refs(meta)
     resolved = await _class_lookup(session, refs) if refs else {}
     per_class: dict[tuple[uuid.UUID, str], list[str]] = {}
+    how: dict[tuple[uuid.UUID, str], dict[str, dict]] = {}  # name -> how its class was chosen
     tagged: dict[uuid.UUID, list[str]] = {}       # class -> stored queries tagged with it
     for i, r in enumerate(refs):
         cid = resolved.get(i)
         if cid:
             per_class.setdefault((cid, r["kind"]), []).append(r["name"])
+            if r.get("class_link"):
+                how.setdefault((cid, r["kind"]), {})[r["name"]] = r["class_link"]
             for _sec, it in items(meta):
                 if any((t.get("iri") and t["iri"] == r.get("class_iri"))
                        or (t.get("label") and t["label"] == r.get("class_label"))
@@ -468,7 +471,8 @@ async def rebuild_edges(session: AsyncSession, node_id: uuid.UUID, meta: dict, g
     for (cid, kind), names in per_class.items():
         edges.append(_edge(node_id, "ontology_class", cid, kind, gv,
                            {"table": meta["table_name"], "names": names,
-                            "queries": tagged.get(cid, [])}))
+                            "queries": tagged.get(cid, []),
+                            **({"class_links": how[(cid, kind)]} if (cid, kind) in how else {})}))
     n_class = len(edges)
 
     n_ent = 0

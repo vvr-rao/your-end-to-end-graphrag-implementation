@@ -618,8 +618,8 @@ def _humanize_class_name(name: str, labels: Iterable[str]) -> str:
 # surname rule and the prefix guard in `_resolve_canonical_forms` apply to.
 # `agent` is deliberately absent: foaf:Organization and org:Organization are
 # rdfs:subClassOf foaf:Agent, so seeding from Agent typed every company as a
-# person and the surname rule folded "Samsung SDI Co., Ltd." into its
-# subsidiary "Tianjin Samsung SDI Co., Ltd." (a token suffix of it).
+# person and the surname rule folded "Halden SDI Co., Ltd." into its
+# subsidiary "Tianjin Halden SDI Co., Ltd." (a token suffix of it).
 _PERSON_ROOT_LABELS: frozenset[str] = frozenset({"person", "foafperson"})
 # Descendants of these are never person classes, whatever else they sit under.
 _ORGANIZATION_ROOT_LABELS: frozenset[str] = frozenset({
@@ -770,8 +770,8 @@ _GENERIC_NAME_WORDS: frozenset[str] = frozenset(
 
 def _subset_is_same_name(aw: list[str], bw: list[str]) -> bool:
     """One name's words are a subset of the other's. That proves identity only
-    when the extra words are generic: `Tianjin Samsung SDI Co., Ltd.` is a
-    subsidiary of `Samsung SDI Co., Ltd.`, not another name for it, and
+    when the extra words are generic: `Tianjin Halden SDI Co., Ltd.` is a
+    subsidiary of `Halden SDI Co., Ltd.`, not another name for it, and
     `Export-Import Bank of China` is not `Bank of China`. Measured 2026-10-25:
     the subset rule alone folded the parent into Tianjin in both OpenAI fingen
     builds (13-14 chunks), and stored `GLP-1` on `GLP-1 Receptor`,
@@ -779,8 +779,8 @@ def _subset_is_same_name(aw: list[str], bw: list[str]) -> bool:
 
     A one-word short form still counts when it is the longer name's first or
     last distinctive word: `Micron` of `Micron Technology, Inc.`, `Maersk` of
-    `A.P. Moller-Maersk A/S`, a surname -- but not `Samsung` of `Tianjin
-    Samsung SDI Co., Ltd.`."""
+    `A.P. Moller-Maersk A/S`, a surname -- but not `Halden` of `Tianjin
+    Halden SDI Co., Ltd.`."""
     longer, shorter = (aw, bw) if len(set(aw)) >= len(set(bw)) else (bw, aw)
 
     def generic(t: str) -> bool:
@@ -1017,8 +1017,8 @@ def _resolve_canonical_forms(
 
 # Corporate / legal-entity suffixes commonly appended to organization
 # canonical names. Stripping them yields the "short form" the entity is
-# usually referred to in tables and shorthand mentions ("BYD" rather
-# than "BYD Company Ltd."). Matched as trailing tokens against the
+# usually referred to in tables and shorthand mentions ("NVX" rather
+# than "NVX Company Ltd."). Matched as trailing tokens against the
 # already-normalized name (post `_normalize_name`), so each entry is
 # lowercase, no punctuation, no leading space.
 _CORPORATE_SUFFIX_TOKENS: tuple[str, ...] = (
@@ -1756,7 +1756,7 @@ async def _candidate_predicates(
     # It does NOT open the gate to unrelated pairs. The two classes must still
     # share an IS-A line, so `PolicyConcept` still fails a predicate whose
     # range is `Agent` -- which is what correctly rejected
-    # `PacifiCorp --hasMember--> renewable resource`. And every claim still has
+    # `Cascorp --hasMember--> renewable resource`. And every claim still has
     # to quote text that names both ends and survive the direction auditor.
     # Descendants are attributed PER CLASS, exactly as ancestors are, so the
     # per-claim check keeps requiring domain/range to sit on the same IS-A line
@@ -4403,9 +4403,9 @@ async def _link_tables_to_entities(summary: EntityExtractSummary) -> None:
         # normalized name (the canonical form) and (b) short-form
         # variants derived by stripping trailing corporate suffixes
         # (Inc, Ltd, Corp, Co, Holdings, PLC, AG, GmbH, ...). This lets
-        # a table cell saying "BYD" link to the entity whose
-        # canonical_name is "BYD Company Ltd." while still allowing
-        # "BYD" to remain matchable for an entity literally named "BYD".
+        # a table cell saying "NVX" link to the entity whose
+        # canonical_name is "NVX Company Ltd." while still allowing
+        # "NVX" to remain matchable for an entity literally named "NVX".
         #
         # Pass 1: register every entity's full canonical normalized name.
         #         On collision (two entities sharing the same canonical

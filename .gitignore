@@ -143,3 +143,6 @@ protege/
 
 # scripts/e2e_sweep.py results (local only)
 .e2e_*.json
+
+# Notes for another Claude Code session (local only)
+HANDOFF-*.md

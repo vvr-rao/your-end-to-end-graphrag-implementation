@@ -44,7 +44,7 @@ OFF_TOPIC = [
     "What is the capital of Australia?", "How does a car's transmission work?",
     "Best hiking trails in the Swiss Alps", "Explain how a Python decorator works",
     "What were the causes of the French Revolution?", "How do you tune a guitar?",
-    "Which planets in the solar system have rings?", "What is the stock price history of Tesla?",
+    "Which planets in the solar system have rings?", "What is the stock price history of Voltane?",
     "How to train a puppy to sit", "Who painted the Mona Lisa?",
     "What is the offside rule in soccer?", "How do solar panels generate electricity?",
     "Recommend a good science fiction novel", "What is the population of Brazil?",

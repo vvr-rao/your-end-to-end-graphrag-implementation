@@ -1,0 +1,290 @@
+# Prebuilt Finance ontology. See prebuilt_ontologies/README.md for how a domain is made.
+id: finance
+title: Prebuilt Finance ontology
+summary: >-
+  Finance and corporate disclosure, not only accounting: financial statements,
+  instruments, tax, audit, banking and insurance, and what companies report on risk,
+  cybersecurity, climate, human capital and legal matters. Built on FIBO's foundations,
+  business entities, financial instruments, securities, indicators and loans, the OMG
+  Commons library and YEGI's core ontologies.
+# Said in the description inside additions.owl.
+scope: >-
+  Covers finance and corporate disclosure (risk, cybersecurity, climate, human capital,
+  legal), not only accounting.
+version: 1
+
+# The base: merged with the existing merge code (deterministic, free).
+base:
+  fibo:
+    archive: source_ontologies/finance_ontologies/prod.rdf.zip
+    sha256: ea9307ef3d3e8d08e883161325d827ab64fbca260b53ddc0ac79af4a70783cb5
+    release: FIBO production 2026Q1 (EDM Council / OMG)
+    licence: MIT
+    origin: FIBO                       # said on each of its classes (fin:origin)
+    addresses: [spec.edmcouncil.org/fibo]
+    include: [FND, BE, FBC, SEC, IND, LOAN]
+    # Code lists from standards bodies (ISO 4217, ISO 10383, ISO 10962, ...) and
+    # example individuals: their own terms are unclear, or they are not generic.
+    exclude_files: ['Individuals', 'ISO4217', 'Example', 'Metadata', 'About']
+    exclude_folders: [SEC/Funds, LOAN/LoansSpecific, LOAN/RealEstateLoans]
+  commons:
+    folder: prebuilt_ontologies/finance/sources/commons
+    sha256: 0c7c5134031d07c95cf7a038a401575699c198ff1d7c182cc375e86b3b2562d1
+    release: OMG Commons Ontology Library (modules FIBO 2026Q1 imports, fetched 2026-12-29)
+    licence: MIT
+    origin: Commons
+    addresses: [omg.org/spec/Commons, omg.org/spec/LCC]
+  statements: prebuilt_ontologies/finance/statements.yaml
+
+# Links from FIBO / Commons / LCC classes to the core ontologies (owl:equivalentClass).
+core_links:
+  - [https://www.omg.org/spec/Commons/Organizations/Organization, http://www.w3.org/ns/org#Organization]
+  - [https://www.omg.org/spec/Commons/Organizations/FormalOrganization, http://www.w3.org/ns/org#FormalOrganization]
+  - [https://www.omg.org/spec/Commons/PartiesAndSituations/Agent, http://xmlns.com/foaf/0.1/Agent]
+  - [https://www.omg.org/spec/Commons/Documents/Document, http://xmlns.com/foaf/0.1/Document]
+  - [https://www.omg.org/spec/Commons/Locations/Country, https://veerla-ramrao.ai/ontology/geography#Country]
+  - [https://www.omg.org/spec/LCC/Countries/CountryRepresentation/Country, https://veerla-ramrao.ai/ontology/geography#Country]
+  - [https://www.omg.org/spec/Commons/DatesAndTimes/TemporalEntity, http://www.w3.org/2006/time#TemporalEntity]
+  - [https://www.omg.org/spec/Commons/DatesAndTimes/TimeInstant, http://www.w3.org/2006/time#Instant]
+  - [https://www.omg.org/spec/Commons/DatesAndTimes/TimeInterval, http://www.w3.org/2006/time#Interval]
+  # Same name, same thing. The duplicate judge called FIBO's side the broader one, and a core
+  # class never gains a parent, so without these the pairs stay apart.
+  - [https://spec.edmcouncil.org/fibo/ontology/FND/OwnershipAndControl/Ownership/Asset, https://veerla-ramrao.ai/ontology/domain-concepts#Asset]
+  - [https://spec.edmcouncil.org/fibo/ontology/FBC/DebtAndEquities/Debt/Debt, https://veerla-ramrao.ai/ontology/domain-concepts#Debt]
+  - [https://spec.edmcouncil.org/fibo/ontology/LOAN/LoansGeneral/Loans/Loan, https://veerla-ramrao.ai/ontology/domain-concepts#Loan]
+  - [https://spec.edmcouncil.org/fibo/ontology/SEC/Debt/Bonds/Bond, https://veerla-ramrao.ai/ontology/domain-concepts#Bond]
+  - [https://spec.edmcouncil.org/fibo/ontology/FND/Agreements/Agreements/Agreement, https://veerla-ramrao.ai/ontology/domain-concepts#Agreement]
+  - [https://spec.edmcouncil.org/fibo/ontology/FND/Accounting/CurrencyAmount/Price, https://veerla-ramrao.ai/ontology/domain-concepts#Price]
+  - [https://spec.edmcouncil.org/fibo/ontology/FND/Accounting/AccountingEquity/RetainedEarnings, https://veerla-ramrao.ai/ontology/finance#RetainedEarnings]
+
+# Building the expansion from a corpus (ingest start --build-prebuilt finance).
+# Links between the approved classes and the base, judged after the approval: additions.owl
+# itself stays as approved. Each with its reason and where it came from.
+additions_links: prebuilt_ontologies/finance/links.yaml
+
+# Classes from the tables inside financial documents (--tables with --financial).
+table_mining: prebuilt_ontologies/finance/table_mining.yaml
+
+build:
+  method: merge + expand-only (never prune-expand)
+  # A class from the filings is kept only when filings of at least this many
+  # different companies support it (or it is in the core statement set).
+  min_companies: 2
+  # ... and it is a finance or business concept: it sits under one of these parents, ...
+  domain_parents:
+    # YEGI core: market, monetary or financial things (assets, liabilities, instruments);
+    # rules, standards and governance instruments; financial and reporting documents.
+    roots:
+      - https://veerla-ramrao.ai/ontology/domain-concepts#EconomicConcept
+      - https://veerla-ramrao.ai/ontology/domain-concepts#PolicyConcept
+      - https://veerla-ramrao.ai/ontology/domain-concepts#ReportingDocument
+      # Business entities.
+      - http://www.w3.org/ns/org#Organization
+      - http://xmlns.com/foaf/0.1/Organization
+    # YEGI concept areas a parent may belong to.
+    areas: [FinancialPerformance, FinancialPosition, FinancialReporting, FinancialRisk, FinancialInstruments,
+            FinancingAndCapitalManagement, InvestmentAndPortfolioManagement, Taxation, Valuation,
+            WorkingCapitalManagement, CashFlow]
+    # Statement items, and FIBO.
+    namespaces:
+      - https://veerla-ramrao.ai/ontology/finance#
+      - https://spec.edmcouncil.org/fibo/
+    # A parent named with one of these words.
+    words: [accounting, audit, auditing, financial, governance, hedge, impairment, profit, valuation]
+    # Not finance, though FIBO has it: any product or service a company sells.
+    except:
+      - https://spec.edmcouncil.org/fibo/ontology/FND/ProductsAndServices/ProductsAndServices/Product
+      - https://spec.edmcouncil.org/fibo/ontology/FND/ProductsAndServices/ProductsAndServices/Service
+  # ... or its name is a concept these taxonomies have in the SEC company facts
+  # (check_sources.definitions). Read to decide only; no tag name is stored.
+  domain_taxonomies: [us-gaap, ifrs-full]
+  # ... or its own name holds one of these, as whole words (US or UK spelling, plural or not).
+  domain_names: [accounting, amortization, assurance, audit, auditing, auditor, capital, capitalization, cash,
+                 credit, currency, debt, depreciation, derecognition, dividend, equity, financial, foreign exchange,
+                 gearing, going concern, governance, hedge, impairment, lease, misstatement, profit, rating, share,
+                 shareholder, tax, valuation]
+  # Of those, the ones with wide support are kept: at least this many companies, or
+  # min_companies of one financial sector (domain_sectors in corpus.yaml).
+  wide_support: 5
+  # How the reasons in the review and the ontology's description call all this.
+  wording:
+    concept: finance or business concept
+    parent: finance or business parent
+    own_name: its own name says finance
+    reported: reported in filings as a US GAAP or IFRS concept
+    taxonomies: the US GAAP and IFRS concepts
+    sector: financial sector
+    kept_concept: finance, business or disclosure concept
+    documents: filings
+    origin: from the filings           # said on each class the build adds (fin:origin)
+    documents_read: financial filings
+    # When every document comes from this one source (`source` in corpus.yaml).
+    documents_from: {EDGAR: public SEC EDGAR filings}
+  # About how many classes that keeps: only for the plan's cost estimate, never a limit.
+  expected_classes: 1000
+  # What a person corrected in the review of the build. They apply to every later
+  # build too; a label that build does not keep is reported and skipped.
+  corrections:
+    # A class of the base: the classes that belong under it. These activities were put
+    # under Organization, a financial Security or a rule; a note, under a text passage.
+    parents:
+      https://veerla-ramrao.ai/ontology/domain-concepts#Process:
+        [RiskManagement, EnterpriseRiskManagement, ThirdPartyRiskManagement, LiquidityManagement, CapitalManagement,
+         AssetManagement, AssetLiabilityManagement, TreasuryManagement, InformationSecurity, DataPrivacy]
+      https://veerla-ramrao.ai/ontology/domain-concepts#ReportingDocument: [FinancialStatementNote]
+    # Merged as synonyms by the model, but not the same thing.
+    not_synonyms:
+      - [PriceIndex, StockMarketIndex]
+      - [GoodwillImpairmentTest, GoodwillImpairment]
+      - [FinancialStatementRevision, FinancialRestatement]
+      - [AffiliateTransaction, IntercompanyTransaction]
+      - [TreasuryManagementService, CashManagementService]
+    # Links the model judged between classes of the base that are wrong: a mutual
+    # agreement is one kind of agreement.
+    not_links:
+      - [https://spec.edmcouncil.org/fibo/ontology/FND/Agreements/Agreements/MutualAgreement, https://veerla-ramrao.ai/ontology/domain-concepts#Agreement]
+  # Which company / exchange each corpus file comes from. A file not listed counts
+  # as its own company; a folder entry covers every file under it.
+  corpus: prebuilt_ontologies/finance/corpus.yaml
+  # Read by the copy and name check (prebuilt/copycheck.py); nothing of them is stored.
+  # Paths are relative to the repository; a missing one is reported, not skipped silently.
+  # The copy and name check's files, under a `check-sources` folder in or above the
+  # build's documents folder (so the ingestion container reads them from its
+  # read-only documents mount). They are read, never stored or shipped.
+  check_sources:
+    definitions:                       # SEC company facts: US GAAP and IFRS labels and definitions
+      - sec/*/concepts.csv
+    names:                             # GLEIF legal and other names, the company crosswalk
+      - {path: gleif/entities.csv, columns: [entity__legalName__name]}
+      - {path: gleif/entities__entity__otherNames.csv, columns: [name]}
+      - {path: gleif/entities__entity__transliteratedOtherNames.csv, columns: [name]}
+      - {path: companies/companies.csv, columns: [company]}
+  # The datasets used only as checks (nothing of them is stored).
+  checks:
+    - SEC EDGAR company facts (US GAAP and IFRS items), 19 companies, snapshot 2026-11-12/28
+    - GLEIF legal entity records (CC0)
+
+# CHOOSE FOR ME suggests it only when a sample of the documents is clearly financial.
+detect:
+  reads_like: financial filings or reports
+  sample_documents: 10
+  pages_per_document: 6
+  min_share: 0.6
+  min_signals: 2
+  # Lower case; matched in a few pages of each sampled document.
+  signals:
+    - form 10-k
+    - form 10-q
+    - form 20-f
+    - annual report
+    - interim report
+    - financial statements
+    - balance sheet
+    - statement of financial position
+    - income statement
+    - statements of income
+    - statement of profit or loss
+    - cash flows
+    - earnings per share
+    - net income
+    - profit for the year
+    - revenue
+    - shareholders
+    - dividend
+    - fiscal year
+    - financial year
+    - independent auditor
+    - registered public accounting firm
+    - total assets
+    - operating income
+    - operating profit
+
+licences:
+  - name: FIBO
+    licence: MIT
+    copyright: Copyright (c) 2013-2025 EDM Council, Inc.; Copyright (c) 2013-2025 Object Management Group, Inc.
+  - name: OMG Commons Ontology Library
+    licence: MIT
+    copyright: Copyright (c) 2014-2025 EDM Council, Inc., Object Management Group, Inc. and the other holders listed in its files
+  - name: YEGI's additions (new classes, the core statement set, descriptions, other names, links to the core ontologies)
+    licence: CC BY 4.0, attribution required
+    copyright: (c) Veerla Venkata Ram Rao
+# The owner's words, verbatim in the ontology files, NOTICE, New run and the README.
+licence_statement: >-
+  YEGI Finance Ontology (c) 2026 Veerla Venkata Ram Rao. YEGI's additions and core ontologies are
+  licensed under CC BY 4.0: you may share and adapt them, including commercially, with attribution
+  to "Veerla Venkata Ram Rao, YEGI Finance Ontology", a link to the licence, and an indication of
+  changes. Includes FIBO (c) EDM Council, Inc. and OMG Commons (c) Object Management Group, both
+  under the MIT licence; their notices are in THIRD_PARTY_NOTICES. Built from public SEC EDGAR
+  filings; contains no text from them.
+
+# approved: set by `prebuilt approve finance` after the review on the run's page (hash of additions.owl).
+approved:
+  sha256: 6a71b5f7a9ea44bac969782778e1ae7681c0b0ceb561d7c17a82b32a2df392d4
+  date: '2026-12-31'
+  classes_added: 1014
+  provenance:
+    base:
+    - FIBO production 2026Q1 (EDM Council / OMG)
+    - OMG Commons Ontology Library (modules FIBO 2026Q1 imports, fetched 2026-12-29)
+    - YEGI core ontologies
+    - YEGI core statement set
+    corpora:
+      sources:
+      - EDGAR
+      filing_types:
+      - 10-K
+      - 10-K/A
+      - 10-Q
+      - 20-F
+      - 40-F
+      - annual report (6-K exhibit)
+      - annual report with 10-K (ARS)
+      companies: 16
+      filings: 18
+      years:
+      - '2024'
+      - '2025'
+      - '2026'
+      standards:
+      - IFRS
+      - US GAAP
+      built_from:
+      - Albemarle 10-K 2025 (US GAAP)
+      - Albemarle 10-K/A 2025 (US GAAP)
+      - BHP 20-F 2025 (IFRS)
+      - Brookfield Renewable 20-F 2025 (IFRS)
+      - Huntington Bancshares 10-K 2025 (US GAAP)
+      - ICL Group 20-F 2025 (IFRS)
+      - KeyCorp 10-K 2025 (US GAAP)
+      - Manulife 40-F 2025 (IFRS)
+      - NIO 20-F 2025 (US GAAP)
+      - NVIDIA annual report with 10-K (ARS) 2026 (US GAAP)
+      - Procter & Gamble 10-Q 2026 (US GAAP)
+      - Qualcomm 10-K 2025 (US GAAP)
+      - Rio Tinto 20-F 2025 (IFRS)
+      - Sun Life 40-F 2025 (IFRS)
+      - TSMC 20-F 2025 (IFRS)
+      - Tesla 10-K 2024 (US GAAP)
+      - Tesla 10-K 2025 (US GAAP)
+      - XPeng annual report (6-K exhibit) 2025 (US GAAP)
+    checks:
+    - SEC EDGAR company facts (US GAAP and IFRS items), 19 companies, snapshot 2026-11-12/28
+    - GLEIF legal entity records (CC0)
+    method: merge + expand-only (never prune-expand), every document
+    models:
+    - gpt-6-luna (naming each filing's subject, writing and checking summaries of the filings, matching passages
+      to classes, checking those matches, choosing general parents, reviewing classes made from relations, linking
+      classes of the base, reading the rate limit before the build)
+    - gpt-6.1-terra (proposing classes, merging duplicates, grouping related concepts, judging synonyms and writing
+      descriptions, reading the rate limit before the build)
+    - text-embedding-3-small (embeddings, reading the rate limit before the build)
+    - gpt-5.4 (only reading the rate limit before the build)
+    - gpt-6.2-sol (only reading the rate limit before the build)
+    yegi_version: 0.0.1
+    date: '2026-12-31'
+    licences:
+    - 'FIBO: MIT'
+    - 'OMG Commons Ontology Library: MIT'
+    - 'YEGI''s additions (new classes, the core statement set, descriptions, other names, links to the core ontologies):
+      CC BY 4.0, attribution required'

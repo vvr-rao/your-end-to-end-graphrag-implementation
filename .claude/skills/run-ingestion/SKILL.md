@@ -72,8 +72,13 @@ Open with this question, CHOOSE FOR ME first:
 - the **spending limit** (`--max-cost-usd <usd>`; suggest the plan's "lowest limit
   that works" when it shows one).
 
-Then run the plan (Step 3) with `--choose-for-me --core-only` (or their ontology
-file) and relay its **Choices** lines as they are: each choice with its value and
+**Financial documents:** offer the prebuilt Finance ontology (`--prebuilt finance` in
+place of `--core-only`). It is used as it is: no ontology is built, no ontology cost
+and no ontology review; the run goes straight to loading the documents. With
+`--core-only` the engine suggests it by itself when a sample is clearly financial.
+
+Then run the plan (Step 3) with `--choose-for-me --core-only` (or `--prebuilt finance`,
+or their ontology file) and relay its **Choices** lines as they are: each choice with its value and
 its reason ("rule: ..."), as the browser shows them. The user may change any of
 them (add that choice's flag and plan again). The reviews and the publish still
 wait for the user's yes: CHOOSE FOR ME decides settings, never an approval. The
@@ -89,6 +94,7 @@ trade-off of each choice. Each answer becomes a flag of `ingest start`.
    are documents unless the user says to read them as tables (`--tables-txt`).
 2. **Ontology** — one of: their own file(s) merged with the core ontologies
    (`--ontology <file>`, repeatable), the core ontologies only (`--core-only`), a
+   prebuilt ontology (`--prebuilt finance`, for financial documents), a
    folder they already reviewed (`--ontology-folder <folder>`), or the ontology
    already in the graph, unchanged (`--current-ontology`).
 3. **What happens to the ontology** (`--ontology-mode keep|expand-only|prune-expand`):
@@ -109,6 +115,11 @@ trade-off of each choice. Each answer becomes a flag of `ingest start`.
       subset needs `--confirm-prune-from-subset`).
 
    Otherwise recommend **prune-expand**. Ask and confirm; never pick silently.
+
+   **With a prebuilt ontology** there are only two answers: **use it as it is**
+   (`keep`, recommended: no ontology cost, no ontology review) or **expand it with
+   their documents** (`expand-only`, paid). It is never pruned. With `keep`, skip
+   question 4.
 4. **Which documents shape the ontology** (`--corpus full|subset`; every document is
    loaded either way):
 
@@ -124,7 +135,7 @@ trade-off of each choice. Each answer becomes a flag of `ingest start`.
    - **Without (default):** faster and free; tables inside PDFs get read as
      run-on text and lose their row/column structure.
    - **With:** extracts structured tables from PDFs so their rows/columns
-     become retrievable. Paid (vision, a few cents per long filing).
+     become retrievable. Paid (vision, a few cents per long report).
 6. **Classes from those tables** (`--financial`, needs `--tables`):
    Ask for it **only when the corpus is financial** (filings, annual reports, statements).
 7. **A test set** (`--testset <file.json>`): questions to evaluate the finished
@@ -179,6 +190,7 @@ what it waits for. Relay it and wait for the user's decision:
 | Table metadata review | Approve the descriptions as they are, or edit them in the browser first | `ingest approve <run> --detach` (with `--apply-edits` after edits) |
 | The subset chosen | Approve it, or choose again with another sigma | `ingest approve <run> --detach`, or `ingest preview-again <run> --outlier-sigma <s>` |
 | The test run's results | Keep them, or reject and run the test again | `ingest approve <run> --detach`, or `ingest reject-test <run>` |
+| A prebuilt ontology's classes (`review-prebuilt`) | Save them, or filter, describe and check them again from the saved expansion after a rule changed (paid, cents) | `ingest approve <run> --detach`, or `ingest resume <run> --redo-prebuilt --detach` |
 | A GPU rental (DeepInfra preset) | Rent it, for at most how many hours | `ingest approve <run> --gpu-hours <h> --detach` |
 | Spending limit reached | Raise it, or stop | `ingest resume <run> --max-cost-usd <usd> --detach`, or `ingest cancel <run>` |
 | Billed or not (a reply never came) | Whether the provider billed it | `ingest resolve <run> --charged` or `--not-charged` |

@@ -5,6 +5,7 @@ import { AlertTriangle, CheckCircle2, Circle, Loader2, PauseCircle, XCircle } fr
 import { errorText, ingestion } from "../../api/client";
 import type { PublishAnswer, RunDetail } from "../../api/ingestTypes";
 import { OntologyReview } from "./OntologyReview";
+import { PrebuiltReview } from "./PrebuiltReview";
 
 const FINAL = new Set(["completed", "completed with warnings", "cancelled", "not started"]);
 
@@ -539,6 +540,7 @@ const REVIEW_TITLES: Record<string, string> = {
   "review-test": "Test run: results on the first documents",
   "review-table-metadata": "Data tables: their columns and stored queries",
   "review-table-classes": "New classes for the data tables",
+  "review-prebuilt": "Prebuilt ontology: the classes kept from the documents, before they are saved",
 };
 
 function ProblemPanel({ run }: { run: RunDetail }) {
@@ -599,6 +601,7 @@ function ProblemPanel({ run }: { run: RunDetail }) {
 
       {ontologyReview && <OntologyReview run={run} />}
       {tableReview && <TableMetadataReview run={run} />}
+      {p.kind === "review" && stage === "review-prebuilt" && <PrebuiltReview run={run} />}
       {p.kind === "review" && (stage === "review-subset" || stage === "review-test") && <ReviewDetails run={run} />}
 
       {(run.status === "awaiting user" || waitingWithGpu) && (p.kind === "review" || p.kind === "pause") && (

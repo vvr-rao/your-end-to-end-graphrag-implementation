@@ -115,23 +115,28 @@ class ClassIndex:
     """Lexical index over ontology class labels (no embeddings, no cost)."""
 
     def __init__(self, classes: dict[str, dict] | None) -> None:
+        from backend.app.services.structured.class_names import ClassNames, NameRules, alt_labels
+
         self.by_iri: dict[str, str] = {}
-        self.by_label: dict[str, str] = {}
         self.tokens: dict[str, set[str]] = {}
+        entries, primary = [], {}
         for iri, entry in (classes or {}).items():
             label = _label_of(entry)
             if not label:
                 continue
             self.by_iri[iri] = label
-            self.by_label.setdefault(label.lower(), iri)
-            self.by_label.setdefault(re.sub(r"[^a-z0-9]", "", label.lower()), iri)
             self.tokens[iri] = set(_split_tokens(label))
+            entries.append((iri, label, entry.get("alt_labels") or alt_labels(entry.get("annotations"))))
+            if entry.get("primary_class_iri"):
+                primary[iri] = entry["primary_class_iri"]
+        # Labels, then alternative names (skos:altLabel): "Total net sales" reaches Revenue.
+        # Any name of an equivalence group reaches its main class.
+        self.names = ClassNames(entries, primary, NameRules.of(
+            e.get("name_rules") or e.get("annotations") for e in (classes or {}).values()))
 
     def resolve_label(self, label: str | None) -> str | None:
-        if not label:
-            return None
-        key = label.strip().lower()
-        return self.by_label.get(key) or self.by_label.get(re.sub(r"[^a-z0-9]", "", key))
+        hit = self.names.match(label)
+        return hit[0] if hit else None
 
     def candidates(self, words: list[str], k: int = _MAX_CANDIDATES) -> list[dict[str, str]]:
         want = set(words)
@@ -141,7 +146,12 @@ class ClassIndex:
             if hit:
                 scored.append((hit / (1 + 0.1 * len(toks)), self.by_iri[iri], iri))
         scored.sort(key=lambda x: (-x[0], x[1]))
-        out = [{"iri": iri, "label": label} for _s, label, iri in scored[:k]]
+        out, seen = [], set()
+        for _s, _label, found in scored:  # one entry per equivalence group: its main class
+            iri = self.names.main(found) or found
+            if iri not in seen and len(out) < k:
+                seen.add(iri)
+                out.append({"iri": iri, "label": self.by_iri[iri]})
         for anchor in ANCHOR_LABELS:
             iri = self.resolve_label(anchor)
             if iri and all(c["iri"] != iri for c in out):
@@ -320,21 +330,28 @@ async def _validate_and_repair(meta: dict, router, audit: AuditFn | None, salvag
 
 def _apply_concepts(meta: dict, index: ClassIndex) -> None:
     """Turn the model's concepts into class refs + a Stage-2-shaped proposal."""
+    from backend.app.services.structured.class_names import MODEL, link
+
     found, not_found = [], []
 
     def one(owner: dict, desc: str) -> None:
-        c = owner.pop("_concept", None)
-        if not c:
-            return
-        iri = c.get("iri") if c.get("iri") in index.by_iri else None
+        c = owner.pop("_concept", None) or {}
+        iri = index.names.main(c.get("iri"))
         label = c.get("label")
         if not iri and label:
             iri = index.resolve_label(label)
         if iri:
             owner["class_iri"], owner["class_label"] = iri, index.by_iri[iri]
+            owner["class_link"] = link(MODEL, label or index.by_iri[iri])
+        # A column's own name decides before the model's choice, which is kept beside it.
+        if own := [owner.get("source_name"), owner["name"]] if "source_name" in owner else []:
+            index.names.choose(owner, *own)
+            iri = owner.get("class_iri")
+        if iri:
             found.append({"IRI": iri, "TEXT_SNIPPET": f"{meta['table_name']}: {desc}"[:300]})
         elif label and not _looks_bad_label(label) and not new_class_blocked(owner, label):
             owner["class_iri"], owner["class_label"] = None, label
+            owner["class_link"] = link(MODEL, label)
             not_found.append({"LABEL": label, "DESCRIPTION": desc[:500],
                               "PARENT_LABEL": c.get("parent_label") or "Metric"})
 
@@ -678,7 +695,7 @@ def add_classes_to_ontology(run: ProfileRun, ontology: dict, *, base_iri: str,
             if owner.get("class_label") and not owner.get("class_iri"):
                 iri = index.resolve_label(owner["class_label"])
                 if iri:
-                    owner["class_iri"] = iri
+                    owner["class_iri"], owner["class_label"] = iri, index.by_iri[iri]
                     changed = True
         if changed and cache is not None:
             cache.put(meta)

@@ -348,7 +348,7 @@ def _acronym_matches(head: str, acronym: str) -> bool:
       initials          World Health Organization  -> WHO
       skipping stopwords Securities and Exchange Commission -> SEC
                          earnings before interest and taxes -> EBIT
-      prefix            BHP Group Limited -> BHP
+      prefix            QRM Group Limited -> QRM
 
     The prefix form matters for company names, where the short form is
     the leading token rather than a set of initials.
@@ -432,8 +432,8 @@ def is_valid_pair(left: str, right: str) -> bool:
         # words and unaffected.
         if len(acr) >= 3 and len(_WORD_RE.findall(other)) < 2:
             return False
-        # An expansion may LEAD with its short form -- "BHP Group Limited
-        # (BHP)" -- but repeating it later means the "expansion" is really
+        # An expansion may LEAD with its short form -- "QRM Group Limited
+        # (QRM)" -- but repeating it later means the "expansion" is really
         # a description of the word itself: "WHITE (White to off white)",
         # "BLUE (Light blue to blue)". Those slip past the initials rule
         # because their word counts happen not to match the acronym length.

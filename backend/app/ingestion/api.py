@@ -12,7 +12,9 @@ the browser is closed; what it does is read from the control database.
     POST /runs                       start a run; returns its id at once
     GET  /runs, GET /runs/{id}       runs, and one with its stages, events, costs, GPUs
     POST /runs/{id}/{action}         approve, reject-test, resume, preview-again, pause, cancel, resolve, rollback
-    GET  /runs/{id}/review           the chosen subset, or the test run's cost and the revised estimate
+    GET  /runs/{id}/review           the chosen subset, the test run's cost and the revised estimate, or a
+                                     prebuilt ontology's kept and dropped classes
+    GET  /runs/{id}/prebuilt/additions.owl   what a prebuilt ontology's review would save
     GET  /runs/{id}/evaluation       the results of the run's test set
     GET  /runs/{id}/table-metadata   the tables' metadata under review (Markdown, one file per table)
     PUT  /runs/{id}/table-metadata/{file}  save one edited file (used when approved with apply_edits)
@@ -237,8 +239,11 @@ class RunOptions(BaseModel):
         "documents", description="Where `documents` is: the attached documents folder, or the uploaded files.")
     tables_root: Literal["tables", "uploads"] = Field(
         "tables", description="Where `tables` is: the attached tables folder, or the uploaded files.")
-    ontology: Literal["core", "folder", "current"] = "core"
+    ontology: Literal["core", "folder", "current", "prebuilt"] = "core"
     ontology_folder: str | None = Field(None, description="A version folder in output_ontologies (its name).")
+    prebuilt: str | None = Field(None, description="With ontology 'prebuilt': its id (GET /prebuilt), e.g. finance.")
+    no_prebuilt: bool = Field(False, description="CHOOSE FOR ME with the core ontologies: do not suggest a prebuilt "
+                                                 "ontology for these documents.")
     ontology_mode: Literal["keep", "expand-only", "prune-expand"] | None = None
     corpus: Literal["full", "subset"] | None = None
     where: Literal["local", "server"] | None = Field(
@@ -308,6 +313,10 @@ def _start_args(o: RunOptions) -> list[str]:
         args.append("--core-only")
     elif o.ontology == "current":
         args.append("--current-ontology")
+    elif o.ontology == "prebuilt":
+        if not o.prebuilt or not re.fullmatch(r"[a-z0-9_-]{1,40}", o.prebuilt):
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, "Choose the prebuilt ontology.")
+        args += ["--prebuilt", o.prebuilt]
     else:
         args += ["--ontology-folder", str(_ontology_folder(o.ontology_folder))]
     if o.mode == "choose-for-me":
@@ -325,7 +334,8 @@ def _start_args(o: RunOptions) -> list[str]:
         args += ["--testset", str(found)]
     for flag, on in (("--confirm-prune-from-subset", o.confirm_prune_from_subset), ("--financial", o.financial),
                      ("--accept-ontologies", o.accept_ontologies), ("--skip-unreadable", o.skip_unreadable),
-                     ("--start-anyway", o.start_anyway), ("--tables-txt", o.tables_txt)):
+                     ("--start-anyway", o.start_anyway), ("--tables-txt", o.tables_txt),
+                     ("--no-prebuilt", o.no_prebuilt)):
         if on:
             args.append(flag)
     return args
@@ -458,6 +468,27 @@ async def ontologies() -> list[dict[str, Any]]:
                 out.append({"name": folder.name, "sha256": _hash(folder / "merged.json")})
             if len(out) == 200:
                 break
+        return out
+
+    return await run_in_threadpool(listed)
+
+
+@router.get("/prebuilt")
+async def prebuilt() -> list[dict[str, Any]]:
+    """The prebuilt ontologies a run can start from: what each holds, what it was
+    built on and its licences (GUIDED shows them), and whether it can be used."""
+    from backend.app.prebuilt import build, catalog
+
+    def listed() -> list[dict[str, Any]]:
+        out = []
+        for p in catalog.available():
+            problem = build.verify_approved(p) or "; ".join(catalog.verify_sources(p)) or None
+            out.append({"id": p.id, "title": p.title, "summary": (p.manifest.get("summary") or "").strip(),
+                        "approved": p.approved is not None, "built_on": (p.approved or {}).get("provenance"),
+                        "classes_added": (p.approved or {}).get("classes_added"),
+                        "licences": [f"{x['name']}: {x['licence']}" for x in p.manifest.get("licences") or []],
+                        "licence_statement": " ".join(str(p.manifest.get("licence_statement") or "").split()),
+                        "problem": problem})
         return out
 
     return await run_in_threadpool(listed)
@@ -824,8 +855,9 @@ async def _test_details(row: dict[str, Any], control: Control) -> dict[str, Any]
 
 @router.get("/runs/{run_id}/review")
 async def review_details(run_id: str) -> dict[str, Any]:
-    """The details of the review the run waits for: the chosen subset, or the
-    test run's results. Other reviews have their own pages."""
+    """The details of the review the run waits for: the chosen subset, the test
+    run's results, or the classes of a prebuilt ontology. Other reviews have
+    their own pages."""
     control = await Control.open()
     try:
         row = await control.one("SELECT * FROM runs WHERE id = :r", r=run_id)
@@ -836,9 +868,44 @@ async def review_details(run_id: str) -> dict[str, Any]:
             return await _subset_details(row, control)
         if stage == "review-test":
             return await _test_details(row, control)
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "The run waits for no subset or test review.")
+        if stage == "review-prebuilt":
+            return await run_in_threadpool(_prebuilt_details, row)
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "The run waits for no subset, test or prebuilt review.")
     finally:
         await control.close()
+
+
+def _prebuilt_out(row: dict[str, Any]) -> Path:
+    from backend.app.ingestion.stages import Context, prebuilt_folder
+
+    if not (row["plan"].get("ontology") or {}).get("build"):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "This run builds no prebuilt ontology.")
+    return prebuilt_folder(Context(row["plan"], row["state"], output=Path(row["plan"]["output"])))
+
+
+def _prebuilt_details(row: dict[str, Any]) -> dict[str, Any]:
+    out = _prebuilt_out(row)
+    if not (out / "review.json").is_file():
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "The classes are not ready for the review yet.")
+    look_alikes = out / "duplicates.md"
+    return {"kind": "prebuilt", "title": row["plan"]["ontology"].get("title"),
+            **json.loads((out / "review.json").read_text(encoding="utf-8")),
+            "duplicates": look_alikes.read_text(encoding="utf-8") if look_alikes.is_file() else ""}
+
+
+@router.get("/runs/{run_id}/prebuilt/additions.owl")
+async def download_additions(run_id: str) -> FileResponse:
+    control = await Control.open()
+    try:
+        row = await control.one("SELECT * FROM runs WHERE id = :r", r=run_id)
+    finally:
+        await control.close()
+    if row is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f"There is no run {run_id}.")
+    path = _prebuilt_out(row) / "additions.owl"
+    if not path.is_file():
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "There is no additions.owl yet.")
+    return FileResponse(path, media_type="application/rdf+xml", filename="additions.owl")
 
 
 @router.get("/runs/{run_id}/evaluation")

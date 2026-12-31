@@ -78,7 +78,7 @@ GRAPHRAG_RELATED_TO: Final = f"{GRAPHRAG_NS}#relatedTo"
 GRAPHRAG_LOCATED_IN: Final = f"{GRAPHRAG_NS}#locatedInPlace"
 
 # ---------- Domain-neutral concept layer (core_ontologies/domain_concepts.owl) ----------
-# Generic predicates that tie an entity to a CONCEPT entity ("LG Energy
+# Generic predicates that tie an entity to a CONCEPT entity ("KR Energy
 # Solution hasMetric related-party revenue"). Declared with domain owl:Thing,
 # which the relationship menu does not treat as a wildcard in general -- the
 # pharma merge alone has 176 Thing-domain predicates, and offering all of them

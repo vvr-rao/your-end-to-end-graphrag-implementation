@@ -261,7 +261,7 @@ async def generate_per_chunk_artifacts(
     `use_entities` (default True): look up each chunk's named entities
     via the Chunk -> viao:assertsAbout -> Entity edges produced by
     Milestone C, then feed them into the LLM prompt so artifact text
-    names the actual entities ("BYD Company Ltd.") instead of generic
+    names the actual entities ("NVX Company Ltd.") instead of generic
     terms ("the manufacturer"). Falls back to the old generic prompt
     per-chunk if that chunk has zero entities. Pass --no-entities (CLI)
     to skip the lookup entirely.

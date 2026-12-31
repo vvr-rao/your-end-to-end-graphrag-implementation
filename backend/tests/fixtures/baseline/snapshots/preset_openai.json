@@ -115,6 +115,15 @@
    "temperature": 0.0,
    "timeout": 820
   },
+  "class_definition_writer": {
+   "max_tokens": 8192,
+   "model": "gpt-6.1-terra",
+   "provider": "openai",
+   "reasoning_effort": "none",
+   "response_format": "json_object",
+   "temperature": 0.0,
+   "timeout": 600
+  },
   "class_pair_judge": {
    "max_tokens": 16384,
    "model": "gpt-6-luna",

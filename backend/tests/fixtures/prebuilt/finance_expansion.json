@@ -1,0 +1,1347 @@
+{
+ "merged": {
+  "classes_dict": {
+   "http://www.w3.org/ns/org#FormalOrganization": {
+    "name": "FormalOrganization",
+    "iri": "http://www.w3.org/ns/org#FormalOrganization",
+    "namespace": "http://www.w3.org/ns/org#",
+    "labels": [
+     "Formal Organization",
+     "Organisation Formelle",
+     "Organizzazione formale",
+     "organización formal"
+    ],
+    "superclasses": [
+     {
+      "kind": "entity",
+      "name": "Organization",
+      "iri": "http://www.w3.org/ns/org#Organization",
+      "python_name": null,
+      "type": "ThingClass"
+     },
+     {
+      "kind": "entity",
+      "name": "Organization",
+      "iri": "http://xmlns.com/foaf/0.1/Organization",
+      "python_name": null,
+      "type": "ThingClass"
+     },
+     {
+      "kind": "entity",
+      "name": "Thing",
+      "iri": "http://www.w3.org/2002/07/owl#Thing",
+      "python_name": null,
+      "type": "ThingClass"
+     }
+    ],
+    "annotations": {}
+   },
+   "http://www.w3.org/ns/org#Organization": {
+    "name": "Organization",
+    "iri": "http://www.w3.org/ns/org#Organization",
+    "namespace": "http://www.w3.org/ns/org#",
+    "labels": [
+     "Organization",
+     "Organisation",
+     "Organizzazione",
+     "organización"
+    ],
+    "superclasses": [
+     {
+      "kind": "entity",
+      "name": "Agent",
+      "iri": "http://xmlns.com/foaf/0.1/Agent",
+      "python_name": null,
+      "type": "ThingClass"
+     },
+     {
+      "kind": "entity",
+      "name": "Thing",
+      "iri": "http://www.w3.org/2002/07/owl#Thing",
+      "python_name": null,
+      "type": "ThingClass"
+     }
+    ],
+    "annotations": {}
+   },
+   "http://xmlns.com/foaf/0.1/Agent": {
+    "name": "Agent",
+    "iri": "http://xmlns.com/foaf/0.1/Agent",
+    "namespace": "http://xmlns.com/foaf/0.1/",
+    "labels": [],
+    "superclasses": [
+     {
+      "kind": "entity",
+      "name": "Thing",
+      "iri": "http://www.w3.org/2002/07/owl#Thing",
+      "python_name": null,
+      "type": "ThingClass"
+     }
+    ],
+    "annotations": {}
+   },
+   "http://xmlns.com/foaf/0.1/Document": {
+    "name": "Document",
+    "iri": "http://xmlns.com/foaf/0.1/Document",
+    "namespace": "http://xmlns.com/foaf/0.1/",
+    "labels": [],
+    "superclasses": [
+     {
+      "kind": "entity",
+      "name": "Thing",
+      "iri": "http://www.w3.org/2002/07/owl#Thing",
+      "python_name": null,
+      "type": "ThingClass"
+     }
+    ],
+    "annotations": {}
+   },
+   "http://xmlns.com/foaf/0.1/Organization": {
+    "name": "Organization",
+    "iri": "http://xmlns.com/foaf/0.1/Organization",
+    "namespace": "http://xmlns.com/foaf/0.1/",
+    "labels": [],
+    "superclasses": [
+     {
+      "kind": "entity",
+      "name": "Agent",
+      "iri": "http://xmlns.com/foaf/0.1/Agent",
+      "python_name": null,
+      "type": "ThingClass"
+     },
+     {
+      "kind": "entity",
+      "name": "Thing",
+      "iri": "http://www.w3.org/2002/07/owl#Thing",
+      "python_name": null,
+      "type": "ThingClass"
+     }
+    ],
+    "annotations": {}
+   },
+   "https://example.com/ontology/merged#accountingfirm": {
+    "name": "accountingfirm",
+    "iri": "https://example.com/ontology/merged#accountingfirm",
+    "namespace": "https://example.com/ontology/merged#",
+    "labels": [
+     "AccountingFirm"
+    ],
+    "superclasses": [
+     {
+      "kind": "entity",
+      "name": "FormalOrganization",
+      "iri": "http://www.w3.org/ns/org#FormalOrganization",
+      "python_name": null,
+      "type": "ThingClass"
+     }
+    ],
+    "annotations": {}
+   },
+   "https://example.com/ontology/merged#auditfirm": {
+    "name": "auditfirm",
+    "iri": "https://example.com/ontology/merged#auditfirm",
+    "namespace": "https://example.com/ontology/merged#",
+    "labels": [
+     "AuditFirm"
+    ],
+    "superclasses": [
+     {
+      "kind": "entity",
+      "name": "FormalOrganization",
+      "iri": "http://www.w3.org/ns/org#FormalOrganization",
+      "python_name": null,
+      "type": "ThingClass"
+     }
+    ],
+    "annotations": {}
+   },
+   "https://example.com/ontology/merged#consolidatedfinancialstatements": {
+    "name": "consolidatedfinancialstatements",
+    "iri": "https://example.com/ontology/merged#consolidatedfinancialstatements",
+    "namespace": "https://example.com/ontology/merged#",
+    "labels": [
+     "ConsolidatedFinancialStatements"
+    ],
+    "superclasses": [
+     {
+      "kind": "entity",
+      "name": "InformationArtifact",
+      "iri": "https://veerla-ramrao.ai/ontology/domain-concepts#InformationArtifact",
+      "python_name": null,
+      "type": "ThingClass"
+     }
+    ],
+    "annotations": {}
+   },
+   "https://example.com/ontology/merged#emissionsprovision": {
+    "name": "emissionsprovision",
+    "iri": "https://example.com/ontology/merged#emissionsprovision",
+    "namespace": "https://example.com/ontology/merged#",
+    "labels": [
+     "EmissionsProvision"
+    ],
+    "superclasses": [
+     {
+      "kind": "entity",
+      "name": "liability",
+      "iri": "https://veerla-ramrao.ai/ontology/domain-concepts#liability",
+      "python_name": null,
+      "type": "ThingClass"
+     }
+    ],
+    "annotations": {}
+   },
+   "https://spec.edmcouncil.org/fibo/ontology/FND/Accounting/CurrencyAmount/MonetaryAmount": {
+    "name": "MonetaryAmount",
+    "iri": "https://spec.edmcouncil.org/fibo/ontology/FND/Accounting/CurrencyAmount/MonetaryAmount",
+    "namespace": "https://spec.edmcouncil.org/fibo/ontology/FND/Accounting/CurrencyAmount/",
+    "labels": [
+     "monetary amount"
+    ],
+    "superclasses": [
+     {
+      "kind": "entity",
+      "name": "ScalarQuantityValue",
+      "iri": "https://www.omg.org/spec/Commons/QuantitiesAndUnits/ScalarQuantityValue",
+      "python_name": null,
+      "type": "ThingClass"
+     },
+     {
+      "kind": "entity",
+      "name": "Thing",
+      "iri": "http://www.w3.org/2002/07/owl#Thing",
+      "python_name": null,
+      "type": "ThingClass"
+     }
+    ],
+    "annotations": {}
+   },
+   "https://spec.edmcouncil.org/fibo/ontology/FND/Accounting/CurrencyAmount/accumulatedamortisation": {
+    "name": "accumulatedamortisation",
+    "iri": "https://spec.edmcouncil.org/fibo/ontology/FND/Accounting/CurrencyAmount/accumulatedamortisation",
+    "namespace": "https://spec.edmcouncil.org/fibo/ontology/FND/Accounting/CurrencyAmount/",
+    "labels": [
+     "AccumulatedAmortisation"
+    ],
+    "superclasses": [
+     {
+      "kind": "entity",
+      "name": "MonetaryAmount",
+      "iri": "https://spec.edmcouncil.org/fibo/ontology/FND/Accounting/CurrencyAmount/MonetaryAmount",
+      "python_name": null,
+      "type": "ThingClass"
+     }
+    ],
+    "annotations": {}
+   },
+   "https://spec.edmcouncil.org/fibo/ontology/FND/Accounting/CurrencyAmount/accumulatedamortization": {
+    "name": "accumulatedamortization",
+    "iri": "https://spec.edmcouncil.org/fibo/ontology/FND/Accounting/CurrencyAmount/accumulatedamortization",
+    "namespace": "https://spec.edmcouncil.org/fibo/ontology/FND/Accounting/CurrencyAmount/",
+    "labels": [
+     "AccumulatedAmortization"
+    ],
+    "superclasses": [
+     {
+      "kind": "entity",
+      "name": "MonetaryAmount",
+      "iri": "https://spec.edmcouncil.org/fibo/ontology/FND/Accounting/CurrencyAmount/MonetaryAmount",
+      "python_name": null,
+      "type": "ThingClass"
+     }
+    ],
+    "annotations": {}
+   },
+   "https://spec.edmcouncil.org/fibo/ontology/FND/Accounting/CurrencyAmount/parvalue": {
+    "name": "parvalue",
+    "iri": "https://spec.edmcouncil.org/fibo/ontology/FND/Accounting/CurrencyAmount/parvalue",
+    "namespace": "https://spec.edmcouncil.org/fibo/ontology/FND/Accounting/CurrencyAmount/",
+    "labels": [
+     "ParValue"
+    ],
+    "superclasses": [
+     {
+      "iri": "https://veerla-ramrao.ai/ontology/domain-concepts#Quantity",
+      "name": "Quantity"
+     }
+    ],
+    "annotations": {}
+   },
+   "https://spec.edmcouncil.org/fibo/ontology/FND/Law/LegalCapacity/LegalConstruct": {
+    "name": "LegalConstruct",
+    "iri": "https://spec.edmcouncil.org/fibo/ontology/FND/Law/LegalCapacity/LegalConstruct",
+    "namespace": "https://spec.edmcouncil.org/fibo/ontology/FND/Law/LegalCapacity/",
+    "labels": [
+     "legal construct"
+    ],
+    "superclasses": [
+     {
+      "kind": "entity",
+      "name": "Thing",
+      "iri": "http://www.w3.org/2002/07/owl#Thing",
+      "python_name": null,
+      "type": "ThingClass"
+     }
+    ],
+    "annotations": {}
+   },
+   "https://spec.edmcouncil.org/fibo/ontology/FND/Law/LegalCapacity/Right": {
+    "name": "Right",
+    "iri": "https://spec.edmcouncil.org/fibo/ontology/FND/Law/LegalCapacity/Right",
+    "namespace": "https://spec.edmcouncil.org/fibo/ontology/FND/Law/LegalCapacity/",
+    "labels": [
+     "right"
+    ],
+    "superclasses": [
+     {
+      "kind": "entity",
+      "name": "LegalConstruct",
+      "iri": "https://spec.edmcouncil.org/fibo/ontology/FND/Law/LegalCapacity/LegalConstruct",
+      "python_name": null,
+      "type": "ThingClass"
+     },
+     {
+      "kind": "entity",
+      "name": "Thing",
+      "iri": "http://www.w3.org/2002/07/owl#Thing",
+      "python_name": null,
+      "type": "ThingClass"
+     }
+    ],
+    "annotations": {}
+   },
+   "https://spec.edmcouncil.org/fibo/ontology/FND/Law/LegalCapacity/miningconcession": {
+    "name": "miningconcession",
+    "iri": "https://spec.edmcouncil.org/fibo/ontology/FND/Law/LegalCapacity/miningconcession",
+    "namespace": "https://spec.edmcouncil.org/fibo/ontology/FND/Law/LegalCapacity/",
+    "labels": [
+     "MiningConcession"
+    ],
+    "superclasses": [
+     {
+      "kind": "entity",
+      "name": "Right",
+      "iri": "https://spec.edmcouncil.org/fibo/ontology/FND/Law/LegalCapacity/Right",
+      "python_name": null,
+      "type": "ThingClass"
+     }
+    ],
+    "annotations": {}
+   },
+   "https://spec.edmcouncil.org/fibo/ontology/FND/ProductsAndServices/ProductsAndServices/Product": {
+    "name": "Product",
+    "iri": "https://spec.edmcouncil.org/fibo/ontology/FND/ProductsAndServices/ProductsAndServices/Product",
+    "namespace": "https://spec.edmcouncil.org/fibo/ontology/FND/ProductsAndServices/ProductsAndServices/",
+    "labels": [
+     "product"
+    ],
+    "superclasses": [
+     {
+      "kind": "entity",
+      "name": "Thing",
+      "iri": "http://www.w3.org/2002/07/owl#Thing",
+      "python_name": null,
+      "type": "ThingClass"
+     }
+    ],
+    "annotations": {}
+   },
+   "https://spec.edmcouncil.org/fibo/ontology/FND/ProductsAndServices/ProductsAndServices/automotivebattery": {
+    "name": "automotivebattery",
+    "iri": "https://spec.edmcouncil.org/fibo/ontology/FND/ProductsAndServices/ProductsAndServices/automotivebattery",
+    "namespace": "https://spec.edmcouncil.org/fibo/ontology/FND/ProductsAndServices/ProductsAndServices/",
+    "labels": [
+     "AutomotiveBattery"
+    ],
+    "superclasses": [
+     {
+      "kind": "entity",
+      "name": "battery",
+      "iri": "https://spec.edmcouncil.org/fibo/ontology/FND/ProductsAndServices/ProductsAndServices/battery",
+      "python_name": null,
+      "type": "ThingClass"
+     }
+    ],
+    "annotations": {}
+   },
+   "https://spec.edmcouncil.org/fibo/ontology/FND/ProductsAndServices/ProductsAndServices/battery": {
+    "name": "battery",
+    "iri": "https://spec.edmcouncil.org/fibo/ontology/FND/ProductsAndServices/ProductsAndServices/battery",
+    "namespace": "https://spec.edmcouncil.org/fibo/ontology/FND/ProductsAndServices/ProductsAndServices/",
+    "labels": [
+     "Battery"
+    ],
+    "superclasses": [
+     {
+      "kind": "entity",
+      "name": "Product",
+      "iri": "https://spec.edmcouncil.org/fibo/ontology/FND/ProductsAndServices/ProductsAndServices/Product",
+      "python_name": null,
+      "type": "ThingClass"
+     }
+    ],
+    "annotations": {}
+   },
+   "https://veerla-ramrao.ai/ontology/domain-concepts#Classification": {
+    "name": "Classification",
+    "iri": "https://veerla-ramrao.ai/ontology/domain-concepts#Classification",
+    "namespace": "https://veerla-ramrao.ai/ontology/domain-concepts#",
+    "labels": [
+     "Classification"
+    ],
+    "superclasses": [
+     {
+      "kind": "entity",
+      "name": "Thing",
+      "iri": "http://www.w3.org/2002/07/owl#Thing",
+      "python_name": null,
+      "type": "ThingClass"
+     }
+    ],
+    "annotations": {}
+   },
+   "https://veerla-ramrao.ai/ontology/domain-concepts#EconomicConcept": {
+    "name": "EconomicConcept",
+    "iri": "https://veerla-ramrao.ai/ontology/domain-concepts#EconomicConcept",
+    "namespace": "https://veerla-ramrao.ai/ontology/domain-concepts#",
+    "labels": [
+     "EconomicConcept"
+    ],
+    "superclasses": [
+     {
+      "kind": "entity",
+      "name": "Thing",
+      "iri": "http://www.w3.org/2002/07/owl#Thing",
+      "python_name": null,
+      "type": "ThingClass"
+     }
+    ],
+    "annotations": {}
+   },
+   "https://veerla-ramrao.ai/ontology/domain-concepts#Expense": {
+    "name": "Expense",
+    "iri": "https://veerla-ramrao.ai/ontology/domain-concepts#Expense",
+    "namespace": "https://veerla-ramrao.ai/ontology/domain-concepts#",
+    "labels": [
+     "Expense"
+    ],
+    "superclasses": [
+     {
+      "kind": "entity",
+      "name": "Measure",
+      "iri": "https://veerla-ramrao.ai/ontology/domain-concepts#Measure",
+      "python_name": null,
+      "type": "ThingClass"
+     },
+     {
+      "kind": "entity",
+      "name": "Thing",
+      "iri": "http://www.w3.org/2002/07/owl#Thing",
+      "python_name": null,
+      "type": "ThingClass"
+     }
+    ],
+    "annotations": {
+     "https://veerla-ramrao.ai/ontology/domain-concepts#inConceptArea": [
+      "https://veerla-ramrao.ai/ontology/domain-concepts#FinancialPerformance"
+     ]
+    }
+   },
+   "https://veerla-ramrao.ai/ontology/domain-concepts#FinancialStatements": {
+    "name": "FinancialStatements",
+    "iri": "https://veerla-ramrao.ai/ontology/domain-concepts#FinancialStatements",
+    "namespace": "https://veerla-ramrao.ai/ontology/domain-concepts#",
+    "labels": [
+     "FinancialStatements"
+    ],
+    "superclasses": [
+     {
+      "kind": "entity",
+      "name": "Thing",
+      "iri": "http://www.w3.org/2002/07/owl#Thing",
+      "python_name": null,
+      "type": "ThingClass"
+     }
+    ],
+    "annotations": {
+     "https://veerla-ramrao.ai/ontology/domain-concepts#inConceptArea": [
+      "https://veerla-ramrao.ai/ontology/domain-concepts#FinancialReporting"
+     ]
+    }
+   },
+   "https://veerla-ramrao.ai/ontology/domain-concepts#InformationArtifact": {
+    "name": "InformationArtifact",
+    "iri": "https://veerla-ramrao.ai/ontology/domain-concepts#InformationArtifact",
+    "namespace": "https://veerla-ramrao.ai/ontology/domain-concepts#",
+    "labels": [
+     "InformationArtifact"
+    ],
+    "superclasses": [
+     {
+      "kind": "entity",
+      "name": "Document",
+      "iri": "http://xmlns.com/foaf/0.1/Document",
+      "python_name": null,
+      "type": "ThingClass"
+     },
+     {
+      "kind": "entity",
+      "name": "Thing",
+      "iri": "http://www.w3.org/2002/07/owl#Thing",
+      "python_name": null,
+      "type": "ThingClass"
+     }
+    ],
+    "annotations": {}
+   },
+   "https://veerla-ramrao.ai/ontology/domain-concepts#Measure": {
+    "name": "Measure",
+    "iri": "https://veerla-ramrao.ai/ontology/domain-concepts#Measure",
+    "namespace": "https://veerla-ramrao.ai/ontology/domain-concepts#",
+    "labels": [
+     "Measure"
+    ],
+    "superclasses": [
+     {
+      "kind": "entity",
+      "name": "Quantity",
+      "iri": "https://veerla-ramrao.ai/ontology/domain-concepts#Quantity",
+      "python_name": null,
+      "type": "ThingClass"
+     },
+     {
+      "kind": "entity",
+      "name": "Thing",
+      "iri": "http://www.w3.org/2002/07/owl#Thing",
+      "python_name": null,
+      "type": "ThingClass"
+     }
+    ],
+    "annotations": {}
+   },
+   "https://veerla-ramrao.ai/ontology/domain-concepts#PolicyConcept": {
+    "name": "PolicyConcept",
+    "iri": "https://veerla-ramrao.ai/ontology/domain-concepts#PolicyConcept",
+    "namespace": "https://veerla-ramrao.ai/ontology/domain-concepts#",
+    "labels": [
+     "PolicyConcept"
+    ],
+    "superclasses": [
+     {
+      "kind": "entity",
+      "name": "Thing",
+      "iri": "http://www.w3.org/2002/07/owl#Thing",
+      "python_name": null,
+      "type": "ThingClass"
+     }
+    ],
+    "annotations": {}
+   },
+   "https://veerla-ramrao.ai/ontology/domain-concepts#Quantity": {
+    "name": "Quantity",
+    "iri": "https://veerla-ramrao.ai/ontology/domain-concepts#Quantity",
+    "namespace": "https://veerla-ramrao.ai/ontology/domain-concepts#",
+    "labels": [
+     "Quantity"
+    ],
+    "superclasses": [
+     {
+      "kind": "entity",
+      "name": "Thing",
+      "iri": "http://www.w3.org/2002/07/owl#Thing",
+      "python_name": null,
+      "type": "ThingClass"
+     }
+    ],
+    "annotations": {}
+   },
+   "https://veerla-ramrao.ai/ontology/domain-concepts#TechnologyConcept": {
+    "name": "TechnologyConcept",
+    "iri": "https://veerla-ramrao.ai/ontology/domain-concepts#TechnologyConcept",
+    "namespace": "https://veerla-ramrao.ai/ontology/domain-concepts#",
+    "labels": [
+     "TechnologyConcept"
+    ],
+    "superclasses": [
+     {
+      "kind": "entity",
+      "name": "Thing",
+      "iri": "http://www.w3.org/2002/07/owl#Thing",
+      "python_name": null,
+      "type": "ThingClass"
+     }
+    ],
+    "annotations": {}
+   },
+   "https://veerla-ramrao.ai/ontology/domain-concepts#TransportEquipment": {
+    "name": "TransportEquipment",
+    "iri": "https://veerla-ramrao.ai/ontology/domain-concepts#TransportEquipment",
+    "namespace": "https://veerla-ramrao.ai/ontology/domain-concepts#",
+    "labels": [
+     "TransportEquipment"
+    ],
+    "superclasses": [
+     {
+      "kind": "entity",
+      "name": "TechnologyConcept",
+      "iri": "https://veerla-ramrao.ai/ontology/domain-concepts#TechnologyConcept",
+      "python_name": null,
+      "type": "ThingClass"
+     },
+     {
+      "kind": "entity",
+      "name": "Thing",
+      "iri": "http://www.w3.org/2002/07/owl#Thing",
+      "python_name": null,
+      "type": "ThingClass"
+     }
+    ],
+    "annotations": {
+     "https://veerla-ramrao.ai/ontology/domain-concepts#inConceptArea": [
+      "https://veerla-ramrao.ai/ontology/domain-concepts#Transportation"
+     ]
+    }
+   },
+   "https://veerla-ramrao.ai/ontology/domain-concepts#accountingstandard": {
+    "name": "accountingstandard",
+    "iri": "https://veerla-ramrao.ai/ontology/domain-concepts#accountingstandard",
+    "namespace": "https://veerla-ramrao.ai/ontology/domain-concepts#",
+    "labels": [
+     "AccountingStandard"
+    ],
+    "superclasses": [
+     {
+      "kind": "entity",
+      "name": "standard",
+      "iri": "https://veerla-ramrao.ai/ontology/domain-concepts#standard",
+      "python_name": null,
+      "type": "ThingClass"
+     }
+    ],
+    "annotations": {}
+   },
+   "https://veerla-ramrao.ai/ontology/domain-concepts#accountingstandards": {
+    "name": "accountingstandards",
+    "iri": "https://veerla-ramrao.ai/ontology/domain-concepts#accountingstandards",
+    "namespace": "https://veerla-ramrao.ai/ontology/domain-concepts#",
+    "labels": [
+     "AccountingStandards"
+    ],
+    "superclasses": [
+     {
+      "kind": "entity",
+      "name": "standard",
+      "iri": "https://veerla-ramrao.ai/ontology/domain-concepts#standard",
+      "python_name": null,
+      "type": "ThingClass"
+     }
+    ],
+    "annotations": {}
+   },
+   "https://veerla-ramrao.ai/ontology/domain-concepts#amortizedcost": {
+    "name": "amortizedcost",
+    "iri": "https://veerla-ramrao.ai/ontology/domain-concepts#amortizedcost",
+    "namespace": "https://veerla-ramrao.ai/ontology/domain-concepts#",
+    "labels": [
+     "AmortizedCost"
+    ],
+    "superclasses": [
+     {
+      "kind": "entity",
+      "name": "Classification",
+      "iri": "https://veerla-ramrao.ai/ontology/domain-concepts#Classification",
+      "python_name": null,
+      "type": "ThingClass"
+     }
+    ],
+    "annotations": {}
+   },
+   "https://veerla-ramrao.ai/ontology/domain-concepts#depreciationexpense": {
+    "name": "depreciationexpense",
+    "iri": "https://veerla-ramrao.ai/ontology/domain-concepts#depreciationexpense",
+    "namespace": "https://veerla-ramrao.ai/ontology/domain-concepts#",
+    "labels": [
+     "DepreciationExpense"
+    ],
+    "superclasses": [
+     {
+      "kind": "entity",
+      "name": "Expense",
+      "iri": "https://veerla-ramrao.ai/ontology/domain-concepts#Expense",
+      "python_name": null,
+      "type": "ThingClass"
+     }
+    ],
+    "annotations": {}
+   },
+   "https://veerla-ramrao.ai/ontology/domain-concepts#emissionprovision": {
+    "name": "emissionprovision",
+    "iri": "https://veerla-ramrao.ai/ontology/domain-concepts#emissionprovision",
+    "namespace": "https://veerla-ramrao.ai/ontology/domain-concepts#",
+    "labels": [
+     "EmissionProvision"
+    ],
+    "superclasses": [
+     {
+      "kind": "entity",
+      "name": "provision",
+      "iri": "https://veerla-ramrao.ai/ontology/domain-concepts#provision",
+      "python_name": null,
+      "type": "ThingClass"
+     }
+    ],
+    "annotations": {}
+   },
+   "https://veerla-ramrao.ai/ontology/domain-concepts#energystoragesystem": {
+    "name": "energystoragesystem",
+    "iri": "https://veerla-ramrao.ai/ontology/domain-concepts#energystoragesystem",
+    "namespace": "https://veerla-ramrao.ai/ontology/domain-concepts#",
+    "labels": [
+     "EnergyStorageSystem"
+    ],
+    "superclasses": [
+     {
+      "kind": "entity",
+      "name": "TechnologyConcept",
+      "iri": "https://veerla-ramrao.ai/ontology/domain-concepts#TechnologyConcept",
+      "python_name": null,
+      "type": "ThingClass"
+     }
+    ],
+    "annotations": {}
+   },
+   "https://veerla-ramrao.ai/ontology/domain-concepts#liability": {
+    "name": "liability",
+    "iri": "https://veerla-ramrao.ai/ontology/domain-concepts#liability",
+    "namespace": "https://veerla-ramrao.ai/ontology/domain-concepts#",
+    "labels": [
+     "Liability"
+    ],
+    "superclasses": [
+     {
+      "kind": "entity",
+      "name": "EconomicConcept",
+      "iri": "https://veerla-ramrao.ai/ontology/domain-concepts#EconomicConcept",
+      "python_name": null,
+      "type": "ThingClass"
+     }
+    ],
+    "annotations": {}
+   },
+   "https://veerla-ramrao.ai/ontology/domain-concepts#provision": {
+    "name": "provision",
+    "iri": "https://veerla-ramrao.ai/ontology/domain-concepts#provision",
+    "namespace": "https://veerla-ramrao.ai/ontology/domain-concepts#",
+    "labels": [
+     "Provision"
+    ],
+    "superclasses": [
+     {
+      "kind": "entity",
+      "name": "liability",
+      "iri": "https://veerla-ramrao.ai/ontology/domain-concepts#liability",
+      "python_name": null,
+      "type": "ThingClass"
+     }
+    ],
+    "annotations": {}
+   },
+   "https://veerla-ramrao.ai/ontology/domain-concepts#standard": {
+    "name": "standard",
+    "iri": "https://veerla-ramrao.ai/ontology/domain-concepts#standard",
+    "namespace": "https://veerla-ramrao.ai/ontology/domain-concepts#",
+    "labels": [
+     "Standard"
+    ],
+    "superclasses": [
+     {
+      "kind": "entity",
+      "name": "PolicyConcept",
+      "iri": "https://veerla-ramrao.ai/ontology/domain-concepts#PolicyConcept",
+      "python_name": null,
+      "type": "ThingClass"
+     }
+    ],
+    "annotations": {}
+   },
+   "https://veerla-ramrao.ai/ontology/domain-concepts#vehicle": {
+    "name": "vehicle",
+    "iri": "https://veerla-ramrao.ai/ontology/domain-concepts#vehicle",
+    "namespace": "https://veerla-ramrao.ai/ontology/domain-concepts#",
+    "labels": [
+     "Vehicle"
+    ],
+    "superclasses": [
+     {
+      "kind": "entity",
+      "name": "TransportEquipment",
+      "iri": "https://veerla-ramrao.ai/ontology/domain-concepts#TransportEquipment",
+      "python_name": null,
+      "type": "ThingClass"
+     }
+    ],
+    "annotations": {}
+   },
+   "https://veerla-ramrao.ai/ontology/finance#BalanceSheetItem": {
+    "name": "BalanceSheetItem",
+    "iri": "https://veerla-ramrao.ai/ontology/finance#BalanceSheetItem",
+    "namespace": "https://veerla-ramrao.ai/ontology/finance#",
+    "labels": [
+     "Balance sheet item"
+    ],
+    "superclasses": [
+     {
+      "kind": "entity",
+      "name": "FinancialStatementItem",
+      "iri": "https://veerla-ramrao.ai/ontology/finance#FinancialStatementItem",
+      "python_name": null,
+      "type": "ThingClass"
+     }
+    ],
+    "annotations": {}
+   },
+   "https://veerla-ramrao.ai/ontology/finance#FinancialStatementItem": {
+    "name": "FinancialStatementItem",
+    "iri": "https://veerla-ramrao.ai/ontology/finance#FinancialStatementItem",
+    "namespace": "https://veerla-ramrao.ai/ontology/finance#",
+    "labels": [
+     "Financial statement item"
+    ],
+    "superclasses": [
+     {
+      "kind": "entity",
+      "name": "Measure",
+      "iri": "https://veerla-ramrao.ai/ontology/domain-concepts#Measure",
+      "python_name": null,
+      "type": "ThingClass"
+     }
+    ],
+    "annotations": {}
+   },
+   "https://veerla-ramrao.ai/ontology/finance#PropertyPlantAndEquipment": {
+    "name": "PropertyPlantAndEquipment",
+    "iri": "https://veerla-ramrao.ai/ontology/finance#PropertyPlantAndEquipment",
+    "namespace": "https://veerla-ramrao.ai/ontology/finance#",
+    "labels": [
+     "Property, plant and equipment"
+    ],
+    "superclasses": [
+     {
+      "kind": "entity",
+      "name": "BalanceSheetItem",
+      "iri": "https://veerla-ramrao.ai/ontology/finance#BalanceSheetItem",
+      "python_name": null,
+      "type": "ThingClass"
+     }
+    ],
+    "annotations": {}
+   },
+   "https://veerla-ramrao.ai/ontology/finance#constructioninprogress": {
+    "name": "constructioninprogress",
+    "iri": "https://veerla-ramrao.ai/ontology/finance#constructioninprogress",
+    "namespace": "https://veerla-ramrao.ai/ontology/finance#",
+    "labels": [
+     "ConstructionInProgress"
+    ],
+    "superclasses": [
+     {
+      "kind": "entity",
+      "name": "PropertyPlantAndEquipment",
+      "iri": "https://veerla-ramrao.ai/ontology/finance#PropertyPlantAndEquipment",
+      "python_name": null,
+      "type": "ThingClass"
+     }
+    ],
+    "annotations": {}
+   },
+   "https://veerla-ramrao.ai/ontology/intelligence-artifact#Document": {
+    "name": "Document",
+    "iri": "https://veerla-ramrao.ai/ontology/intelligence-artifact#Document",
+    "namespace": "https://veerla-ramrao.ai/ontology/intelligence-artifact#",
+    "labels": [
+     "Document"
+    ],
+    "superclasses": [
+     {
+      "kind": "entity",
+      "name": "InformationSource",
+      "iri": "https://veerla-ramrao.ai/ontology/intelligence-artifact#InformationSource",
+      "python_name": null,
+      "type": "ThingClass"
+     },
+     {
+      "kind": "entity",
+      "name": "Thing",
+      "iri": "http://www.w3.org/2002/07/owl#Thing",
+      "python_name": null,
+      "type": "ThingClass"
+     }
+    ],
+    "annotations": {}
+   },
+   "https://veerla-ramrao.ai/ontology/intelligence-artifact#Event": {
+    "name": "Event",
+    "iri": "https://veerla-ramrao.ai/ontology/intelligence-artifact#Event",
+    "namespace": "https://veerla-ramrao.ai/ontology/intelligence-artifact#",
+    "labels": [
+     "Event"
+    ],
+    "superclasses": [
+     {
+      "kind": "entity",
+      "name": "IntelligenceArtifact",
+      "iri": "https://veerla-ramrao.ai/ontology/intelligence-artifact#IntelligenceArtifact",
+      "python_name": null,
+      "type": "ThingClass"
+     },
+     {
+      "kind": "entity",
+      "name": "Thing",
+      "iri": "http://www.w3.org/2002/07/owl#Thing",
+      "python_name": null,
+      "type": "ThingClass"
+     }
+    ],
+    "annotations": {}
+   },
+   "https://veerla-ramrao.ai/ontology/intelligence-artifact#InformationSource": {
+    "name": "InformationSource",
+    "iri": "https://veerla-ramrao.ai/ontology/intelligence-artifact#InformationSource",
+    "namespace": "https://veerla-ramrao.ai/ontology/intelligence-artifact#",
+    "labels": [
+     "Information Source"
+    ],
+    "superclasses": [
+     {
+      "kind": "entity",
+      "name": "Thing",
+      "iri": "http://www.w3.org/2002/07/owl#Thing",
+      "python_name": null,
+      "type": "ThingClass"
+     }
+    ],
+    "annotations": {}
+   },
+   "https://veerla-ramrao.ai/ontology/intelligence-artifact#IntelligenceArtifact": {
+    "name": "IntelligenceArtifact",
+    "iri": "https://veerla-ramrao.ai/ontology/intelligence-artifact#IntelligenceArtifact",
+    "namespace": "https://veerla-ramrao.ai/ontology/intelligence-artifact#",
+    "labels": [
+     "Intelligence Artifact"
+    ],
+    "superclasses": [
+     {
+      "kind": "entity",
+      "name": "Thing",
+      "iri": "http://www.w3.org/2002/07/owl#Thing",
+      "python_name": null,
+      "type": "ThingClass"
+     }
+    ],
+    "annotations": {}
+   },
+   "https://veerla-ramrao.ai/ontology/intelligence-artifact#consolidatedfinancialstatement": {
+    "name": "consolidatedfinancialstatement",
+    "iri": "https://veerla-ramrao.ai/ontology/intelligence-artifact#consolidatedfinancialstatement",
+    "namespace": "https://veerla-ramrao.ai/ontology/intelligence-artifact#",
+    "labels": [
+     "ConsolidatedFinancialStatement"
+    ],
+    "superclasses": [
+     {
+      "kind": "entity",
+      "name": "financialstatement",
+      "iri": "https://veerla-ramrao.ai/ontology/intelligence-artifact#financialstatement",
+      "python_name": null,
+      "type": "ThingClass"
+     }
+    ],
+    "annotations": {}
+   },
+   "https://veerla-ramrao.ai/ontology/intelligence-artifact#emission": {
+    "name": "emission",
+    "iri": "https://veerla-ramrao.ai/ontology/intelligence-artifact#emission",
+    "namespace": "https://veerla-ramrao.ai/ontology/intelligence-artifact#",
+    "labels": [
+     "Emission"
+    ],
+    "superclasses": [
+     {
+      "kind": "entity",
+      "name": "Event",
+      "iri": "https://veerla-ramrao.ai/ontology/intelligence-artifact#Event",
+      "python_name": null,
+      "type": "ThingClass"
+     }
+    ],
+    "annotations": {}
+   },
+   "https://veerla-ramrao.ai/ontology/intelligence-artifact#financialstatement": {
+    "name": "financialstatement",
+    "iri": "https://veerla-ramrao.ai/ontology/intelligence-artifact#financialstatement",
+    "namespace": "https://veerla-ramrao.ai/ontology/intelligence-artifact#",
+    "labels": [
+     "FinancialStatement"
+    ],
+    "superclasses": [
+     {
+      "kind": "entity",
+      "name": "Document",
+      "iri": "https://veerla-ramrao.ai/ontology/intelligence-artifact#Document",
+      "python_name": null,
+      "type": "ThingClass"
+     }
+    ],
+    "annotations": {}
+   },
+   "https://veerla-ramrao.ai/ontology/intelligence-artifact#greenhousegasemission": {
+    "name": "greenhousegasemission",
+    "iri": "https://veerla-ramrao.ai/ontology/intelligence-artifact#greenhousegasemission",
+    "namespace": "https://veerla-ramrao.ai/ontology/intelligence-artifact#",
+    "labels": [
+     "GreenhouseGasEmission"
+    ],
+    "superclasses": [
+     {
+      "kind": "entity",
+      "name": "emission",
+      "iri": "https://veerla-ramrao.ai/ontology/intelligence-artifact#emission",
+      "python_name": null,
+      "type": "ThingClass"
+     }
+    ],
+    "annotations": {}
+   },
+   "https://veerla-ramrao.ai/ontology/intelligence-artifact#meeting": {
+    "name": "meeting",
+    "iri": "https://veerla-ramrao.ai/ontology/intelligence-artifact#meeting",
+    "namespace": "https://veerla-ramrao.ai/ontology/intelligence-artifact#",
+    "labels": [
+     "Meeting"
+    ],
+    "superclasses": [
+     {
+      "kind": "entity",
+      "name": "Event",
+      "iri": "https://veerla-ramrao.ai/ontology/intelligence-artifact#Event",
+      "python_name": null,
+      "type": "ThingClass"
+     }
+    ],
+    "annotations": {}
+   },
+   "https://veerla-ramrao.ai/ontology/intelligence-artifact#shareholdermeeting": {
+    "name": "shareholdermeeting",
+    "iri": "https://veerla-ramrao.ai/ontology/intelligence-artifact#shareholdermeeting",
+    "namespace": "https://veerla-ramrao.ai/ontology/intelligence-artifact#",
+    "labels": [
+     "ShareholderMeeting"
+    ],
+    "superclasses": [
+     {
+      "kind": "entity",
+      "name": "Event",
+      "iri": "https://veerla-ramrao.ai/ontology/intelligence-artifact#Event",
+      "python_name": null,
+      "type": "ThingClass"
+     }
+    ],
+    "annotations": {}
+   },
+   "https://veerla-ramrao.ai/ontology/intelligence-artifact#shareholdersmeeting": {
+    "name": "shareholdersmeeting",
+    "iri": "https://veerla-ramrao.ai/ontology/intelligence-artifact#shareholdersmeeting",
+    "namespace": "https://veerla-ramrao.ai/ontology/intelligence-artifact#",
+    "labels": [
+     "ShareholdersMeeting"
+    ],
+    "superclasses": [
+     {
+      "kind": "entity",
+      "name": "meeting",
+      "iri": "https://veerla-ramrao.ai/ontology/intelligence-artifact#meeting",
+      "python_name": null,
+      "type": "ThingClass"
+     }
+    ],
+    "annotations": {}
+   },
+   "https://www.omg.org/spec/Commons/Collections/Arrangement": {
+    "name": "Arrangement",
+    "iri": "https://www.omg.org/spec/Commons/Collections/Arrangement",
+    "namespace": "https://www.omg.org/spec/Commons/Collections/",
+    "labels": [
+     "arrangement"
+    ],
+    "superclasses": [
+     {
+      "kind": "entity",
+      "name": "Thing",
+      "iri": "http://www.w3.org/2002/07/owl#Thing",
+      "python_name": null,
+      "type": "ThingClass"
+     }
+    ],
+    "annotations": {}
+   },
+   "https://www.omg.org/spec/Commons/Collections/supplierfinancearrangement": {
+    "name": "supplierfinancearrangement",
+    "iri": "https://www.omg.org/spec/Commons/Collections/supplierfinancearrangement",
+    "namespace": "https://www.omg.org/spec/Commons/Collections/",
+    "labels": [
+     "SupplierFinanceArrangement"
+    ],
+    "superclasses": [
+     {
+      "kind": "entity",
+      "name": "Arrangement",
+      "iri": "https://www.omg.org/spec/Commons/Collections/Arrangement",
+      "python_name": null,
+      "type": "ThingClass"
+     }
+    ],
+    "annotations": {}
+   },
+   "https://www.omg.org/spec/Commons/QuantitiesAndUnits/ScalarQuantityValue": {
+    "name": "ScalarQuantityValue",
+    "iri": "https://www.omg.org/spec/Commons/QuantitiesAndUnits/ScalarQuantityValue",
+    "namespace": "https://www.omg.org/spec/Commons/QuantitiesAndUnits/",
+    "labels": [
+     "scalar quantity value"
+    ],
+    "superclasses": [
+     {
+      "kind": "entity",
+      "name": "Thing",
+      "iri": "http://www.w3.org/2002/07/owl#Thing",
+      "python_name": null,
+      "type": "ThingClass"
+     }
+    ],
+    "annotations": {}
+   },
+   "https://www.omg.org/spec/Commons/QuantitiesAndUnits/amortisedcost": {
+    "name": "amortisedcost",
+    "iri": "https://www.omg.org/spec/Commons/QuantitiesAndUnits/amortisedcost",
+    "namespace": "https://www.omg.org/spec/Commons/QuantitiesAndUnits/",
+    "labels": [
+     "AmortisedCost"
+    ],
+    "superclasses": [
+     {
+      "kind": "entity",
+      "name": "ScalarQuantityValue",
+      "iri": "https://www.omg.org/spec/Commons/QuantitiesAndUnits/ScalarQuantityValue",
+      "python_name": null,
+      "type": "ThingClass"
+     }
+    ],
+    "annotations": {}
+   },
+   "https://www.omg.org/spec/Commons/SitesAndFacilities/Facility": {
+    "name": "Facility",
+    "iri": "https://www.omg.org/spec/Commons/SitesAndFacilities/Facility",
+    "namespace": "https://www.omg.org/spec/Commons/SitesAndFacilities/",
+    "labels": [
+     "facility"
+    ],
+    "superclasses": [
+     {
+      "kind": "entity",
+      "name": "Thing",
+      "iri": "http://www.w3.org/2002/07/owl#Thing",
+      "python_name": null,
+      "type": "ThingClass"
+     }
+    ],
+    "annotations": {}
+   },
+   "https://www.omg.org/spec/Commons/SitesAndFacilities/building": {
+    "name": "building",
+    "iri": "https://www.omg.org/spec/Commons/SitesAndFacilities/building",
+    "namespace": "https://www.omg.org/spec/Commons/SitesAndFacilities/",
+    "labels": [
+     "Building"
+    ],
+    "superclasses": [
+     {
+      "kind": "entity",
+      "name": "Facility",
+      "iri": "https://www.omg.org/spec/Commons/SitesAndFacilities/Facility",
+      "python_name": null,
+      "type": "ThingClass"
+     }
+    ],
+    "annotations": {}
+   }
+  },
+  "instances_dict": {
+   "https://spec.edmcouncil.org/fibo/ontology/FND/Places/Addresses/Building": {
+    "name": "Building",
+    "iri": "https://spec.edmcouncil.org/fibo/ontology/FND/Places/Addresses/Building",
+    "labels": [
+     "building"
+    ],
+    "types": [
+     {
+      "kind": "entity",
+      "name": "SecondaryUnitDesignator",
+      "iri": "https://spec.edmcouncil.org/fibo/ontology/FND/Places/Addresses/SecondaryUnitDesignator",
+      "python_name": null,
+      "type": "ThingClass"
+     },
+     {
+      "kind": "entity",
+      "name": "Thing",
+      "iri": "http://www.w3.org/2002/07/owl#Thing",
+      "python_name": null,
+      "type": "ThingClass"
+     }
+    ]
+   },
+   "https://spec.edmcouncil.org/fibo/ontology/SEC/Debt/DebtInstruments/ParValue": {
+    "name": "ParValue",
+    "iri": "https://spec.edmcouncil.org/fibo/ontology/SEC/Debt/DebtInstruments/ParValue",
+    "labels": [
+     "par value"
+    ],
+    "types": [
+     {
+      "kind": "entity",
+      "name": "RelativePrice",
+      "iri": "https://spec.edmcouncil.org/fibo/ontology/SEC/Debt/DebtInstruments/RelativePrice",
+      "python_name": null,
+      "type": "ThingClass"
+     }
+    ]
+   },
+   "https://veerla-ramrao.ai/ontology/domain-concepts#supplier_finance_arrangements_amendments": {
+    "name": "supplier_finance_arrangements_amendments",
+    "iri": "https://veerla-ramrao.ai/ontology/domain-concepts#supplier_finance_arrangements_amendments",
+    "labels": [
+     "Supplier Finance Arrangements amendments",
+     "Supplier finance arrangements"
+    ],
+    "types": [
+     {
+      "kind": "entity",
+      "name": "accountingstandardamendment",
+      "iri": "https://veerla-ramrao.ai/ontology/domain-concepts#accountingstandardamendment",
+      "python_name": null,
+      "type": "ThingClass"
+     }
+    ]
+   },
+   "person_a": {
+    "name": "person_a",
+    "iri": "https://example.com/ontology/merged#person_a",
+    "labels": [
+     "Alex Example"
+    ],
+    "types": [
+     {
+      "kind": "entity",
+      "name": "Person",
+      "iri": "http://xmlns.com/foaf/0.1/Person",
+      "python_name": null,
+      "type": "ThingClass"
+     }
+    ]
+   }
+  }
+ },
+ "created_classes": [
+  "https://veerla-ramrao.ai/ontology/domain-concepts#depreciationexpense",
+  "https://www.omg.org/spec/Commons/Collections/supplierfinancearrangement",
+  "https://example.com/ontology/merged#auditfirm",
+  "https://example.com/ontology/merged#accountingfirm",
+  "https://veerla-ramrao.ai/ontology/domain-concepts#amortizedcost",
+  "https://spec.edmcouncil.org/fibo/ontology/FND/Accounting/CurrencyAmount/accumulatedamortization",
+  "https://veerla-ramrao.ai/ontology/intelligence-artifact#financialstatement",
+  "https://spec.edmcouncil.org/fibo/ontology/FND/Accounting/CurrencyAmount/parvalue",
+  "https://veerla-ramrao.ai/ontology/domain-concepts#liability",
+  "https://spec.edmcouncil.org/fibo/ontology/FND/Law/LegalCapacity/miningconcession",
+  "https://veerla-ramrao.ai/ontology/intelligence-artifact#shareholdermeeting",
+  "https://spec.edmcouncil.org/fibo/ontology/FND/ProductsAndServices/ProductsAndServices/battery",
+  "https://spec.edmcouncil.org/fibo/ontology/FND/ProductsAndServices/ProductsAndServices/automotivebattery",
+  "https://veerla-ramrao.ai/ontology/domain-concepts#energystoragesystem",
+  "https://veerla-ramrao.ai/ontology/domain-concepts#vehicle",
+  "https://veerla-ramrao.ai/ontology/finance#constructioninprogress",
+  "https://veerla-ramrao.ai/ontology/intelligence-artifact#emission",
+  "https://veerla-ramrao.ai/ontology/intelligence-artifact#greenhousegasemission",
+  "https://www.omg.org/spec/Commons/SitesAndFacilities/building",
+  "https://veerla-ramrao.ai/ontology/intelligence-artifact#meeting",
+  "https://veerla-ramrao.ai/ontology/intelligence-artifact#shareholdersmeeting",
+  "https://spec.edmcouncil.org/fibo/ontology/FND/Accounting/CurrencyAmount/accumulatedamortisation",
+  "https://www.omg.org/spec/Commons/QuantitiesAndUnits/amortisedcost",
+  "https://veerla-ramrao.ai/ontology/domain-concepts#standard",
+  "https://veerla-ramrao.ai/ontology/domain-concepts#provision",
+  "https://veerla-ramrao.ai/ontology/intelligence-artifact#consolidatedfinancialstatement",
+  "https://veerla-ramrao.ai/ontology/domain-concepts#accountingstandard",
+  "https://veerla-ramrao.ai/ontology/domain-concepts#emissionprovision",
+  "https://veerla-ramrao.ai/ontology/domain-concepts#accountingstandards",
+  "https://example.com/ontology/merged#emissionsprovision",
+  "https://example.com/ontology/merged#consolidatedfinancialstatements"
+ ],
+ "proposed": {
+  "Albemarle_10-K-A_FY2025.pdf": [
+   "AccountingFirm",
+   "AccountingStandard",
+   "AccumulatedAmortisation",
+   "AmortisedCost",
+   "AuditFirm",
+   "ConsolidatedFinancialStatement",
+   "FinancialStatement",
+   "Liability",
+   "MiningConcession",
+   "ParValue",
+   "Provision",
+   "ShareholderMeeting"
+  ],
+  "LG_Energy_Solution_Interim_Financial_Statements_2025Q1.pdf": [
+   "AccountingStandard",
+   "AuditFirm",
+   "AutomotiveBattery",
+   "Battery",
+   "Building",
+   "ConstructionInProgress",
+   "DepreciationExpense",
+   "Emission",
+   "EmissionProvision",
+   "EmissionsProvision",
+   "EnergyStorageSystem",
+   "FinancialStatement",
+   "GreenhouseGasEmission",
+   "Liability",
+   "Meeting",
+   "Provision",
+   "SupplierFinanceArrangement",
+   "Vehicle"
+  ],
+  "Samsung_SDI_Consolidated_Financial_Statements_2024.pdf": [
+   "AccountingFirm",
+   "AccountingStandard",
+   "AccountingStandards",
+   "AccumulatedAmortization",
+   "AmortizedCost",
+   "AuditFirm",
+   "AutomotiveBattery",
+   "Battery",
+   "Building",
+   "ConsolidatedFinancialStatement",
+   "ConsolidatedFinancialStatements",
+   "ConstructionInProgress",
+   "DepreciationExpense",
+   "EmissionProvision",
+   "EnergyStorageSystem",
+   "FinancialStatement",
+   "GreenhouseGasEmission",
+   "Liability",
+   "ParValue",
+   "Provision",
+   "ShareholdersMeeting",
+   "SupplierFinanceArrangement",
+   "Vehicle"
+  ]
+ }
+}

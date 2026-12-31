@@ -215,5 +215,6 @@ def concept_class_refs(meta: dict) -> list[dict]:
             have = [_LEGACY_ROLES.get(r, r) for r in e.get("roles") or []]
             role = next((r for r in ROLES if r in have), "groups_by")
             out.append({"kind": kind_of[role], "name": key, "class_iri": e["iri"],
-                        "class_label": e.get("class_label")})
+                        "class_label": e.get("class_label"),
+                        **({"class_link": e["class_link"]} if e.get("class_link") else {})})
     return out

@@ -107,6 +107,13 @@
    "stream": true,
    "timeout": 820
   },
+  "class_definition_writer": {
+   "max_tokens": 8192,
+   "model": "claude-sonnet-5-5",
+   "provider": "anthropic",
+   "response_format": "json_object",
+   "timeout": 600
+  },
   "class_pair_judge": {
    "max_tokens": 64000,
    "model": "claude-haiku-5-5",

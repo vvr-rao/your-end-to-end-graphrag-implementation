@@ -17,6 +17,7 @@ def run_merge(
     *,
     input_ontologies: list[Path],
     output_root: Path,
+    link_equivalents: bool = False,
 ) -> Path:
     """`merge` subcommand: deterministic multi-ontology consolidation. Zero LLM."""
     output_root.mkdir(parents=True, exist_ok=True)
@@ -29,6 +30,10 @@ def run_merge(
         # Hashed before the merge, which rewrites imports in the working copies.
         source_files = [{"name": s.label, "sha256": versioning.sha256_of_file(s.path)} for s in sources]
         loaded = ontology_merge.merge_sources(sources)
+    if link_equivalents:
+        from backend.app.services.source_class_relations import link_declared
+
+        print(f"[merge] {link_declared(loaded)} group(s) of equivalent classes, each with one primary class")
 
     counts = folder_io.count_entities(loaded)
     print(

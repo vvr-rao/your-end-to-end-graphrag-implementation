@@ -530,7 +530,7 @@ _ARTIFACT_TIME_CANDIDATES_SQL = text("""
 async def propagate_time_to_artifacts() -> int:
     """artifact -time:hasTime-> time_instance, for artifacts not yet dated.
 
-    An artifact that names a period in its OWN text ("LG Electronics sales of
+    An artifact that names a period in its OWN text ("KR Electronics sales of
     35,423 in 1Q 2025") gets exactly those periods. Copying every date on its
     source chunk instead tagged the average fin-gen artifact with 7.9 periods
     -- a claim about 2025 also landed on 2019 because the same related-party

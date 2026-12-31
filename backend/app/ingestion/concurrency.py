@@ -65,6 +65,7 @@ USED_IN = {
     "artifact_generation": "generate-artifacts",
     "evaluation": "eval-questions",
     "embeddings": "search vectors, in every step that makes them",
+    "class_descriptions": "prebuilt ontology build, class descriptions",
     "table_extraction": "PDFs read for tables at once",
     "table_page_vision": "pages read by the vision model at once, per PDF",
 }
@@ -282,6 +283,8 @@ STEP_KNOBS: dict[str, tuple[str, ...]] = {
     "load-tables": ("table_profile", "table_refine"),
     "eval-questions": ("evaluation",),
     "eval-corpus": ("evaluation",),
+    "prebuilt-describe": ("class_descriptions",),
+    "prebuilt-check": ("class_descriptions",),
 }
 
 

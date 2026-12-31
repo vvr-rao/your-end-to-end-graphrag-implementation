@@ -258,14 +258,16 @@ class Control:
                 "FROM charges WHERE run_id = :r GROUP BY stage) s) t WHERE b.run_id = :r"), {"r": run_id})
         return len(rows), None if None in rows else sum(rows)
 
-    async def past_costs(self) -> list[dict[str, Any]]:
-        """What each step of finished runs cost, and what had been expected, newest first."""
+    async def past_costs(self, calibration: int) -> list[dict[str, Any]]:
+        """What each step of finished runs cost, and what had been expected, newest
+        first; only of runs estimated with the same token counts (estimates.CALIBRATION)."""
         return await self.all(
             "SELECT r.id, c.stage, sum(c.usd) AS usd, "
             "(r.plan->'estimate'->'stages'->c.stage->>'expected')::float8 AS expected "
             "FROM runs r JOIN charges c ON c.run_id = r.id AND c.state = 'settled' "
             "WHERE r.status IN ('completed', 'completed with warnings') AND r.plan ? 'estimate' "
-            "GROUP BY r.id, c.stage HAVING bool_and(c.usd IS NOT NULL) ORDER BY r.created_at DESC")
+            "AND (r.plan->'estimate'->>'calibration')::int = :c "
+            "GROUP BY r.id, c.stage HAVING bool_and(c.usd IS NOT NULL) ORDER BY r.created_at DESC", c=calibration)
 
 
 def cost_figures(b: dict[str, Any], estimate: dict[str, Any] | None) -> dict[str, Any]:

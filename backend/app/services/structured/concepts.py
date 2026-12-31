@@ -187,26 +187,87 @@ def catalog_concepts(meta: dict) -> tuple[dict[str, dict], dict[str, dict[str, l
 
 
 async def class_registry(session) -> dict[str, dict[str, Any]]:
-    """{iri: {label, parent_iri}} of the database class registry."""
+    """{iri: {label, parent_iri, alt_labels, name_rules, primary_class_iri}} of the database class registry."""
+    from backend.app.services.structured.class_names import NAME_RULES, alt_labels
+
     rows = (await session.execute(sql_text("""
         SELECT c.iri, c.label, (SELECT p.iri FROM graphrag.graph_relationships r
                                   JOIN graphrag.ontology_classes p ON p.id = r.target_node_id
                                  WHERE r.source_node_type = 'ontology_class' AND r.source_node_id = c.id
-                                   AND r.relationship_type = 'subClassOf' LIMIT 1)
-          FROM graphrag.ontology_classes c"""))).all()
-    return {iri: {"label": label, "parent_iri": piri} for iri, label, piri in rows}
+                                   AND r.relationship_type = 'subClassOf' LIMIT 1),
+               c.extra_metadata->'annotations', m.iri
+          FROM graphrag.ontology_classes c
+          LEFT JOIN graphrag.ontology_classes m ON m.id = c.primary_class_id"""))).all()
+    return {iri: {"label": label, "parent_iri": piri, "alt_labels": alt_labels(ann if isinstance(ann, dict) else None),
+                  "primary_class_iri": main,
+                  **({"name_rules": {NAME_RULES: ann[NAME_RULES]}} if isinstance(ann, dict) and ann.get(NAME_RULES) else {})}
+            for iri, label, piri, ann, main in rows}
 
 
-def _existing_class(meta: dict, key: str) -> tuple[str | None, str | None]:
-    """(iri, label) the concept already carries from profiling."""
+def registry_names(registry: dict[str, dict[str, Any]]):
+    """The registry's classes by name (class_names.ClassNames)."""
+    from backend.app.services.structured.class_names import ClassNames, NameRules
+
+    return ClassNames([(iri, e["label"], e.get("alt_labels") or []) for iri, e in registry.items() if e["label"]],
+                      {iri: e["primary_class_iri"] for iri, e in registry.items() if e.get("primary_class_iri")},
+                      NameRules.of(e.get("name_rules") for e in registry.values()))
+
+
+def _measure_names(meta: dict, it: dict) -> list[str | None]:
+    """The table's own names for a measure: the header of the column its values
+    are in, then its label. A measure of some rows only (one value of an indicator
+    column) is named by its label: the header names every quantity in the column."""
+    m = it.get("measure") or {}
+    col = next((c for c in meta.get("columns") or [] if c["name"] == m.get("value_column")), {})
+    header = [] if m.get("item") or m.get("population") else [col.get("source_name"), col.get("name")]
+    return [*header, it.get("label") or m.get("label"), m.get("id")]
+
+
+# An aggregate whose result is still the quantity in the column (a count is not).
+_SAME_QUANTITY = {"sum", "min", "max", "avg"}
+
+
+def _query_names(meta: dict, section: str, it: dict) -> list[str]:
+    """The table's own names for what a stored query is about: the header of the one
+    column a metric gives the value of, or a filter selects by. Empty, so the
+    model's choice stands, for several columns, a count, or rows fixed by a
+    condition (there the header may name more than the query returns)."""
+    spec = it.get("query") if isinstance(it.get("query"), dict) else {}
+    where = [w for w in spec.get("where") or [] if isinstance(w, dict)]
+    if section == "metrics":
+        used = [s for s in spec.get("select") or [] if isinstance(s, dict) and s.get("agg")]
+        if any("value" in w for w in where) or any(str(s["agg"]).lower() not in _SAME_QUANTITY for s in used):
+            return []
+    else:
+        used = where
+    # Only a plain column of this table: not an expression, nor another table's column.
+    found = {s["column"] if isinstance(s.get("column"), str) else None for s in used}
+    col = next((c for c in meta.get("columns") or [] if found == {c["name"]}), None)
+    return [n for n in (col.get("source_name"), col["name"]) if n] if col else []
+
+
+def link_owners(meta: dict, names) -> None:
+    """Choose the class of every column, measure and stored query again by the one
+    rule (class_names.ClassNames.choose), and record how it was chosen."""
+    for c in meta.get("columns") or []:
+        names.choose(c, c.get("source_name"), c["name"])
+    for it in meta.get("measures") or []:
+        if isinstance(it.get("measure"), dict):
+            names.choose(it, *_measure_names(meta, it))
+    for section in ("metrics", "filters"):
+        for it in meta.get(section) or []:
+            if own := _query_names(meta, section, it):
+                names.choose(it, *own)
+
+
+def _owner(meta: dict, key: str) -> dict:
+    """The column or measure a concept key stands for, else {}."""
     kind, _, rest = key.partition(":")
     if kind == "col":
-        c = next((c for c in meta.get("columns") or [] if c["name"] == rest), {})
-        return c.get("class_iri"), c.get("class_label")
+        return next((c for c in meta.get("columns") or [] if c["name"] == rest), {})
     if kind == "measure":
-        it = next((i for i in meta.get("measures") or [] if (i.get("measure") or {}).get("id") == rest), {})
-        return it.get("class_iri"), it.get("class_label")
-    return None, None
+        return next((i for i in meta.get("measures") or [] if (i.get("measure") or {}).get("id") == rest), {})
+    return {}
 
 
 async def reconcile_concepts(meta: dict, router=None, *, base_iri: str | None = None,
@@ -219,9 +280,12 @@ async def reconcile_concepts(meta: dict, router=None, *, base_iri: str | None = 
 
     async with session_scope() as s:
         registry = await class_registry(s)
-    by_label: dict[str, str] = {}
-    for iri, e in registry.items():
-        by_label.setdefault(_norm(e["label"]), iri)
+    from backend.app.services.structured.class_names import EXACT, MODEL, OTHER, PERSON, UNRECORDED, link
+
+    # Labels, then alternative names (skos:altLabel); any name of an equivalence
+    # group reaches its main class.
+    names = registry_names(registry)
+    link_owners(meta, names)
     concepts, roles_by_item = catalog_concepts(meta)
     old = meta.get("concept_map") or {}
     cmap: dict[str, dict] = {}
@@ -237,25 +301,34 @@ async def reconcile_concepts(meta: dict, router=None, *, base_iri: str | None = 
         entry = {**{k: c.get(k) for k in ("roles", "used_by", "columns", "label", "values", "unit",
                                           "evidence", "count", "population")
                     if c.get(k) is not None}}
-        iri = prev.get("iri") if prev.get("iri") in registry else None
-        how = prev.get("status") if iri else None
-        if not iri:
-            p_iri, p_label = _existing_class(meta, key)
-            if p_iri in registry:
-                iri, how = p_iri, "reused"
-            else:
-                for lab in (prev.get("proposed_label"), p_label, c.get("label") if key.startswith(
-                        ("measure:", "indicator:")) else None):
-                    hit = by_label.get(_norm(lab)) if lab else None
-                    if hit:
-                        iri = hit
-                        # a proposal that now resolves was minted by the ontology update
-                        # (the helper may place it in its parent's namespace)
-                        how = "minted" if prev.get("status") == "proposed" else "reused"
-                        break
+        # The one rule, as for columns: a person's choice, the table's own name, then
+        # what an earlier map or the profile's model chose.
+        owner = _owner(meta, key)
+        decided = owner.get("class_link") or {}
+        # a proposal that now resolves was minted by the ontology update
+        # (the helper may place it in its parent's namespace)
+        how = "minted" if prev.get("status") in ("proposed", "minted") else "reused"
+        iri, why = None, None
+        if decided.get("method") in (PERSON, EXACT, OTHER) and owner.get("class_iri") in registry:
+            iri, why = owner["class_iri"], decided
+        elif key.startswith("indicator:") and (hit := names.match(c.get("label"))):
+            was = names.main(prev.get("iri"))
+            iri, why = hit[0], link(hit[1], hit[2], text=hit[3], other=(
+                {"iri": was, "label": registry[was]["label"],
+                 "method": (prev.get("class_link") or {}).get("method") or UNRECORDED}
+                if was and was != hit[0] else (prev.get("class_link") or {}).get("alternative")))
+        elif iri := names.main(prev.get("iri")):
+            why = prev.get("class_link") or link(UNRECORDED, registry[iri]["label"])
+        elif iri := names.main(owner.get("class_iri")):
+            why = decided or link(UNRECORDED, registry[iri]["label"])
+        elif hit := names.match(prev.get("proposed_label"), owner.get("class_label")):
+            iri, why = hit[0], link(MODEL, hit[3])  # the model's own word for it, now a class
+        if decided.get("method") == PERSON and not owner.get("class_iri") and not owner.get("class_label"):
+            cmap[key] = {**entry, "status": "unresolved", "reason": "a person removed its class", "class_link": decided}
+            continue
         if iri:
             entry.update(iri=iri, class_label=registry[iri]["label"], parent_iri=registry[iri]["parent_iri"],
-                         status=how or "reused")
+                         status=how, class_link=why)
         else:
             entry["status"] = "unresolved"
             if prev.get("status") in ("proposed", "ambiguous"):
@@ -270,7 +343,7 @@ async def reconcile_concepts(meta: dict, router=None, *, base_iri: str | None = 
     if todo and router is not None:
         from backend.app.services.prompts import PROMPTS
 
-        index = ClassIndex({iri: {"labels": [e["label"]]} for iri, e in registry.items() if e["label"]})
+        index = ClassIndex({iri: {**e, "labels": [e["label"]]} for iri, e in registry.items() if e["label"]})
         table_info = {"table": meta["table_name"], "description": meta.get("description"),
                       "grain": meta.get("grain")}
         queue = [(todo[i:i + MAX_CONCEPTS_PER_CALL], True) for i in range(0, len(todo), MAX_CONCEPTS_PER_CALL)]
@@ -302,10 +375,11 @@ async def reconcile_concepts(meta: dict, router=None, *, base_iri: str | None = 
                     continue
                 answered.add(r["key"])
                 e = cmap[r["key"]]
-                iri = r.get("iri") if r.get("iri") in registry else by_label.get(_norm(r.get("label")))
+                iri = names.main(r.get("iri")) or (names.match(r.get("label")) or (None,))[0]
                 if iri:
                     e.update(iri=iri, class_label=registry[iri]["label"],
-                             parent_iri=registry[iri]["parent_iri"], status="reused")
+                             parent_iri=registry[iri]["parent_iri"], status="reused",
+                             class_link=link(MODEL, r.get("label") or registry[iri]["label"]))
                 elif [a for a in r.get("ambiguous") or [] if a in registry]:
                     e.update(status="ambiguous", ambiguous=[a for a in r["ambiguous"] if a in registry],
                              reason=str(r.get("reason") or "")[:300])

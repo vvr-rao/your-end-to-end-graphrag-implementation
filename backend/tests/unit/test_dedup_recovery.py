@@ -62,6 +62,10 @@ def _no_embedding_calls(monkeypatch):
 
     monkeypatch.setattr(P, "order_by_semantic_cluster", _identity)
 
+    async def _no_second_look(*_args):
+        return {}  # asks again about left-out classes (test_dedup_batching.py)
+    monkeypatch.setattr(P, "_merge_omitted", _no_second_look)
+
 
 async def _dedup(router):
     return await P._dedup(router, dict(_BATCH), concurrency=1)

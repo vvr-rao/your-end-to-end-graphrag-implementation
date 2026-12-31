@@ -24,8 +24,10 @@ export interface RunOptions {
   documents_root?: "documents" | "uploads";
   overrides?: Record<string, unknown>;
   tables_root?: "tables" | "uploads";
-  ontology: "core" | "folder" | "current";
+  ontology: "core" | "folder" | "current" | "prebuilt";
   ontology_folder?: string | null;
+  prebuilt?: string | null;
+  no_prebuilt?: boolean;
   ontology_mode?: "keep" | "expand-only" | "prune-expand" | null;
   corpus?: "full" | "subset" | null;
   where?: "local" | "server" | null;
@@ -303,6 +305,24 @@ export interface SubsetReview {
   } | null;
 }
 
+/** What a prebuilt ontology's review shows, and what approving it saves. */
+export interface PrebuiltReview {
+  kind: "prebuilt";
+  title: string | null;
+  kept: {
+    iri: string;
+    label: string;
+    other_names: string[];
+    parent: string;
+    description: string;
+    companies: string[];
+    why: string;
+  }[];
+  dropped: { iri: string; label: string; why: string; companies: string[] }[];
+  links: { a: string; a_iri: string; relation: string; b: string; b_iri: string }[];
+  duplicates: string;
+}
+
 export interface TestReview {
   kind: "test";
   documents: string[];
@@ -405,4 +425,25 @@ export interface ServerCheck {
   extensions?: Record<string, string>;
   migration?: { server: string | null; yegi: string | null };
   missing?: string[];
+}
+
+/** A prebuilt domain ontology (GET /prebuilt). */
+export interface Prebuilt {
+  id: string;
+  title: string;
+  summary: string;
+  approved: boolean;
+  classes_added: number | null;
+  built_on: {
+    base: (string | null)[];
+    corpora: { sources: string[]; filing_types: string[]; companies: number; filings: number; years: string[] };
+    checks: string[];
+    method: string | null;
+    models: string[];
+    yegi_version: string;
+    date: string;
+  } | null;
+  licences: string[];
+  licence_statement: string;
+  problem: string | null;
 }

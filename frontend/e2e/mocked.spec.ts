@@ -1108,3 +1108,70 @@ test("Settings -> Server says what to do, and prepares the server only after a c
   expect(prepared).toBe(1);
   expect(JSON.stringify(m.calls)).not.toMatch(/postgres(ql)?:\/\//);
 });
+
+test("GUIDED offers the prebuilt Finance ontology, says what it was built on, and recommends using it as it is", async ({ page }) => {
+  const m = await mock(page);
+  m.ingest["GET /prebuilt"] = () => [{
+    id: "finance", title: "Prebuilt Finance ontology", summary: "Financial statements and the entities that report them.",
+    approved: true, classes_added: 300, problem: null,
+    licences: ["FIBO: MIT", "YEGI additions: CC BY 4.0"],
+    licence_statement: "YEGI Finance Ontology (c) 2026 Veerla Venkata Ram Rao. YEGI's additions and core ontologies are licensed under CC BY 4.0: you may share and adapt them, including commercially, with attribution to \"Veerla Venkata Ram Rao, YEGI Finance Ontology\", a link to the licence, and an indication of changes. Includes FIBO (c) EDM Council, Inc. and OMG Commons (c) Object Management Group, both under the MIT licence; their notices are in THIRD_PARTY_NOTICES. Built from public SEC EDGAR filings; contains no text from them.",
+    built_on: { base: ["FIBO 2026Q1", "OMG Commons"], corpora: { sources: ["EDGAR", "HKEX"], filing_types: ["10-K", "annual report"],
+      companies: 20, filings: 24, years: ["2024", "2025"] }, checks: ["SEC company facts"], method: "merge + expand-only",
+      models: ["gpt-6.1-terra"], yegi_version: "0.9", date: "2026-12-30" },
+  }];
+  m.ingest["POST /plan"] = () => ({ plan: { files_count: 3 }, stages: ["merge"], decisions: [], estimate_lines: [],
+    warnings: [], readiness: [], not_used: [] });
+  await withToken(page);
+  await page.goto("/ingest/new");
+  await page.getByRole("radio", { name: "GUIDED" }).click();
+  await page.getByText("The prebuilt Finance ontology").click();
+  await expect(page.getByText(/Classes added from 24 documents of 20 companies/)).toBeVisible();
+  await expect(page.getByText(/YEGI Finance Ontology \(c\) 2026 Veerla Venkata Ram Rao.*Built from public SEC EDGAR filings; contains no text from them/)).toBeVisible();
+  await expect(page.getByText(/Recommended: use it as it is/)).toBeVisible();
+  const how = page.getByLabel("What happens to the ontology");
+  await expect(how.locator("option")).toHaveText(["(ask me)", "use it as it is (recommended)", "expand-only with my documents"]);
+  await how.selectOption("keep");
+  await expect(page.getByLabel("Documents new classes come from")).toHaveCount(0); // nothing to choose: no new classes
+  await page.getByRole("button", { name: "reports" }).first().click();
+  await page.getByRole("button", { name: "Make the plan" }).click();
+  await expect.poll(() => m.calls.some((c) => c.path === "/plan")).toBe(true);
+  const sent = m.calls.find((c) => c.path === "/plan")!.body as Record<string, unknown>;
+  expect(sent).toMatchObject({ ontology: "prebuilt", prebuilt: "finance", mode: "guided", ontology_mode: "keep" });
+
+  // CHOOSE FOR ME uses it as it is, whatever was answered in GUIDED before.
+  await how.selectOption("expand-only");
+  await page.getByRole("radio", { name: "CHOOSE FOR ME" }).click();
+  await expect(page.getByText(/no ontology is built and there is no ontology cost/)).toBeVisible();
+  await page.getByRole("button", { name: "Make the plan" }).click();
+  await expect.poll(() => m.calls.filter((c) => c.path === "/plan").length).toBe(2);
+  const again = m.calls.filter((c) => c.path === "/plan")[1].body as Record<string, unknown>;
+  expect(again).toMatchObject({ ontology: "prebuilt", mode: "choose-for-me", ontology_mode: null });
+});
+
+test("a prebuilt ontology's review shows all that is needed to approve it", async ({ page }) => {
+  const m = await runPage(page, { ...RUN, problem: { kind: "review", stage: "review-prebuilt", message: "Check the classes." } });
+  m.ingest["GET /runs/{id}/review"] = () => ({
+    kind: "prebuilt", title: "Prebuilt Finance ontology", duplicates: "# Duplicate handling",
+    kept: [
+      { iri: "x:a", label: "AuditFirm", other_names: ["AccountingFirm"], parent: "Organization", why: "proposed from 2 companies' filings",
+        description: "A firm that examines accounts.", companies: ["Tesla", "BYD"] },
+      { iri: "x:b", label: "LeaseTerm", other_names: [], parent: "Duration", why: "x", description: "How long a lease runs.", companies: ["BHP", "Enel"] },
+    ],
+    dropped: [{ iri: "x:c", label: "Battery", why: "not a finance or business concept", companies: ["CATL", "BYD"] }],
+    links: [{ a: "debt", a_iri: "f:debt", relation: "equivalent", b: "Debt", b_iri: "y:Debt" }],
+  });
+  await page.reload();
+  const review = page.getByRole("region", { name: "Prebuilt ontology review" });
+  await expect(review.getByText("2 classes kept, 1 dropped")).toBeVisible();
+  const kept = review.getByRole("table", { name: "Kept classes" });
+  for (const text of ["AuditFirm", "AccountingFirm", "Organization", "A firm that examines accounts."])
+    await expect(kept.getByRole("cell", { name: text, exact: true })).toBeVisible();
+  await review.getByText(/^Dropped \(1/).click();
+  await expect(review.getByRole("cell", { name: "not a finance or business concept" })).toBeVisible();
+  await review.getByLabel("Find in both lists").fill("lease");
+  await expect(kept.getByRole("cell", { name: "AuditFirm", exact: true })).toHaveCount(0);
+  await expect(review.getByRole("button", { name: /additions.owl \(optional/ })).toBeVisible();
+  await page.getByRole("button", { name: "Approve", exact: true }).click();
+  await expect.poll(() => m.calls.some((c) => c.path.endsWith("/approve"))).toBe(true);
+});

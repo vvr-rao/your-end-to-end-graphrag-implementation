@@ -14,6 +14,7 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>GG</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>GGY</viaogeo:isoAlpha3>
+    <viaogeo:wikidataItem>Q25230</viaogeo:wikidataItem>
     <viaogeo:sourceSubregionName>Northern Europe</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Europe</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#NorthernEurope"/>
@@ -26,6 +27,7 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>SE</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>SWE</viaogeo:isoAlpha3>
+    <viaogeo:wikidataItem>Q34</viaogeo:wikidataItem>
     <viaogeo:sourceSubregionName>Northern Europe</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Europe</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#NorthernEurope"/>
@@ -38,7 +40,8 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>LB</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>LBN</viaogeo:isoAlpha3>
-    <viaogeo:sourceSubregionName>Western Asia</viaogeo:sourceSubregionName>
+    <viaogeo:wikidataItem>Q822</viaogeo:wikidataItem>
+    <viaogeo:sourceSubregionName>West Asia</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Asia</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#MiddleEast"/>
   </rdf:Description>
@@ -50,8 +53,9 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>VC</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>VCT</viaogeo:isoAlpha3>
+    <viaogeo:wikidataItem>Q757</viaogeo:wikidataItem>
     <viaogeo:sourceSubregionName>Caribbean</viaogeo:sourceSubregionName>
-    <viaogeo:sourceRegionName>Americas</viaogeo:sourceRegionName>
+    <viaogeo:sourceRegionName>North America</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#Caribbean"/>
   </rdf:Description>
   <rdf:Description rdf:about="https://veerla-ramrao.ai/ontology/geography#Tuvalu">
@@ -62,7 +66,9 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>TV</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>TUV</viaogeo:isoAlpha3>
+    <viaogeo:wikidataItem>Q672</viaogeo:wikidataItem>
     <viaogeo:sourceSubregionName>Polynesia</viaogeo:sourceSubregionName>
+    <viaogeo:sourceRegionName>Insular Oceania</viaogeo:sourceRegionName>
     <viaogeo:sourceRegionName>Oceania</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#Polynesia"/>
   </rdf:Description>
@@ -74,8 +80,10 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>KZ</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>KAZ</viaogeo:isoAlpha3>
+    <viaogeo:wikidataItem>Q232</viaogeo:wikidataItem>
     <viaogeo:sourceSubregionName>Central Asia</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Asia</viaogeo:sourceRegionName>
+    <viaogeo:sourceRegionName>Europe</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#CentralAsia"/>
   </rdf:Description>
   <rdf:Description rdf:about="https://veerla-ramrao.ai/ontology/geography#Brazil">
@@ -86,8 +94,9 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>BR</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>BRA</viaogeo:isoAlpha3>
+    <viaogeo:wikidataItem>Q155</viaogeo:wikidataItem>
     <viaogeo:sourceSubregionName>South America</viaogeo:sourceSubregionName>
-    <viaogeo:sourceRegionName>Americas</viaogeo:sourceRegionName>
+    <viaogeo:sourceRegionName>South America</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#SouthAmerica"/>
   </rdf:Description>
   <rdf:Description rdf:about="https://veerla-ramrao.ai/ontology/geography#Region">
@@ -104,8 +113,8 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>CX</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>CXR</viaogeo:isoAlpha3>
-    <viaogeo:sourceSubregionName>Australia and New Zealand</viaogeo:sourceSubregionName>
-    <viaogeo:sourceRegionName>Oceania</viaogeo:sourceRegionName>
+    <viaogeo:wikidataItem>Q31063</viaogeo:wikidataItem>
+    <viaogeo:sourceRegionName>Asia</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#AustraliaAndNewZealand"/>
   </rdf:Description>
   <rdf:Description rdf:about="https://veerla-ramrao.ai/ontology/geography#GuineaBissau">
@@ -116,7 +125,8 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>GW</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>GNB</viaogeo:isoAlpha3>
-    <viaogeo:sourceSubregionName>Western Africa</viaogeo:sourceSubregionName>
+    <viaogeo:wikidataItem>Q1007</viaogeo:wikidataItem>
+    <viaogeo:sourceSubregionName>West Africa</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Africa</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#WestAfrica"/>
   </rdf:Description>
@@ -128,7 +138,8 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>MG</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>MDG</viaogeo:isoAlpha3>
-    <viaogeo:sourceSubregionName>Eastern Africa</viaogeo:sourceSubregionName>
+    <viaogeo:wikidataItem>Q1019</viaogeo:wikidataItem>
+    <viaogeo:sourceSubregionName>East Africa</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Africa</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#EastAfrica"/>
   </rdf:Description>
@@ -140,7 +151,8 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>CI</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>CIV</viaogeo:isoAlpha3>
-    <viaogeo:sourceSubregionName>Western Africa</viaogeo:sourceSubregionName>
+    <viaogeo:wikidataItem>Q1008</viaogeo:wikidataItem>
+    <viaogeo:sourceSubregionName>West Africa</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Africa</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#WestAfrica"/>
   </rdf:Description>
@@ -152,7 +164,8 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>NP</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>NPL</viaogeo:isoAlpha3>
-    <viaogeo:sourceSubregionName>Southern Asia</viaogeo:sourceSubregionName>
+    <viaogeo:wikidataItem>Q837</viaogeo:wikidataItem>
+    <viaogeo:sourceSubregionName>South Asia</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Asia</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#SouthAsia"/>
   </rdf:Description>
@@ -164,8 +177,9 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>VU</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>VUT</viaogeo:isoAlpha3>
+    <viaogeo:wikidataItem>Q686</viaogeo:wikidataItem>
     <viaogeo:sourceSubregionName>Melanesia</viaogeo:sourceSubregionName>
-    <viaogeo:sourceRegionName>Oceania</viaogeo:sourceRegionName>
+    <viaogeo:sourceRegionName>Insular Oceania</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#Melanesia"/>
   </rdf:Description>
   <rdf:Description rdf:about="https://veerla-ramrao.ai/ontology/geography#NewZealand">
@@ -176,6 +190,7 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>NZ</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>NZL</viaogeo:isoAlpha3>
+    <viaogeo:wikidataItem>Q664</viaogeo:wikidataItem>
     <viaogeo:sourceSubregionName>Australia and New Zealand</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Oceania</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#AustraliaAndNewZealand"/>
@@ -188,7 +203,8 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>SD</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>SDN</viaogeo:isoAlpha3>
-    <viaogeo:sourceSubregionName>Northern Africa</viaogeo:sourceSubregionName>
+    <viaogeo:wikidataItem>Q1049</viaogeo:wikidataItem>
+    <viaogeo:sourceSubregionName>North Africa</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Africa</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#NorthAfrica"/>
   </rdf:Description>
@@ -200,7 +216,8 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>GM</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>GMB</viaogeo:isoAlpha3>
-    <viaogeo:sourceSubregionName>Western Africa</viaogeo:sourceSubregionName>
+    <viaogeo:wikidataItem>Q1005</viaogeo:wikidataItem>
+    <viaogeo:sourceSubregionName>West Africa</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Africa</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#WestAfrica"/>
   </rdf:Description>
@@ -212,7 +229,8 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>YT</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>MYT</viaogeo:isoAlpha3>
-    <viaogeo:sourceSubregionName>Eastern Africa</viaogeo:sourceSubregionName>
+    <viaogeo:wikidataItem>Q17063</viaogeo:wikidataItem>
+    <viaogeo:sourceSubregionName>East Africa</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Africa</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#EastAfrica"/>
   </rdf:Description>
@@ -224,7 +242,8 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>PH</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>PHL</viaogeo:isoAlpha3>
-    <viaogeo:sourceSubregionName>South-Eastern Asia</viaogeo:sourceSubregionName>
+    <viaogeo:wikidataItem>Q928</viaogeo:wikidataItem>
+    <viaogeo:sourceSubregionName>Southeast Asia</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Asia</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#SoutheastAsia"/>
   </rdf:Description>
@@ -236,6 +255,7 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>TJ</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>TJK</viaogeo:isoAlpha3>
+    <viaogeo:wikidataItem>Q863</viaogeo:wikidataItem>
     <viaogeo:sourceSubregionName>Central Asia</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Asia</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#CentralAsia"/>
@@ -250,7 +270,9 @@
     <rdfs:comment>Modeled under both NorthAfrica and MiddleEast because Egypt is commonly included in Middle East geopolitical usage.</rdfs:comment>
     <viaogeo:isoAlpha2>EG</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>EGY</viaogeo:isoAlpha3>
-    <viaogeo:sourceSubregionName>Northern Africa</viaogeo:sourceSubregionName>
+    <viaogeo:wikidataItem>Q79</viaogeo:wikidataItem>
+    <viaogeo:sourceSubregionName>North Africa</viaogeo:sourceSubregionName>
+    <viaogeo:sourceSubregionName>West Asia</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Africa</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#NorthAfrica"/>
   </rdf:Description>
@@ -262,8 +284,9 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>GF</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>GUF</viaogeo:isoAlpha3>
+    <viaogeo:wikidataItem>Q3769</viaogeo:wikidataItem>
     <viaogeo:sourceSubregionName>South America</viaogeo:sourceSubregionName>
-    <viaogeo:sourceRegionName>Americas</viaogeo:sourceRegionName>
+    <viaogeo:sourceRegionName>South America</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#SouthAmerica"/>
   </rdf:Description>
   <rdf:Description rdf:about="https://veerla-ramrao.ai/ontology/geography#Turkey">
@@ -276,8 +299,11 @@
     <rdfs:comment>Modeled as transcontinental for retrieval: Turkey is under MiddleEast/Asia and also directly under Europe.</rdfs:comment>
     <viaogeo:isoAlpha2>TR</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>TUR</viaogeo:isoAlpha3>
-    <viaogeo:sourceSubregionName>Western Asia</viaogeo:sourceSubregionName>
+    <viaogeo:wikidataItem>Q43</viaogeo:wikidataItem>
+    <viaogeo:sourceSubregionName>Europe</viaogeo:sourceSubregionName>
+    <viaogeo:sourceSubregionName>West Asia</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Asia</viaogeo:sourceRegionName>
+    <viaogeo:sourceRegionName>Europe</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#MiddleEast"/>
   </rdf:Description>
   <rdf:Description rdf:about="https://veerla-ramrao.ai/ontology/geography#Melanesia">
@@ -295,7 +321,8 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>BF</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>BFA</viaogeo:isoAlpha3>
-    <viaogeo:sourceSubregionName>Western Africa</viaogeo:sourceSubregionName>
+    <viaogeo:wikidataItem>Q965</viaogeo:wikidataItem>
+    <viaogeo:sourceSubregionName>West Africa</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Africa</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#WestAfrica"/>
   </rdf:Description>
@@ -314,6 +341,7 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>KG</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>KGZ</viaogeo:isoAlpha3>
+    <viaogeo:wikidataItem>Q813</viaogeo:wikidataItem>
     <viaogeo:sourceSubregionName>Central Asia</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Asia</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#CentralAsia"/>
@@ -326,7 +354,8 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>CG</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>COG</viaogeo:isoAlpha3>
-    <viaogeo:sourceSubregionName>Middle Africa</viaogeo:sourceSubregionName>
+    <viaogeo:wikidataItem>Q971</viaogeo:wikidataItem>
+    <viaogeo:sourceSubregionName>Central Africa</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Africa</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#CentralAfrica"/>
   </rdf:Description>
@@ -338,8 +367,9 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>AG</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>ATG</viaogeo:isoAlpha3>
+    <viaogeo:wikidataItem>Q781</viaogeo:wikidataItem>
     <viaogeo:sourceSubregionName>Caribbean</viaogeo:sourceSubregionName>
-    <viaogeo:sourceRegionName>Americas</viaogeo:sourceRegionName>
+    <viaogeo:sourceRegionName>North America</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#Caribbean"/>
   </rdf:Description>
   <rdf:Description rdf:about="https://veerla-ramrao.ai/ontology/geography#TrinidadAndTobago">
@@ -350,8 +380,9 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>TT</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>TTO</viaogeo:isoAlpha3>
+    <viaogeo:wikidataItem>Q754</viaogeo:wikidataItem>
     <viaogeo:sourceSubregionName>Caribbean</viaogeo:sourceSubregionName>
-    <viaogeo:sourceRegionName>Americas</viaogeo:sourceRegionName>
+    <viaogeo:sourceRegionName>North America</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#Caribbean"/>
   </rdf:Description>
   <rdf:Description rdf:about="https://veerla-ramrao.ai/ontology/geography#SvalbardAndJanMayen">
@@ -362,6 +393,7 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>SJ</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>SJM</viaogeo:isoAlpha3>
+    <viaogeo:wikidataItem>Q842829</viaogeo:wikidataItem>
     <viaogeo:sourceSubregionName>Northern Europe</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Europe</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#NorthernEurope"/>
@@ -374,8 +406,9 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>DM</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>DMA</viaogeo:isoAlpha3>
+    <viaogeo:wikidataItem>Q784</viaogeo:wikidataItem>
     <viaogeo:sourceSubregionName>Caribbean</viaogeo:sourceSubregionName>
-    <viaogeo:sourceRegionName>Americas</viaogeo:sourceRegionName>
+    <viaogeo:sourceRegionName>North America</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#Caribbean"/>
   </rdf:Description>
   <rdf:Description rdf:about="https://veerla-ramrao.ai/ontology/geography#Latvia">
@@ -386,6 +419,7 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>LV</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>LVA</viaogeo:isoAlpha3>
+    <viaogeo:wikidataItem>Q211</viaogeo:wikidataItem>
     <viaogeo:sourceSubregionName>Northern Europe</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Europe</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#NorthernEurope"/>
@@ -398,7 +432,8 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>GN</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>GIN</viaogeo:isoAlpha3>
-    <viaogeo:sourceSubregionName>Western Africa</viaogeo:sourceSubregionName>
+    <viaogeo:wikidataItem>Q1006</viaogeo:wikidataItem>
+    <viaogeo:sourceSubregionName>West Africa</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Africa</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#WestAfrica"/>
   </rdf:Description>
@@ -410,6 +445,7 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>LS</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>LSO</viaogeo:isoAlpha3>
+    <viaogeo:wikidataItem>Q1013</viaogeo:wikidataItem>
     <viaogeo:sourceSubregionName>Southern Africa</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Africa</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#SouthernAfrica"/>
@@ -432,6 +468,7 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>AU</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>AUS</viaogeo:isoAlpha3>
+    <viaogeo:wikidataItem>Q408</viaogeo:wikidataItem>
     <viaogeo:sourceSubregionName>Australia and New Zealand</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Oceania</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#AustraliaAndNewZealand"/>
@@ -444,8 +481,9 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>PF</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>PYF</viaogeo:isoAlpha3>
+    <viaogeo:wikidataItem>Q30971</viaogeo:wikidataItem>
     <viaogeo:sourceSubregionName>Polynesia</viaogeo:sourceSubregionName>
-    <viaogeo:sourceRegionName>Oceania</viaogeo:sourceRegionName>
+    <viaogeo:sourceRegionName>Insular Oceania</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#Polynesia"/>
   </rdf:Description>
   <rdf:Description rdf:about="https://veerla-ramrao.ai/ontology/geography#Samoa">
@@ -456,6 +494,7 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>WS</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>WSM</viaogeo:isoAlpha3>
+    <viaogeo:wikidataItem>Q683</viaogeo:wikidataItem>
     <viaogeo:sourceSubregionName>Polynesia</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Oceania</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#Polynesia"/>
@@ -468,8 +507,9 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>NU</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>NIU</viaogeo:isoAlpha3>
+    <viaogeo:wikidataItem>Q34020</viaogeo:wikidataItem>
     <viaogeo:sourceSubregionName>Polynesia</viaogeo:sourceSubregionName>
-    <viaogeo:sourceRegionName>Oceania</viaogeo:sourceRegionName>
+    <viaogeo:sourceRegionName>Insular Oceania</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#Polynesia"/>
   </rdf:Description>
   <rdf:Description rdf:about="https://veerla-ramrao.ai/ontology/geography#NorthAndSouthAmerica">
@@ -485,8 +525,9 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>GP</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>GLP</viaogeo:isoAlpha3>
+    <viaogeo:wikidataItem>Q17012</viaogeo:wikidataItem>
     <viaogeo:sourceSubregionName>Caribbean</viaogeo:sourceSubregionName>
-    <viaogeo:sourceRegionName>Americas</viaogeo:sourceRegionName>
+    <viaogeo:sourceRegionName>North America</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#Caribbean"/>
   </rdf:Description>
   <rdf:Description rdf:about="https://veerla-ramrao.ai/ontology/geography#FederatedStatesOfMicronesia">
@@ -497,6 +538,7 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>FM</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>FSM</viaogeo:isoAlpha3>
+    <viaogeo:wikidataItem>Q702</viaogeo:wikidataItem>
     <viaogeo:sourceSubregionName>Micronesia</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Oceania</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#Micronesia"/>
@@ -509,8 +551,9 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>GD</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>GRD</viaogeo:isoAlpha3>
+    <viaogeo:wikidataItem>Q769</viaogeo:wikidataItem>
     <viaogeo:sourceSubregionName>Caribbean</viaogeo:sourceSubregionName>
-    <viaogeo:sourceRegionName>Americas</viaogeo:sourceRegionName>
+    <viaogeo:sourceRegionName>North America</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#Caribbean"/>
   </rdf:Description>
   <rdf:Description rdf:about="https://veerla-ramrao.ai/ontology/geography#Djibouti">
@@ -521,7 +564,8 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>DJ</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>DJI</viaogeo:isoAlpha3>
-    <viaogeo:sourceSubregionName>Eastern Africa</viaogeo:sourceSubregionName>
+    <viaogeo:wikidataItem>Q977</viaogeo:wikidataItem>
+    <viaogeo:sourceSubregionName>East Africa</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Africa</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#EastAfrica"/>
   </rdf:Description>
@@ -533,8 +577,9 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>HN</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>HND</viaogeo:isoAlpha3>
+    <viaogeo:wikidataItem>Q783</viaogeo:wikidataItem>
     <viaogeo:sourceSubregionName>Central America</viaogeo:sourceSubregionName>
-    <viaogeo:sourceRegionName>Americas</viaogeo:sourceRegionName>
+    <viaogeo:sourceRegionName>North America</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#CentralAmerica"/>
   </rdf:Description>
   <rdf:Description rdf:about="https://veerla-ramrao.ai/ontology/geography#Lithuania">
@@ -545,6 +590,7 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>LT</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>LTU</viaogeo:isoAlpha3>
+    <viaogeo:wikidataItem>Q37</viaogeo:wikidataItem>
     <viaogeo:sourceSubregionName>Northern Europe</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Europe</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#NorthernEurope"/>
@@ -557,6 +603,7 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>GR</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>GRC</viaogeo:isoAlpha3>
+    <viaogeo:wikidataItem>Q41</viaogeo:wikidataItem>
     <viaogeo:sourceSubregionName>Southern Europe</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Europe</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#SouthernEurope"/>
@@ -569,7 +616,8 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>LK</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>LKA</viaogeo:isoAlpha3>
-    <viaogeo:sourceSubregionName>Southern Asia</viaogeo:sourceSubregionName>
+    <viaogeo:wikidataItem>Q854</viaogeo:wikidataItem>
+    <viaogeo:sourceSubregionName>South Asia</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Asia</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#SouthAsia"/>
   </rdf:Description>
@@ -581,6 +629,7 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>BA</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>BIH</viaogeo:isoAlpha3>
+    <viaogeo:wikidataItem>Q225</viaogeo:wikidataItem>
     <viaogeo:sourceSubregionName>Southern Europe</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Europe</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#SouthernEurope"/>
@@ -593,7 +642,8 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>JO</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>JOR</viaogeo:isoAlpha3>
-    <viaogeo:sourceSubregionName>Western Asia</viaogeo:sourceSubregionName>
+    <viaogeo:wikidataItem>Q810</viaogeo:wikidataItem>
+    <viaogeo:sourceSubregionName>West Asia</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Asia</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#MiddleEast"/>
   </rdf:Description>
@@ -605,7 +655,9 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>CY</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>CYP</viaogeo:isoAlpha3>
+    <viaogeo:wikidataItem>Q229</viaogeo:wikidataItem>
     <viaogeo:sourceSubregionName>Southern Europe</viaogeo:sourceSubregionName>
+    <viaogeo:sourceRegionName>Asia</viaogeo:sourceRegionName>
     <viaogeo:sourceRegionName>Europe</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#SouthernEurope"/>
   </rdf:Description>
@@ -617,7 +669,9 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>SB</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>SLB</viaogeo:isoAlpha3>
+    <viaogeo:wikidataItem>Q685</viaogeo:wikidataItem>
     <viaogeo:sourceSubregionName>Melanesia</viaogeo:sourceSubregionName>
+    <viaogeo:sourceRegionName>Insular Oceania</viaogeo:sourceRegionName>
     <viaogeo:sourceRegionName>Oceania</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#Melanesia"/>
   </rdf:Description>
@@ -631,7 +685,10 @@
     <rdfs:comment>Modeled as transcontinental for retrieval: Russia is under EasternEurope/Europe and also directly under Asia.</rdfs:comment>
     <viaogeo:isoAlpha2>RU</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>RUS</viaogeo:isoAlpha3>
+    <viaogeo:wikidataItem>Q159</viaogeo:wikidataItem>
+    <viaogeo:sourceSubregionName>Asia</viaogeo:sourceSubregionName>
     <viaogeo:sourceSubregionName>Eastern Europe</viaogeo:sourceSubregionName>
+    <viaogeo:sourceRegionName>Asia</viaogeo:sourceRegionName>
     <viaogeo:sourceRegionName>Europe</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#EasternEurope"/>
   </rdf:Description>
@@ -643,6 +700,7 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>DE</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>DEU</viaogeo:isoAlpha3>
+    <viaogeo:wikidataItem>Q183</viaogeo:wikidataItem>
     <viaogeo:sourceSubregionName>Western Europe</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Europe</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#WesternEurope"/>
@@ -655,7 +713,8 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>IL</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>ISR</viaogeo:isoAlpha3>
-    <viaogeo:sourceSubregionName>Western Asia</viaogeo:sourceSubregionName>
+    <viaogeo:wikidataItem>Q801</viaogeo:wikidataItem>
+    <viaogeo:sourceSubregionName>West Asia</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Asia</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#MiddleEast"/>
   </rdf:Description>
@@ -673,6 +732,7 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>MK</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>MKD</viaogeo:isoAlpha3>
+    <viaogeo:wikidataItem>Q221</viaogeo:wikidataItem>
     <viaogeo:sourceSubregionName>Southern Europe</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Europe</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#SouthernEurope"/>
@@ -685,7 +745,8 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>MW</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>MWI</viaogeo:isoAlpha3>
-    <viaogeo:sourceSubregionName>Eastern Africa</viaogeo:sourceSubregionName>
+    <viaogeo:wikidataItem>Q1020</viaogeo:wikidataItem>
+    <viaogeo:sourceSubregionName>East Africa</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Africa</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#EastAfrica"/>
   </rdf:Description>
@@ -697,7 +758,8 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>HK</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>HKG</viaogeo:isoAlpha3>
-    <viaogeo:sourceSubregionName>Eastern Asia</viaogeo:sourceSubregionName>
+    <viaogeo:wikidataItem>Q8646</viaogeo:wikidataItem>
+    <viaogeo:sourceSubregionName>East Asia</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Asia</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#EastAsia"/>
   </rdf:Description>
@@ -709,8 +771,9 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>GT</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>GTM</viaogeo:isoAlpha3>
+    <viaogeo:wikidataItem>Q774</viaogeo:wikidataItem>
     <viaogeo:sourceSubregionName>Central America</viaogeo:sourceSubregionName>
-    <viaogeo:sourceRegionName>Americas</viaogeo:sourceRegionName>
+    <viaogeo:sourceRegionName>North America</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#CentralAmerica"/>
   </rdf:Description>
   <rdf:Description rdf:about="https://veerla-ramrao.ai/ontology/geography#Hungary">
@@ -721,6 +784,7 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>HU</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>HUN</viaogeo:isoAlpha3>
+    <viaogeo:wikidataItem>Q28</viaogeo:wikidataItem>
     <viaogeo:sourceSubregionName>Eastern Europe</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Europe</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#EasternEurope"/>
@@ -733,7 +797,8 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>BJ</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>BEN</viaogeo:isoAlpha3>
-    <viaogeo:sourceSubregionName>Western Africa</viaogeo:sourceSubregionName>
+    <viaogeo:wikidataItem>Q962</viaogeo:wikidataItem>
+    <viaogeo:sourceSubregionName>West Africa</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Africa</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#WestAfrica"/>
   </rdf:Description>
@@ -745,7 +810,8 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>GQ</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>GNQ</viaogeo:isoAlpha3>
-    <viaogeo:sourceSubregionName>Middle Africa</viaogeo:sourceSubregionName>
+    <viaogeo:wikidataItem>Q983</viaogeo:wikidataItem>
+    <viaogeo:sourceSubregionName>Central Africa</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Africa</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#CentralAfrica"/>
   </rdf:Description>
@@ -757,7 +823,8 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>IN</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>IND</viaogeo:isoAlpha3>
-    <viaogeo:sourceSubregionName>Southern Asia</viaogeo:sourceSubregionName>
+    <viaogeo:wikidataItem>Q668</viaogeo:wikidataItem>
+    <viaogeo:sourceSubregionName>South Asia</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Asia</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#SouthAsia"/>
   </rdf:Description>
@@ -769,7 +836,8 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>VN</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>VNM</viaogeo:isoAlpha3>
-    <viaogeo:sourceSubregionName>South-Eastern Asia</viaogeo:sourceSubregionName>
+    <viaogeo:wikidataItem>Q881</viaogeo:wikidataItem>
+    <viaogeo:sourceSubregionName>Southeast Asia</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Asia</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#SoutheastAsia"/>
   </rdf:Description>
@@ -781,7 +849,7 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>GB</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>GBR</viaogeo:isoAlpha3>
-    <viaogeo:sourceSubregionName>Northern Europe</viaogeo:sourceSubregionName>
+    <viaogeo:wikidataItem>Q145</viaogeo:wikidataItem>
     <viaogeo:sourceRegionName>Europe</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#NorthernEurope"/>
   </rdf:Description>
@@ -793,7 +861,8 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>AF</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>AFG</viaogeo:isoAlpha3>
-    <viaogeo:sourceSubregionName>Southern Asia</viaogeo:sourceSubregionName>
+    <viaogeo:wikidataItem>Q889</viaogeo:wikidataItem>
+    <viaogeo:sourceSubregionName>South Asia</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Asia</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#SouthAsia"/>
   </rdf:Description>
@@ -805,8 +874,9 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>BZ</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>BLZ</viaogeo:isoAlpha3>
+    <viaogeo:wikidataItem>Q242</viaogeo:wikidataItem>
     <viaogeo:sourceSubregionName>Central America</viaogeo:sourceSubregionName>
-    <viaogeo:sourceRegionName>Americas</viaogeo:sourceRegionName>
+    <viaogeo:sourceRegionName>North America</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#CentralAmerica"/>
   </rdf:Description>
   <rdf:Description rdf:about="https://veerla-ramrao.ai/ontology/geography#ClippertonIsland">
@@ -823,6 +893,7 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>PG</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>PNG</viaogeo:isoAlpha3>
+    <viaogeo:wikidataItem>Q691</viaogeo:wikidataItem>
     <viaogeo:sourceSubregionName>Melanesia</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Oceania</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#Melanesia"/>
@@ -835,8 +906,9 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>PA</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>PAN</viaogeo:isoAlpha3>
+    <viaogeo:wikidataItem>Q804</viaogeo:wikidataItem>
     <viaogeo:sourceSubregionName>Central America</viaogeo:sourceSubregionName>
-    <viaogeo:sourceRegionName>Americas</viaogeo:sourceRegionName>
+    <viaogeo:sourceRegionName>North America</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#CentralAmerica"/>
   </rdf:Description>
   <rdf:Description rdf:about="https://veerla-ramrao.ai/ontology/geography#Netherlands">
@@ -847,6 +919,7 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>NL</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>NLD</viaogeo:isoAlpha3>
+    <viaogeo:wikidataItem>Q29999</viaogeo:wikidataItem>
     <viaogeo:sourceSubregionName>Western Europe</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Europe</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#WesternEurope"/>
@@ -859,6 +932,7 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>FO</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>FRO</viaogeo:isoAlpha3>
+    <viaogeo:wikidataItem>Q4628</viaogeo:wikidataItem>
     <viaogeo:sourceSubregionName>Northern Europe</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Europe</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#NorthernEurope"/>
@@ -871,8 +945,9 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>KY</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>CYM</viaogeo:isoAlpha3>
+    <viaogeo:wikidataItem>Q5785</viaogeo:wikidataItem>
     <viaogeo:sourceSubregionName>Caribbean</viaogeo:sourceSubregionName>
-    <viaogeo:sourceRegionName>Americas</viaogeo:sourceRegionName>
+    <viaogeo:sourceRegionName>North America</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#Caribbean"/>
   </rdf:Description>
   <rdf:Description rdf:about="https://veerla-ramrao.ai/ontology/geography#SOTomAndPrNcipe">
@@ -883,7 +958,8 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>ST</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>STP</viaogeo:isoAlpha3>
-    <viaogeo:sourceSubregionName>Middle Africa</viaogeo:sourceSubregionName>
+    <viaogeo:wikidataItem>Q1039</viaogeo:wikidataItem>
+    <viaogeo:sourceSubregionName>Central Africa</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Africa</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#CentralAfrica"/>
   </rdf:Description>
@@ -895,7 +971,8 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>MR</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>MRT</viaogeo:isoAlpha3>
-    <viaogeo:sourceSubregionName>Western Africa</viaogeo:sourceSubregionName>
+    <viaogeo:wikidataItem>Q1025</viaogeo:wikidataItem>
+    <viaogeo:sourceSubregionName>West Africa</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Africa</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#WestAfrica"/>
   </rdf:Description>
@@ -907,6 +984,7 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>LU</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>LUX</viaogeo:isoAlpha3>
+    <viaogeo:wikidataItem>Q32</viaogeo:wikidataItem>
     <viaogeo:sourceSubregionName>Western Europe</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Europe</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#WesternEurope"/>
@@ -919,8 +997,9 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>MX</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>MEX</viaogeo:isoAlpha3>
+    <viaogeo:wikidataItem>Q96</viaogeo:wikidataItem>
     <viaogeo:sourceSubregionName>Central America</viaogeo:sourceSubregionName>
-    <viaogeo:sourceRegionName>Americas</viaogeo:sourceRegionName>
+    <viaogeo:sourceRegionName>North America</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#CentralAmerica"/>
   </rdf:Description>
   <rdf:Description rdf:about="https://veerla-ramrao.ai/ontology/geography#Colombia">
@@ -931,8 +1010,9 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>CO</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>COL</viaogeo:isoAlpha3>
+    <viaogeo:wikidataItem>Q739</viaogeo:wikidataItem>
     <viaogeo:sourceSubregionName>South America</viaogeo:sourceSubregionName>
-    <viaogeo:sourceRegionName>Americas</viaogeo:sourceRegionName>
+    <viaogeo:sourceRegionName>South America</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#SouthAmerica"/>
   </rdf:Description>
   <rdf:Description rdf:about="https://veerla-ramrao.ai/ontology/geography#Finland">
@@ -943,6 +1023,7 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>FI</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>FIN</viaogeo:isoAlpha3>
+    <viaogeo:wikidataItem>Q33</viaogeo:wikidataItem>
     <viaogeo:sourceSubregionName>Northern Europe</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Europe</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#NorthernEurope"/>
@@ -955,6 +1036,7 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>DK</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>DNK</viaogeo:isoAlpha3>
+    <viaogeo:wikidataItem>Q35</viaogeo:wikidataItem>
     <viaogeo:sourceSubregionName>Northern Europe</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Europe</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#NorthernEurope"/>
@@ -967,7 +1049,8 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>AO</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>AGO</viaogeo:isoAlpha3>
-    <viaogeo:sourceSubregionName>Middle Africa</viaogeo:sourceSubregionName>
+    <viaogeo:wikidataItem>Q916</viaogeo:wikidataItem>
+    <viaogeo:sourceSubregionName>Central Africa</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Africa</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#CentralAfrica"/>
   </rdf:Description>
@@ -979,6 +1062,7 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>EE</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>EST</viaogeo:isoAlpha3>
+    <viaogeo:wikidataItem>Q191</viaogeo:wikidataItem>
     <viaogeo:sourceSubregionName>Northern Europe</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Europe</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#NorthernEurope"/>
@@ -991,7 +1075,8 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>OM</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>OMN</viaogeo:isoAlpha3>
-    <viaogeo:sourceSubregionName>Western Asia</viaogeo:sourceSubregionName>
+    <viaogeo:wikidataItem>Q842</viaogeo:wikidataItem>
+    <viaogeo:sourceSubregionName>West Asia</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Asia</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#MiddleEast"/>
   </rdf:Description>
@@ -1009,8 +1094,9 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>PN</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>PCN</viaogeo:isoAlpha3>
+    <viaogeo:wikidataItem>Q35672</viaogeo:wikidataItem>
     <viaogeo:sourceSubregionName>Polynesia</viaogeo:sourceSubregionName>
-    <viaogeo:sourceRegionName>Oceania</viaogeo:sourceRegionName>
+    <viaogeo:sourceRegionName>Insular Oceania</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#Polynesia"/>
   </rdf:Description>
   <rdf:Description rdf:about="https://veerla-ramrao.ai/ontology/geography#Bangladesh">
@@ -1021,7 +1107,8 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>BD</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>BGD</viaogeo:isoAlpha3>
-    <viaogeo:sourceSubregionName>Southern Asia</viaogeo:sourceSubregionName>
+    <viaogeo:wikidataItem>Q902</viaogeo:wikidataItem>
+    <viaogeo:sourceSubregionName>South Asia</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Asia</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#SouthAsia"/>
   </rdf:Description>
@@ -1033,7 +1120,8 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>KR</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>KOR</viaogeo:isoAlpha3>
-    <viaogeo:sourceSubregionName>Eastern Asia</viaogeo:sourceSubregionName>
+    <viaogeo:wikidataItem>Q884</viaogeo:wikidataItem>
+    <viaogeo:sourceSubregionName>East Asia</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Asia</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#EastAsia"/>
   </rdf:Description>
@@ -1045,7 +1133,8 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>KW</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>KWT</viaogeo:isoAlpha3>
-    <viaogeo:sourceSubregionName>Western Asia</viaogeo:sourceSubregionName>
+    <viaogeo:wikidataItem>Q817</viaogeo:wikidataItem>
+    <viaogeo:sourceSubregionName>West Asia</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Asia</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#MiddleEast"/>
   </rdf:Description>
@@ -1057,7 +1146,8 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>BT</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>BTN</viaogeo:isoAlpha3>
-    <viaogeo:sourceSubregionName>Southern Asia</viaogeo:sourceSubregionName>
+    <viaogeo:wikidataItem>Q917</viaogeo:wikidataItem>
+    <viaogeo:sourceSubregionName>South Asia</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Asia</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#SouthAsia"/>
   </rdf:Description>
@@ -1069,6 +1159,7 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>IT</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>ITA</viaogeo:isoAlpha3>
+    <viaogeo:wikidataItem>Q38</viaogeo:wikidataItem>
     <viaogeo:sourceSubregionName>Southern Europe</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Europe</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#SouthernEurope"/>
@@ -1081,7 +1172,8 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>ML</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>MLI</viaogeo:isoAlpha3>
-    <viaogeo:sourceSubregionName>Western Africa</viaogeo:sourceSubregionName>
+    <viaogeo:wikidataItem>Q912</viaogeo:wikidataItem>
+    <viaogeo:sourceSubregionName>West Africa</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Africa</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#WestAfrica"/>
   </rdf:Description>
@@ -1093,7 +1185,8 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>TH</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>THA</viaogeo:isoAlpha3>
-    <viaogeo:sourceSubregionName>South-Eastern Asia</viaogeo:sourceSubregionName>
+    <viaogeo:wikidataItem>Q869</viaogeo:wikidataItem>
+    <viaogeo:sourceSubregionName>Southeast Asia</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Asia</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#SoutheastAsia"/>
   </rdf:Description>
@@ -1105,8 +1198,9 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>DO</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>DOM</viaogeo:isoAlpha3>
+    <viaogeo:wikidataItem>Q786</viaogeo:wikidataItem>
     <viaogeo:sourceSubregionName>Caribbean</viaogeo:sourceSubregionName>
-    <viaogeo:sourceRegionName>Americas</viaogeo:sourceRegionName>
+    <viaogeo:sourceRegionName>North America</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#Caribbean"/>
   </rdf:Description>
   <rdf:Description rdf:about="https://veerla-ramrao.ai/ontology/geography#Guyana">
@@ -1117,8 +1211,9 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>GY</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>GUY</viaogeo:isoAlpha3>
+    <viaogeo:wikidataItem>Q734</viaogeo:wikidataItem>
     <viaogeo:sourceSubregionName>South America</viaogeo:sourceSubregionName>
-    <viaogeo:sourceRegionName>Americas</viaogeo:sourceRegionName>
+    <viaogeo:sourceRegionName>South America</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#SouthAmerica"/>
   </rdf:Description>
   <rdf:Description rdf:about="https://veerla-ramrao.ai/ontology/geography#Montserrat">
@@ -1129,8 +1224,9 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>MS</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>MSR</viaogeo:isoAlpha3>
+    <viaogeo:wikidataItem>Q13353</viaogeo:wikidataItem>
     <viaogeo:sourceSubregionName>Caribbean</viaogeo:sourceSubregionName>
-    <viaogeo:sourceRegionName>Americas</viaogeo:sourceRegionName>
+    <viaogeo:sourceRegionName>North America</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#Caribbean"/>
   </rdf:Description>
   <rdf:Description rdf:about="https://veerla-ramrao.ai/ontology/geography#Palau">
@@ -1141,7 +1237,9 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>PW</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>PLW</viaogeo:isoAlpha3>
+    <viaogeo:wikidataItem>Q695</viaogeo:wikidataItem>
     <viaogeo:sourceSubregionName>Micronesia</viaogeo:sourceSubregionName>
+    <viaogeo:sourceRegionName>Insular Oceania</viaogeo:sourceRegionName>
     <viaogeo:sourceRegionName>Oceania</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#Micronesia"/>
   </rdf:Description>
@@ -1153,7 +1251,8 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>LR</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>LBR</viaogeo:isoAlpha3>
-    <viaogeo:sourceSubregionName>Western Africa</viaogeo:sourceSubregionName>
+    <viaogeo:wikidataItem>Q1014</viaogeo:wikidataItem>
+    <viaogeo:sourceSubregionName>West Africa</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Africa</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#WestAfrica"/>
   </rdf:Description>
@@ -1165,7 +1264,8 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>ID</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>IDN</viaogeo:isoAlpha3>
-    <viaogeo:sourceSubregionName>South-Eastern Asia</viaogeo:sourceSubregionName>
+    <viaogeo:wikidataItem>Q252</viaogeo:wikidataItem>
+    <viaogeo:sourceSubregionName>Southeast Asia</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Asia</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#SoutheastAsia"/>
   </rdf:Description>
@@ -1184,8 +1284,9 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>LC</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>LCA</viaogeo:isoAlpha3>
+    <viaogeo:wikidataItem>Q760</viaogeo:wikidataItem>
     <viaogeo:sourceSubregionName>Caribbean</viaogeo:sourceSubregionName>
-    <viaogeo:sourceRegionName>Americas</viaogeo:sourceRegionName>
+    <viaogeo:sourceRegionName>North America</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#Caribbean"/>
   </rdf:Description>
   <rdf:Description rdf:about="https://veerla-ramrao.ai/ontology/geography#Swaziland">
@@ -1196,6 +1297,7 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>SZ</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>SWZ</viaogeo:isoAlpha3>
+    <viaogeo:wikidataItem>Q1050</viaogeo:wikidataItem>
     <viaogeo:sourceSubregionName>Southern Africa</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Africa</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#SouthernAfrica"/>
@@ -1213,7 +1315,8 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>KM</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>COM</viaogeo:isoAlpha3>
-    <viaogeo:sourceSubregionName>Eastern Africa</viaogeo:sourceSubregionName>
+    <viaogeo:wikidataItem>Q970</viaogeo:wikidataItem>
+    <viaogeo:sourceSubregionName>East Africa</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Africa</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#EastAfrica"/>
   </rdf:Description>
@@ -1225,7 +1328,7 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>AT</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>AUT</viaogeo:isoAlpha3>
-    <viaogeo:sourceSubregionName>Western Europe</viaogeo:sourceSubregionName>
+    <viaogeo:wikidataItem>Q40</viaogeo:wikidataItem>
     <viaogeo:sourceRegionName>Europe</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#WesternEurope"/>
   </rdf:Description>
@@ -1237,6 +1340,7 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>IS</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>ISL</viaogeo:isoAlpha3>
+    <viaogeo:wikidataItem>Q189</viaogeo:wikidataItem>
     <viaogeo:sourceSubregionName>Northern Europe</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Europe</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#NorthernEurope"/>
@@ -1249,7 +1353,8 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>GH</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>GHA</viaogeo:isoAlpha3>
-    <viaogeo:sourceSubregionName>Western Africa</viaogeo:sourceSubregionName>
+    <viaogeo:wikidataItem>Q117</viaogeo:wikidataItem>
+    <viaogeo:sourceSubregionName>West Africa</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Africa</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#WestAfrica"/>
   </rdf:Description>
@@ -1261,6 +1366,7 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>BY</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>BLR</viaogeo:isoAlpha3>
+    <viaogeo:wikidataItem>Q184</viaogeo:wikidataItem>
     <viaogeo:sourceSubregionName>Eastern Europe</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Europe</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#EasternEurope"/>
@@ -1273,8 +1379,9 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>PM</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>SPM</viaogeo:isoAlpha3>
+    <viaogeo:wikidataItem>Q34617</viaogeo:wikidataItem>
     <viaogeo:sourceSubregionName>Northern America</viaogeo:sourceSubregionName>
-    <viaogeo:sourceRegionName>Americas</viaogeo:sourceRegionName>
+    <viaogeo:sourceRegionName>North America</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#NorthAmerica"/>
   </rdf:Description>
   <rdf:Description rdf:about="https://veerla-ramrao.ai/ontology/geography#NewCaledonia">
@@ -1285,8 +1392,9 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>NC</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>NCL</viaogeo:isoAlpha3>
+    <viaogeo:wikidataItem>Q33788</viaogeo:wikidataItem>
     <viaogeo:sourceSubregionName>Melanesia</viaogeo:sourceSubregionName>
-    <viaogeo:sourceRegionName>Oceania</viaogeo:sourceRegionName>
+    <viaogeo:sourceRegionName>Insular Oceania</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#Melanesia"/>
   </rdf:Description>
   <rdf:Description rdf:about="https://veerla-ramrao.ai/ontology/geography#Ecuador">
@@ -1297,8 +1405,9 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>EC</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>ECU</viaogeo:isoAlpha3>
+    <viaogeo:wikidataItem>Q736</viaogeo:wikidataItem>
     <viaogeo:sourceSubregionName>South America</viaogeo:sourceSubregionName>
-    <viaogeo:sourceRegionName>Americas</viaogeo:sourceRegionName>
+    <viaogeo:sourceRegionName>South America</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#SouthAmerica"/>
   </rdf:Description>
   <rdf:Description rdf:about="https://veerla-ramrao.ai/ontology/geography#Somalia">
@@ -1309,7 +1418,8 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>SO</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>SOM</viaogeo:isoAlpha3>
-    <viaogeo:sourceSubregionName>Eastern Africa</viaogeo:sourceSubregionName>
+    <viaogeo:wikidataItem>Q1045</viaogeo:wikidataItem>
+    <viaogeo:sourceSubregionName>East Africa</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Africa</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#EastAfrica"/>
   </rdf:Description>
@@ -1327,8 +1437,8 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>NF</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>NFK</viaogeo:isoAlpha3>
-    <viaogeo:sourceSubregionName>Australia and New Zealand</viaogeo:sourceSubregionName>
-    <viaogeo:sourceRegionName>Oceania</viaogeo:sourceRegionName>
+    <viaogeo:wikidataItem>Q31057</viaogeo:wikidataItem>
+    <viaogeo:sourceRegionName>Insular Oceania</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#AustraliaAndNewZealand"/>
   </rdf:Description>
   <rdf:Description rdf:about="https://veerla-ramrao.ai/ontology/geography#Iraq">
@@ -1339,7 +1449,8 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>IQ</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>IRQ</viaogeo:isoAlpha3>
-    <viaogeo:sourceSubregionName>Western Asia</viaogeo:sourceSubregionName>
+    <viaogeo:wikidataItem>Q796</viaogeo:wikidataItem>
+    <viaogeo:sourceSubregionName>West Asia</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Asia</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#MiddleEast"/>
   </rdf:Description>
@@ -1364,8 +1475,9 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>SR</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>SUR</viaogeo:isoAlpha3>
+    <viaogeo:wikidataItem>Q730</viaogeo:wikidataItem>
     <viaogeo:sourceSubregionName>South America</viaogeo:sourceSubregionName>
-    <viaogeo:sourceRegionName>Americas</viaogeo:sourceRegionName>
+    <viaogeo:sourceRegionName>South America</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#SouthAmerica"/>
   </rdf:Description>
   <rdf:Description rdf:about="https://veerla-ramrao.ai/ontology/geography#Argentina">
@@ -1376,8 +1488,9 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>AR</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>ARG</viaogeo:isoAlpha3>
+    <viaogeo:wikidataItem>Q414</viaogeo:wikidataItem>
     <viaogeo:sourceSubregionName>South America</viaogeo:sourceSubregionName>
-    <viaogeo:sourceRegionName>Americas</viaogeo:sourceRegionName>
+    <viaogeo:sourceRegionName>South America</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#SouthAmerica"/>
   </rdf:Description>
   <rdf:Description rdf:about="https://veerla-ramrao.ai/ontology/geography#Cameroon">
@@ -1388,7 +1501,8 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>CM</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>CMR</viaogeo:isoAlpha3>
-    <viaogeo:sourceSubregionName>Middle Africa</viaogeo:sourceSubregionName>
+    <viaogeo:wikidataItem>Q1009</viaogeo:wikidataItem>
+    <viaogeo:sourceSubregionName>Central Africa</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Africa</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#CentralAfrica"/>
   </rdf:Description>
@@ -1404,7 +1518,8 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>AE</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>ARE</viaogeo:isoAlpha3>
-    <viaogeo:sourceSubregionName>Western Asia</viaogeo:sourceSubregionName>
+    <viaogeo:wikidataItem>Q878</viaogeo:wikidataItem>
+    <viaogeo:sourceSubregionName>West Asia</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Asia</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#MiddleEast"/>
   </rdf:Description>
@@ -1416,7 +1531,8 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>CN</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>CHN</viaogeo:isoAlpha3>
-    <viaogeo:sourceSubregionName>Eastern Asia</viaogeo:sourceSubregionName>
+    <viaogeo:wikidataItem>Q148</viaogeo:wikidataItem>
+    <viaogeo:sourceSubregionName>East Asia</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Asia</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#EastAsia"/>
   </rdf:Description>
@@ -1428,6 +1544,7 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>LI</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>LIE</viaogeo:isoAlpha3>
+    <viaogeo:wikidataItem>Q347</viaogeo:wikidataItem>
     <viaogeo:sourceSubregionName>Western Europe</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Europe</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#WesternEurope"/>
@@ -1440,7 +1557,8 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>YE</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>YEM</viaogeo:isoAlpha3>
-    <viaogeo:sourceSubregionName>Western Asia</viaogeo:sourceSubregionName>
+    <viaogeo:wikidataItem>Q805</viaogeo:wikidataItem>
+    <viaogeo:sourceSubregionName>West Asia</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Asia</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#MiddleEast"/>
   </rdf:Description>
@@ -1455,8 +1573,6 @@
     <rdfs:subClassOf rdf:resource="https://veerla-ramrao.ai/ontology/geography#Country"/>
     <rdfs:label>Wales</rdfs:label>
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
-    <viaogeo:isoAlpha2>GB</viaogeo:isoAlpha2>
-    <viaogeo:isoAlpha3>GBR</viaogeo:isoAlpha3>
   </rdf:Description>
   <rdf:Description rdf:about="https://veerla-ramrao.ai/ontology/geography#Togo">
     <rdf:type rdf:resource="http://www.w3.org/2002/07/owl#Class"/>
@@ -1466,7 +1582,8 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>TG</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>TGO</viaogeo:isoAlpha3>
-    <viaogeo:sourceSubregionName>Western Africa</viaogeo:sourceSubregionName>
+    <viaogeo:wikidataItem>Q945</viaogeo:wikidataItem>
+    <viaogeo:sourceSubregionName>West Africa</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Africa</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#WestAfrica"/>
   </rdf:Description>
@@ -1478,7 +1595,8 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>NG</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>NGA</viaogeo:isoAlpha3>
-    <viaogeo:sourceSubregionName>Western Africa</viaogeo:sourceSubregionName>
+    <viaogeo:wikidataItem>Q1033</viaogeo:wikidataItem>
+    <viaogeo:sourceSubregionName>West Africa</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Africa</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#WestAfrica"/>
   </rdf:Description>
@@ -1490,7 +1608,9 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>KI</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>KIR</viaogeo:isoAlpha3>
+    <viaogeo:wikidataItem>Q710</viaogeo:wikidataItem>
     <viaogeo:sourceSubregionName>Micronesia</viaogeo:sourceSubregionName>
+    <viaogeo:sourceRegionName>Insular Oceania</viaogeo:sourceRegionName>
     <viaogeo:sourceRegionName>Oceania</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#Micronesia"/>
   </rdf:Description>
@@ -1502,7 +1622,8 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>AZ</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>AZE</viaogeo:isoAlpha3>
-    <viaogeo:sourceSubregionName>Western Asia</viaogeo:sourceSubregionName>
+    <viaogeo:wikidataItem>Q227</viaogeo:wikidataItem>
+    <viaogeo:sourceSubregionName>West Asia</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Asia</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#MiddleEast"/>
   </rdf:Description>
@@ -1520,21 +1641,23 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>LY</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>LBY</viaogeo:isoAlpha3>
-    <viaogeo:sourceSubregionName>Northern Africa</viaogeo:sourceSubregionName>
+    <viaogeo:wikidataItem>Q1016</viaogeo:wikidataItem>
+    <viaogeo:sourceSubregionName>North Africa</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Africa</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#NorthAfrica"/>
   </rdf:Description>
   <rdf:Description rdf:about="https://veerla-ramrao.ai/ontology/geography#Serbia">
     <rdf:type rdf:resource="http://www.w3.org/2002/07/owl#Class"/>
     <rdfs:subClassOf rdf:resource="https://veerla-ramrao.ai/ontology/geography#Country"/>
-    <rdfs:subClassOf rdf:resource="https://veerla-ramrao.ai/ontology/geography#EasternEurope"/>
+    <rdfs:subClassOf rdf:resource="https://veerla-ramrao.ai/ontology/geography#SouthernEurope"/>
     <rdfs:label>Serbia</rdfs:label>
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>RS</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>SRB</viaogeo:isoAlpha3>
-    <viaogeo:sourceSubregionName>Eastern Europe</viaogeo:sourceSubregionName>
+    <viaogeo:wikidataItem>Q403</viaogeo:wikidataItem>
+    <viaogeo:sourceSubregionName>Southern Europe</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Europe</viaogeo:sourceRegionName>
-    <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#EasternEurope"/>
+    <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#SouthernEurope"/>
   </rdf:Description>
   <rdf:Description rdf:about="https://veerla-ramrao.ai/ontology/geography#Chad">
     <rdf:type rdf:resource="http://www.w3.org/2002/07/owl#Class"/>
@@ -1544,7 +1667,8 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>TD</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>TCD</viaogeo:isoAlpha3>
-    <viaogeo:sourceSubregionName>Middle Africa</viaogeo:sourceSubregionName>
+    <viaogeo:wikidataItem>Q657</viaogeo:wikidataItem>
+    <viaogeo:sourceSubregionName>Central Africa</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Africa</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#CentralAfrica"/>
   </rdf:Description>
@@ -1556,6 +1680,7 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>IE</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>IRL</viaogeo:isoAlpha3>
+    <viaogeo:wikidataItem>Q27</viaogeo:wikidataItem>
     <viaogeo:sourceSubregionName>Northern Europe</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Europe</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#NorthernEurope"/>
@@ -1568,7 +1693,8 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>KE</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>KEN</viaogeo:isoAlpha3>
-    <viaogeo:sourceSubregionName>Eastern Africa</viaogeo:sourceSubregionName>
+    <viaogeo:wikidataItem>Q114</viaogeo:wikidataItem>
+    <viaogeo:sourceSubregionName>East Africa</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Africa</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#EastAfrica"/>
   </rdf:Description>
@@ -1580,8 +1706,9 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>AW</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>ABW</viaogeo:isoAlpha3>
+    <viaogeo:wikidataItem>Q21203</viaogeo:wikidataItem>
     <viaogeo:sourceSubregionName>Caribbean</viaogeo:sourceSubregionName>
-    <viaogeo:sourceRegionName>Americas</viaogeo:sourceRegionName>
+    <viaogeo:sourceRegionName>North America</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#Caribbean"/>
   </rdf:Description>
   <rdf:Description rdf:about="https://veerla-ramrao.ai/ontology/geography#Ethiopia">
@@ -1592,7 +1719,8 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>ET</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>ETH</viaogeo:isoAlpha3>
-    <viaogeo:sourceSubregionName>Eastern Africa</viaogeo:sourceSubregionName>
+    <viaogeo:wikidataItem>Q115</viaogeo:wikidataItem>
+    <viaogeo:sourceSubregionName>East Africa</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Africa</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#EastAfrica"/>
   </rdf:Description>
@@ -1604,6 +1732,7 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>MH</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>MHL</viaogeo:isoAlpha3>
+    <viaogeo:wikidataItem>Q709</viaogeo:wikidataItem>
     <viaogeo:sourceSubregionName>Micronesia</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Oceania</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#Micronesia"/>
@@ -1616,7 +1745,8 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>EH</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>ESH</viaogeo:isoAlpha3>
-    <viaogeo:sourceSubregionName>Northern Africa</viaogeo:sourceSubregionName>
+    <viaogeo:wikidataItem>Q6250</viaogeo:wikidataItem>
+    <viaogeo:sourceSubregionName>North Africa</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Africa</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#NorthAfrica"/>
   </rdf:Description>
@@ -1628,7 +1758,8 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>ZW</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>ZWE</viaogeo:isoAlpha3>
-    <viaogeo:sourceSubregionName>Eastern Africa</viaogeo:sourceSubregionName>
+    <viaogeo:wikidataItem>Q954</viaogeo:wikidataItem>
+    <viaogeo:sourceSubregionName>East Africa</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Africa</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#EastAfrica"/>
   </rdf:Description>
@@ -1640,8 +1771,9 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>MQ</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>MTQ</viaogeo:isoAlpha3>
+    <viaogeo:wikidataItem>Q17054</viaogeo:wikidataItem>
     <viaogeo:sourceSubregionName>Caribbean</viaogeo:sourceSubregionName>
-    <viaogeo:sourceRegionName>Americas</viaogeo:sourceRegionName>
+    <viaogeo:sourceRegionName>North America</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#Caribbean"/>
   </rdf:Description>
   <rdf:Description rdf:about="https://veerla-ramrao.ai/ontology/geography#CookIslands">
@@ -1652,8 +1784,9 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>CK</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>COK</viaogeo:isoAlpha3>
+    <viaogeo:wikidataItem>Q26988</viaogeo:wikidataItem>
     <viaogeo:sourceSubregionName>Polynesia</viaogeo:sourceSubregionName>
-    <viaogeo:sourceRegionName>Oceania</viaogeo:sourceRegionName>
+    <viaogeo:sourceRegionName>Insular Oceania</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#Polynesia"/>
   </rdf:Description>
   <rdf:Description rdf:about="https://veerla-ramrao.ai/ontology/geography#Slovenia">
@@ -1664,7 +1797,7 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>SI</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>SVN</viaogeo:isoAlpha3>
-    <viaogeo:sourceSubregionName>Southern Europe</viaogeo:sourceSubregionName>
+    <viaogeo:wikidataItem>Q215</viaogeo:wikidataItem>
     <viaogeo:sourceRegionName>Europe</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#SouthernEurope"/>
   </rdf:Description>
@@ -1676,8 +1809,9 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>KN</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>KNA</viaogeo:isoAlpha3>
+    <viaogeo:wikidataItem>Q763</viaogeo:wikidataItem>
     <viaogeo:sourceSubregionName>Caribbean</viaogeo:sourceSubregionName>
-    <viaogeo:sourceRegionName>Americas</viaogeo:sourceRegionName>
+    <viaogeo:sourceRegionName>North America</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#Caribbean"/>
   </rdf:Description>
   <rdf:Description rdf:about="https://veerla-ramrao.ai/ontology/geography#NorthernMarianaIslands">
@@ -1688,8 +1822,9 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>MP</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>MNP</viaogeo:isoAlpha3>
+    <viaogeo:wikidataItem>Q16644</viaogeo:wikidataItem>
     <viaogeo:sourceSubregionName>Micronesia</viaogeo:sourceSubregionName>
-    <viaogeo:sourceRegionName>Oceania</viaogeo:sourceRegionName>
+    <viaogeo:sourceRegionName>Insular Oceania</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#Micronesia"/>
   </rdf:Description>
   <rdf:Description rdf:about="https://veerla-ramrao.ai/ontology/geography#Nauru">
@@ -1700,6 +1835,7 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>NR</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>NRU</viaogeo:isoAlpha3>
+    <viaogeo:wikidataItem>Q697</viaogeo:wikidataItem>
     <viaogeo:sourceSubregionName>Micronesia</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Oceania</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#Micronesia"/>
@@ -1712,7 +1848,8 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>KH</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>KHM</viaogeo:isoAlpha3>
-    <viaogeo:sourceSubregionName>South-Eastern Asia</viaogeo:sourceSubregionName>
+    <viaogeo:wikidataItem>Q424</viaogeo:wikidataItem>
+    <viaogeo:sourceSubregionName>Southeast Asia</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Asia</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#SoutheastAsia"/>
   </rdf:Description>
@@ -1724,8 +1861,9 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>GL</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>GRL</viaogeo:isoAlpha3>
-    <viaogeo:sourceSubregionName>Northern America</viaogeo:sourceSubregionName>
-    <viaogeo:sourceRegionName>Americas</viaogeo:sourceRegionName>
+    <viaogeo:wikidataItem>Q223</viaogeo:wikidataItem>
+    <viaogeo:sourceSubregionName>North America</viaogeo:sourceSubregionName>
+    <viaogeo:sourceRegionName>North America</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#NorthAmerica"/>
   </rdf:Description>
   <rdf:Description rdf:about="https://veerla-ramrao.ai/ontology/geography#Burundi">
@@ -1736,7 +1874,8 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>BI</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>BDI</viaogeo:isoAlpha3>
-    <viaogeo:sourceSubregionName>Eastern Africa</viaogeo:sourceSubregionName>
+    <viaogeo:wikidataItem>Q967</viaogeo:wikidataItem>
+    <viaogeo:sourceSubregionName>East Africa</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Africa</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#EastAfrica"/>
   </rdf:Description>
@@ -1748,7 +1887,8 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>BH</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>BHR</viaogeo:isoAlpha3>
-    <viaogeo:sourceSubregionName>Western Asia</viaogeo:sourceSubregionName>
+    <viaogeo:wikidataItem>Q398</viaogeo:wikidataItem>
+    <viaogeo:sourceSubregionName>West Asia</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Asia</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#MiddleEast"/>
   </rdf:Description>
@@ -1760,8 +1900,9 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>GS</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>SGS</viaogeo:isoAlpha3>
+    <viaogeo:wikidataItem>Q35086</viaogeo:wikidataItem>
     <viaogeo:sourceSubregionName>South America</viaogeo:sourceSubregionName>
-    <viaogeo:sourceRegionName>Americas</viaogeo:sourceRegionName>
+    <viaogeo:sourceRegionName>South America</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#SouthAmerica"/>
   </rdf:Description>
   <rdf:Description rdf:about="https://veerla-ramrao.ai/ontology/geography#France">
@@ -1772,6 +1913,7 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>FR</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>FRA</viaogeo:isoAlpha3>
+    <viaogeo:wikidataItem>Q142</viaogeo:wikidataItem>
     <viaogeo:sourceSubregionName>Western Europe</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Europe</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#WesternEurope"/>
@@ -1784,7 +1926,8 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>ER</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>ERI</viaogeo:isoAlpha3>
-    <viaogeo:sourceSubregionName>Eastern Africa</viaogeo:sourceSubregionName>
+    <viaogeo:wikidataItem>Q986</viaogeo:wikidataItem>
+    <viaogeo:sourceSubregionName>East Africa</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Africa</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#EastAfrica"/>
   </rdf:Description>
@@ -1796,6 +1939,7 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>BW</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>BWA</viaogeo:isoAlpha3>
+    <viaogeo:wikidataItem>Q963</viaogeo:wikidataItem>
     <viaogeo:sourceSubregionName>Southern Africa</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Africa</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#SouthernAfrica"/>
@@ -1808,6 +1952,7 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>MT</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>MLT</viaogeo:isoAlpha3>
+    <viaogeo:wikidataItem>Q233</viaogeo:wikidataItem>
     <viaogeo:sourceSubregionName>Southern Europe</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Europe</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#SouthernEurope"/>
@@ -1820,7 +1965,8 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>RW</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>RWA</viaogeo:isoAlpha3>
-    <viaogeo:sourceSubregionName>Eastern Africa</viaogeo:sourceSubregionName>
+    <viaogeo:wikidataItem>Q1037</viaogeo:wikidataItem>
+    <viaogeo:sourceSubregionName>East Africa</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Africa</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#EastAfrica"/>
   </rdf:Description>
@@ -1832,7 +1978,8 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>PK</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>PAK</viaogeo:isoAlpha3>
-    <viaogeo:sourceSubregionName>Southern Asia</viaogeo:sourceSubregionName>
+    <viaogeo:wikidataItem>Q843</viaogeo:wikidataItem>
+    <viaogeo:sourceSubregionName>South Asia</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Asia</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#SouthAsia"/>
   </rdf:Description>
@@ -1844,7 +1991,8 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>LA</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>LAO</viaogeo:isoAlpha3>
-    <viaogeo:sourceSubregionName>South-Eastern Asia</viaogeo:sourceSubregionName>
+    <viaogeo:wikidataItem>Q819</viaogeo:wikidataItem>
+    <viaogeo:sourceSubregionName>Southeast Asia</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Asia</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#SoutheastAsia"/>
   </rdf:Description>
@@ -1868,8 +2016,9 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>FJ</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>FJI</viaogeo:isoAlpha3>
+    <viaogeo:wikidataItem>Q712</viaogeo:wikidataItem>
     <viaogeo:sourceSubregionName>Melanesia</viaogeo:sourceSubregionName>
-    <viaogeo:sourceRegionName>Oceania</viaogeo:sourceRegionName>
+    <viaogeo:sourceRegionName>Insular Oceania</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#Melanesia"/>
   </rdf:Description>
   <rdf:Description rdf:about="https://veerla-ramrao.ai/ontology/geography#SouthAfrica">
@@ -1880,6 +2029,7 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>ZA</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>ZAF</viaogeo:isoAlpha3>
+    <viaogeo:wikidataItem>Q258</viaogeo:wikidataItem>
     <viaogeo:sourceSubregionName>Southern Africa</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Africa</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#SouthernAfrica"/>
@@ -1892,8 +2042,9 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>BS</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>BHS</viaogeo:isoAlpha3>
+    <viaogeo:wikidataItem>Q778</viaogeo:wikidataItem>
     <viaogeo:sourceSubregionName>Caribbean</viaogeo:sourceSubregionName>
-    <viaogeo:sourceRegionName>Americas</viaogeo:sourceRegionName>
+    <viaogeo:sourceRegionName>North America</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#Caribbean"/>
   </rdf:Description>
   <rdf:Description rdf:about="https://veerla-ramrao.ai/ontology/geography">
@@ -1903,7 +2054,9 @@
     <dcterms:creator>Generated for Venkat Ram Rao</dcterms:creator>
     <dcterms:license rdf:resource="https://creativecommons.org/licenses/by/4.0/"/>
     <dcterms:rights>Copyright 2026 Veerla Venkata Ram Rao. Licensed under CC BY 4.0.</dcterms:rights>
-    <owl:versionInfo>0.1.0</owl:versionInfo>
+    <dcterms:source>Country names, ISO 3166-1 codes and regional membership: Wikidata (https://www.wikidata.org/), retrieved 2026-12-30, CC0 1.0. The continent and region classes, and the regions Wikidata does not state, are YEGI's own.</dcterms:source>
+    <dcterms:modified>2026-12-30</dcterms:modified>
+    <owl:versionInfo>0.2.0</owl:versionInfo>
   </rdf:Description>
   <rdf:Description rdf:about="https://veerla-ramrao.ai/ontology/geography#Antarctica">
     <rdf:type rdf:resource="http://www.w3.org/2002/07/owl#Class"/>
@@ -1919,7 +2072,8 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>CD</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>COD</viaogeo:isoAlpha3>
-    <viaogeo:sourceSubregionName>Middle Africa</viaogeo:sourceSubregionName>
+    <viaogeo:wikidataItem>Q974</viaogeo:wikidataItem>
+    <viaogeo:sourceSubregionName>Central Africa</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Africa</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#CentralAfrica"/>
   </rdf:Description>
@@ -1931,7 +2085,8 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>MA</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>MAR</viaogeo:isoAlpha3>
-    <viaogeo:sourceSubregionName>Northern Africa</viaogeo:sourceSubregionName>
+    <viaogeo:wikidataItem>Q1028</viaogeo:wikidataItem>
+    <viaogeo:sourceSubregionName>North Africa</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Africa</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#NorthAfrica"/>
   </rdf:Description>
@@ -1943,7 +2098,8 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>GA</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>GAB</viaogeo:isoAlpha3>
-    <viaogeo:sourceSubregionName>Middle Africa</viaogeo:sourceSubregionName>
+    <viaogeo:wikidataItem>Q1000</viaogeo:wikidataItem>
+    <viaogeo:sourceSubregionName>Central Africa</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Africa</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#CentralAfrica"/>
   </rdf:Description>
@@ -1955,7 +2111,7 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>CC</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>CCK</viaogeo:isoAlpha3>
-    <viaogeo:sourceSubregionName>Australia and New Zealand</viaogeo:sourceSubregionName>
+    <viaogeo:wikidataItem>Q36004</viaogeo:wikidataItem>
     <viaogeo:sourceRegionName>Oceania</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#AustraliaAndNewZealand"/>
   </rdf:Description>
@@ -1967,8 +2123,9 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>CR</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>CRI</viaogeo:isoAlpha3>
+    <viaogeo:wikidataItem>Q800</viaogeo:wikidataItem>
     <viaogeo:sourceSubregionName>Central America</viaogeo:sourceSubregionName>
-    <viaogeo:sourceRegionName>Americas</viaogeo:sourceRegionName>
+    <viaogeo:sourceRegionName>North America</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#CentralAmerica"/>
   </rdf:Description>
   <rdf:Description rdf:about="https://veerla-ramrao.ai/ontology/geography#Algeria">
@@ -1979,7 +2136,8 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>DZ</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>DZA</viaogeo:isoAlpha3>
-    <viaogeo:sourceSubregionName>Northern Africa</viaogeo:sourceSubregionName>
+    <viaogeo:wikidataItem>Q262</viaogeo:wikidataItem>
+    <viaogeo:sourceSubregionName>North Africa</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Africa</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#NorthAfrica"/>
   </rdf:Description>
@@ -1991,7 +2149,8 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>JP</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>JPN</viaogeo:isoAlpha3>
-    <viaogeo:sourceSubregionName>Eastern Asia</viaogeo:sourceSubregionName>
+    <viaogeo:wikidataItem>Q17</viaogeo:wikidataItem>
+    <viaogeo:sourceSubregionName>East Asia</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Asia</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#EastAsia"/>
   </rdf:Description>
@@ -2003,8 +2162,9 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>CL</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>CHL</viaogeo:isoAlpha3>
+    <viaogeo:wikidataItem>Q298</viaogeo:wikidataItem>
     <viaogeo:sourceSubregionName>South America</viaogeo:sourceSubregionName>
-    <viaogeo:sourceRegionName>Americas</viaogeo:sourceRegionName>
+    <viaogeo:sourceRegionName>South America</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#SouthAmerica"/>
   </rdf:Description>
   <rdf:Description rdf:about="https://veerla-ramrao.ai/ontology/geography#Senegal">
@@ -2015,7 +2175,8 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>SN</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>SEN</viaogeo:isoAlpha3>
-    <viaogeo:sourceSubregionName>Western Africa</viaogeo:sourceSubregionName>
+    <viaogeo:wikidataItem>Q1041</viaogeo:wikidataItem>
+    <viaogeo:sourceSubregionName>West Africa</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Africa</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#WestAfrica"/>
   </rdf:Description>
@@ -2027,7 +2188,8 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>CV</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>CPV</viaogeo:isoAlpha3>
-    <viaogeo:sourceSubregionName>Western Africa</viaogeo:sourceSubregionName>
+    <viaogeo:wikidataItem>Q1011</viaogeo:wikidataItem>
+    <viaogeo:sourceSubregionName>West Africa</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Africa</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#WestAfrica"/>
   </rdf:Description>
@@ -2039,7 +2201,8 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>MU</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>MUS</viaogeo:isoAlpha3>
-    <viaogeo:sourceSubregionName>Eastern Africa</viaogeo:sourceSubregionName>
+    <viaogeo:wikidataItem>Q1027</viaogeo:wikidataItem>
+    <viaogeo:sourceSubregionName>East Africa</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Africa</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#EastAfrica"/>
   </rdf:Description>
@@ -2051,7 +2214,8 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>QA</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>QAT</viaogeo:isoAlpha3>
-    <viaogeo:sourceSubregionName>Western Asia</viaogeo:sourceSubregionName>
+    <viaogeo:wikidataItem>Q846</viaogeo:wikidataItem>
+    <viaogeo:sourceSubregionName>West Asia</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Asia</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#MiddleEast"/>
   </rdf:Description>
@@ -2063,7 +2227,8 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>NE</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>NER</viaogeo:isoAlpha3>
-    <viaogeo:sourceSubregionName>Western Africa</viaogeo:sourceSubregionName>
+    <viaogeo:wikidataItem>Q1032</viaogeo:wikidataItem>
+    <viaogeo:sourceSubregionName>West Africa</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Africa</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#WestAfrica"/>
   </rdf:Description>
@@ -2080,7 +2245,8 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>UG</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>UGA</viaogeo:isoAlpha3>
-    <viaogeo:sourceSubregionName>Eastern Africa</viaogeo:sourceSubregionName>
+    <viaogeo:wikidataItem>Q1036</viaogeo:wikidataItem>
+    <viaogeo:sourceSubregionName>East Africa</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Africa</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#EastAfrica"/>
   </rdf:Description>
@@ -2099,8 +2265,9 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>BM</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>BMU</viaogeo:isoAlpha3>
+    <viaogeo:wikidataItem>Q23635</viaogeo:wikidataItem>
     <viaogeo:sourceSubregionName>Northern America</viaogeo:sourceSubregionName>
-    <viaogeo:sourceRegionName>Americas</viaogeo:sourceRegionName>
+    <viaogeo:sourceRegionName>North America</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#NorthAmerica"/>
   </rdf:Description>
   <rdf:Description rdf:about="https://veerla-ramrao.ai/ontology/geography#CentralAfricanRepublic">
@@ -2111,7 +2278,8 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>CF</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>CAF</viaogeo:isoAlpha3>
-    <viaogeo:sourceSubregionName>Middle Africa</viaogeo:sourceSubregionName>
+    <viaogeo:wikidataItem>Q929</viaogeo:wikidataItem>
+    <viaogeo:sourceSubregionName>Central Africa</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Africa</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#CentralAfrica"/>
   </rdf:Description>
@@ -2122,6 +2290,9 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>TF</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>ATF</viaogeo:isoAlpha3>
+    <viaogeo:wikidataItem>Q129003</viaogeo:wikidataItem>
+    <viaogeo:sourceRegionName>Africa</viaogeo:sourceRegionName>
+    <viaogeo:sourceRegionName>Antarctica</viaogeo:sourceRegionName>
   </rdf:Description>
   <rdf:Description rdf:about="https://veerla-ramrao.ai/ontology/geography#NorthAfrica">
     <rdf:type rdf:resource="http://www.w3.org/2002/07/owl#Class"/>
@@ -2138,6 +2309,7 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>GU</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>GUM</viaogeo:isoAlpha3>
+    <viaogeo:wikidataItem>Q16635</viaogeo:wikidataItem>
     <viaogeo:sourceSubregionName>Micronesia</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Oceania</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#Micronesia"/>
@@ -2150,7 +2322,8 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>MY</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>MYS</viaogeo:isoAlpha3>
-    <viaogeo:sourceSubregionName>South-Eastern Asia</viaogeo:sourceSubregionName>
+    <viaogeo:wikidataItem>Q833</viaogeo:wikidataItem>
+    <viaogeo:sourceSubregionName>Southeast Asia</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Asia</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#SoutheastAsia"/>
   </rdf:Description>
@@ -2162,6 +2335,7 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>SK</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>SVK</viaogeo:isoAlpha3>
+    <viaogeo:wikidataItem>Q214</viaogeo:wikidataItem>
     <viaogeo:sourceSubregionName>Eastern Europe</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Europe</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#EasternEurope"/>
@@ -2174,8 +2348,9 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>WF</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>WLF</viaogeo:isoAlpha3>
+    <viaogeo:wikidataItem>Q35555</viaogeo:wikidataItem>
     <viaogeo:sourceSubregionName>Polynesia</viaogeo:sourceSubregionName>
-    <viaogeo:sourceRegionName>Oceania</viaogeo:sourceRegionName>
+    <viaogeo:sourceRegionName>Insular Oceania</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#Polynesia"/>
   </rdf:Description>
   <rdf:Description rdf:about="https://veerla-ramrao.ai/ontology/geography#NorthKorea">
@@ -2186,7 +2361,8 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>KP</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>PRK</viaogeo:isoAlpha3>
-    <viaogeo:sourceSubregionName>Eastern Asia</viaogeo:sourceSubregionName>
+    <viaogeo:wikidataItem>Q423</viaogeo:wikidataItem>
+    <viaogeo:sourceSubregionName>East Asia</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Asia</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#EastAsia"/>
   </rdf:Description>
@@ -2204,8 +2380,9 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>PY</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>PRY</viaogeo:isoAlpha3>
+    <viaogeo:wikidataItem>Q733</viaogeo:wikidataItem>
     <viaogeo:sourceSubregionName>South America</viaogeo:sourceSubregionName>
-    <viaogeo:sourceRegionName>Americas</viaogeo:sourceRegionName>
+    <viaogeo:sourceRegionName>South America</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#SouthAmerica"/>
   </rdf:Description>
   <rdf:Description rdf:about="https://veerla-ramrao.ai/ontology/geography#Bolivia">
@@ -2216,8 +2393,9 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>BO</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>BOL</viaogeo:isoAlpha3>
+    <viaogeo:wikidataItem>Q750</viaogeo:wikidataItem>
     <viaogeo:sourceSubregionName>South America</viaogeo:sourceSubregionName>
-    <viaogeo:sourceRegionName>Americas</viaogeo:sourceRegionName>
+    <viaogeo:sourceRegionName>South America</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#SouthAmerica"/>
   </rdf:Description>
   <rdf:Description rdf:about="https://veerla-ramrao.ai/ontology/geography#Nicaragua">
@@ -2228,8 +2406,9 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>NI</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>NIC</viaogeo:isoAlpha3>
+    <viaogeo:wikidataItem>Q811</viaogeo:wikidataItem>
     <viaogeo:sourceSubregionName>Central America</viaogeo:sourceSubregionName>
-    <viaogeo:sourceRegionName>Americas</viaogeo:sourceRegionName>
+    <viaogeo:sourceRegionName>North America</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#CentralAmerica"/>
   </rdf:Description>
   <rdf:Description rdf:about="https://veerla-ramrao.ai/ontology/geography#CentralAfrica">
@@ -2247,7 +2426,8 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>MZ</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>MOZ</viaogeo:isoAlpha3>
-    <viaogeo:sourceSubregionName>Eastern Africa</viaogeo:sourceSubregionName>
+    <viaogeo:wikidataItem>Q1029</viaogeo:wikidataItem>
+    <viaogeo:sourceSubregionName>East Africa</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Africa</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#EastAfrica"/>
   </rdf:Description>
@@ -2259,6 +2439,7 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>UA</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>UKR</viaogeo:isoAlpha3>
+    <viaogeo:wikidataItem>Q212</viaogeo:wikidataItem>
     <viaogeo:sourceSubregionName>Eastern Europe</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Europe</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#EasternEurope"/>
@@ -2271,8 +2452,9 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>SV</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>SLV</viaogeo:isoAlpha3>
+    <viaogeo:wikidataItem>Q792</viaogeo:wikidataItem>
     <viaogeo:sourceSubregionName>Central America</viaogeo:sourceSubregionName>
-    <viaogeo:sourceRegionName>Americas</viaogeo:sourceRegionName>
+    <viaogeo:sourceRegionName>North America</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#CentralAmerica"/>
   </rdf:Description>
   <rdf:Description rdf:about="https://veerla-ramrao.ai/ontology/geography#Canada">
@@ -2283,8 +2465,9 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>CA</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>CAN</viaogeo:isoAlpha3>
+    <viaogeo:wikidataItem>Q16</viaogeo:wikidataItem>
     <viaogeo:sourceSubregionName>Northern America</viaogeo:sourceSubregionName>
-    <viaogeo:sourceRegionName>Americas</viaogeo:sourceRegionName>
+    <viaogeo:sourceRegionName>North America</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#NorthAmerica"/>
   </rdf:Description>
   <rdf:Description rdf:about="https://veerla-ramrao.ai/ontology/geography#Croatia">
@@ -2295,6 +2478,7 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>HR</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>HRV</viaogeo:isoAlpha3>
+    <viaogeo:wikidataItem>Q224</viaogeo:wikidataItem>
     <viaogeo:sourceSubregionName>Southern Europe</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Europe</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#SouthernEurope"/>
@@ -2307,6 +2491,7 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>SM</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>SMR</viaogeo:isoAlpha3>
+    <viaogeo:wikidataItem>Q238</viaogeo:wikidataItem>
     <viaogeo:sourceSubregionName>Southern Europe</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Europe</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#SouthernEurope"/>
@@ -2319,6 +2504,7 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>TO</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>TON</viaogeo:isoAlpha3>
+    <viaogeo:wikidataItem>Q678</viaogeo:wikidataItem>
     <viaogeo:sourceSubregionName>Polynesia</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Oceania</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#Polynesia"/>
@@ -2331,21 +2517,23 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>AM</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>ARM</viaogeo:isoAlpha3>
-    <viaogeo:sourceSubregionName>Western Asia</viaogeo:sourceSubregionName>
+    <viaogeo:wikidataItem>Q399</viaogeo:wikidataItem>
+    <viaogeo:sourceSubregionName>West Asia</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Asia</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#MiddleEast"/>
   </rdf:Description>
   <rdf:Description rdf:about="https://veerla-ramrao.ai/ontology/geography#SouthSudan">
     <rdf:type rdf:resource="http://www.w3.org/2002/07/owl#Class"/>
     <rdfs:subClassOf rdf:resource="https://veerla-ramrao.ai/ontology/geography#Country"/>
-    <rdfs:subClassOf rdf:resource="https://veerla-ramrao.ai/ontology/geography#CentralAfrica"/>
+    <rdfs:subClassOf rdf:resource="https://veerla-ramrao.ai/ontology/geography#EastAfrica"/>
     <rdfs:label>South Sudan</rdfs:label>
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>SS</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>SSD</viaogeo:isoAlpha3>
-    <viaogeo:sourceSubregionName>Middle Africa</viaogeo:sourceSubregionName>
+    <viaogeo:wikidataItem>Q958</viaogeo:wikidataItem>
+    <viaogeo:sourceSubregionName>East Africa</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Africa</viaogeo:sourceRegionName>
-    <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#CentralAfrica"/>
+    <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#EastAfrica"/>
   </rdf:Description>
   <rdf:Description rdf:about="https://veerla-ramrao.ai/ontology/geography#Turkmenistan">
     <rdf:type rdf:resource="http://www.w3.org/2002/07/owl#Class"/>
@@ -2355,6 +2543,7 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>TM</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>TKM</viaogeo:isoAlpha3>
+    <viaogeo:wikidataItem>Q874</viaogeo:wikidataItem>
     <viaogeo:sourceSubregionName>Central Asia</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Asia</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#CentralAsia"/>
@@ -2373,7 +2562,8 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>MO</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>MAC</viaogeo:isoAlpha3>
-    <viaogeo:sourceSubregionName>Eastern Asia</viaogeo:sourceSubregionName>
+    <viaogeo:wikidataItem>Q14773</viaogeo:wikidataItem>
+    <viaogeo:sourceSubregionName>East Asia</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Asia</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#EastAsia"/>
   </rdf:Description>
@@ -2385,6 +2575,7 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>PT</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>PRT</viaogeo:isoAlpha3>
+    <viaogeo:wikidataItem>Q45</viaogeo:wikidataItem>
     <viaogeo:sourceSubregionName>Southern Europe</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Europe</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#SouthernEurope"/>
@@ -2397,8 +2588,9 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>PR</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>PRI</viaogeo:isoAlpha3>
+    <viaogeo:wikidataItem>Q1183</viaogeo:wikidataItem>
     <viaogeo:sourceSubregionName>Caribbean</viaogeo:sourceSubregionName>
-    <viaogeo:sourceRegionName>Americas</viaogeo:sourceRegionName>
+    <viaogeo:sourceRegionName>North America</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#Caribbean"/>
   </rdf:Description>
   <rdf:Description rdf:about="https://veerla-ramrao.ai/ontology/geography#NorthAmerica">
@@ -2416,6 +2608,7 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>CZ</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>CZE</viaogeo:isoAlpha3>
+    <viaogeo:wikidataItem>Q213</viaogeo:wikidataItem>
     <viaogeo:sourceSubregionName>Eastern Europe</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Europe</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#EasternEurope"/>
@@ -2428,7 +2621,8 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>IR</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>IRN</viaogeo:isoAlpha3>
-    <viaogeo:sourceSubregionName>Middle East</viaogeo:sourceSubregionName>
+    <viaogeo:wikidataItem>Q794</viaogeo:wikidataItem>
+    <viaogeo:sourceSubregionName>West Asia</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Asia</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#MiddleEast"/>
   </rdf:Description>
@@ -2440,8 +2634,9 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>HT</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>HTI</viaogeo:isoAlpha3>
+    <viaogeo:wikidataItem>Q790</viaogeo:wikidataItem>
     <viaogeo:sourceSubregionName>Caribbean</viaogeo:sourceSubregionName>
-    <viaogeo:sourceRegionName>Americas</viaogeo:sourceRegionName>
+    <viaogeo:sourceRegionName>North America</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#Caribbean"/>
   </rdf:Description>
   <rdf:Description rdf:about="https://veerla-ramrao.ai/ontology/geography#sourceRegionName">
@@ -2456,7 +2651,7 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>GI</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>GIB</viaogeo:isoAlpha3>
-    <viaogeo:sourceSubregionName>Southern Europe</viaogeo:sourceSubregionName>
+    <viaogeo:wikidataItem>Q1410</viaogeo:wikidataItem>
     <viaogeo:sourceRegionName>Europe</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#SouthernEurope"/>
   </rdf:Description>
@@ -2468,8 +2663,9 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>US</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>USA</viaogeo:isoAlpha3>
+    <viaogeo:wikidataItem>Q30</viaogeo:wikidataItem>
     <viaogeo:sourceSubregionName>Northern America</viaogeo:sourceSubregionName>
-    <viaogeo:sourceRegionName>Americas</viaogeo:sourceRegionName>
+    <viaogeo:sourceRegionName>North America</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#NorthAmerica"/>
   </rdf:Description>
   <rdf:Description rdf:about="https://veerla-ramrao.ai/ontology/geography#SouthAsia">
@@ -2487,7 +2683,8 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>SY</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>SYR</viaogeo:isoAlpha3>
-    <viaogeo:sourceSubregionName>Western Asia</viaogeo:sourceSubregionName>
+    <viaogeo:wikidataItem>Q858</viaogeo:wikidataItem>
+    <viaogeo:sourceSubregionName>West Asia</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Asia</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#MiddleEast"/>
   </rdf:Description>
@@ -2499,8 +2696,9 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>BB</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>BRB</viaogeo:isoAlpha3>
+    <viaogeo:wikidataItem>Q244</viaogeo:wikidataItem>
     <viaogeo:sourceSubregionName>Caribbean</viaogeo:sourceSubregionName>
-    <viaogeo:sourceRegionName>Americas</viaogeo:sourceRegionName>
+    <viaogeo:sourceRegionName>North America</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#Caribbean"/>
   </rdf:Description>
   <rdf:Description rdf:about="https://veerla-ramrao.ai/ontology/geography#AustraliaAndNewZealand">
@@ -2525,7 +2723,8 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>MV</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>MDV</viaogeo:isoAlpha3>
-    <viaogeo:sourceSubregionName>Southern Asia</viaogeo:sourceSubregionName>
+    <viaogeo:wikidataItem>Q826</viaogeo:wikidataItem>
+    <viaogeo:sourceSubregionName>South Asia</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Asia</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#SouthAsia"/>
   </rdf:Description>
@@ -2537,6 +2736,7 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>BG</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>BGR</viaogeo:isoAlpha3>
+    <viaogeo:wikidataItem>Q219</viaogeo:wikidataItem>
     <viaogeo:sourceSubregionName>Eastern Europe</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Europe</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#EasternEurope"/>
@@ -2549,7 +2749,8 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>TW</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>TWN</viaogeo:isoAlpha3>
-    <viaogeo:sourceSubregionName>Eastern Asia</viaogeo:sourceSubregionName>
+    <viaogeo:wikidataItem>Q865</viaogeo:wikidataItem>
+    <viaogeo:sourceSubregionName>East Asia</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Asia</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#EastAsia"/>
   </rdf:Description>
@@ -2568,7 +2769,8 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>TN</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>TUN</viaogeo:isoAlpha3>
-    <viaogeo:sourceSubregionName>Northern Africa</viaogeo:sourceSubregionName>
+    <viaogeo:wikidataItem>Q948</viaogeo:wikidataItem>
+    <viaogeo:sourceSubregionName>North Africa</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Africa</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#NorthAfrica"/>
   </rdf:Description>
@@ -2580,8 +2782,9 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>TK</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>TKL</viaogeo:isoAlpha3>
+    <viaogeo:wikidataItem>Q36823</viaogeo:wikidataItem>
     <viaogeo:sourceSubregionName>Polynesia</viaogeo:sourceSubregionName>
-    <viaogeo:sourceRegionName>Oceania</viaogeo:sourceRegionName>
+    <viaogeo:sourceRegionName>Insular Oceania</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#Polynesia"/>
   </rdf:Description>
   <rdf:Description rdf:about="https://veerla-ramrao.ai/ontology/geography#GazaStrip">
@@ -2598,8 +2801,9 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>FK</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>FLK</viaogeo:isoAlpha3>
+    <viaogeo:wikidataItem>Q9648</viaogeo:wikidataItem>
     <viaogeo:sourceSubregionName>South America</viaogeo:sourceSubregionName>
-    <viaogeo:sourceRegionName>Americas</viaogeo:sourceRegionName>
+    <viaogeo:sourceRegionName>South America</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#SouthAmerica"/>
   </rdf:Description>
   <rdf:Description rdf:about="https://veerla-ramrao.ai/ontology/geography#Namibia">
@@ -2610,6 +2814,7 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>NA</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>NAM</viaogeo:isoAlpha3>
+    <viaogeo:wikidataItem>Q1030</viaogeo:wikidataItem>
     <viaogeo:sourceSubregionName>Southern Africa</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Africa</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#SouthernAfrica"/>
@@ -2628,7 +2833,8 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>TL</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>TLS</viaogeo:isoAlpha3>
-    <viaogeo:sourceSubregionName>South-Eastern Asia</viaogeo:sourceSubregionName>
+    <viaogeo:wikidataItem>Q574</viaogeo:wikidataItem>
+    <viaogeo:sourceSubregionName>Southeast Asia</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Asia</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#SoutheastAsia"/>
   </rdf:Description>
@@ -2640,7 +2846,8 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>BN</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>BRN</viaogeo:isoAlpha3>
-    <viaogeo:sourceSubregionName>South-Eastern Asia</viaogeo:sourceSubregionName>
+    <viaogeo:wikidataItem>Q921</viaogeo:wikidataItem>
+    <viaogeo:sourceSubregionName>Southeast Asia</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Asia</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#SoutheastAsia"/>
   </rdf:Description>
@@ -2652,7 +2859,8 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>MN</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>MNG</viaogeo:isoAlpha3>
-    <viaogeo:sourceSubregionName>Eastern Asia</viaogeo:sourceSubregionName>
+    <viaogeo:wikidataItem>Q711</viaogeo:wikidataItem>
+    <viaogeo:sourceSubregionName>East Asia</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Asia</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#EastAsia"/>
   </rdf:Description>
@@ -2664,8 +2872,9 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>UY</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>URY</viaogeo:isoAlpha3>
+    <viaogeo:wikidataItem>Q77</viaogeo:wikidataItem>
     <viaogeo:sourceSubregionName>South America</viaogeo:sourceSubregionName>
-    <viaogeo:sourceRegionName>Americas</viaogeo:sourceRegionName>
+    <viaogeo:sourceRegionName>South America</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#SouthAmerica"/>
   </rdf:Description>
   <rdf:Description rdf:about="https://veerla-ramrao.ai/ontology/geography#Uzbekistan">
@@ -2676,6 +2885,7 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>UZ</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>UZB</viaogeo:isoAlpha3>
+    <viaogeo:wikidataItem>Q265</viaogeo:wikidataItem>
     <viaogeo:sourceSubregionName>Central Asia</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Asia</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#CentralAsia"/>
@@ -2688,6 +2898,7 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>MD</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>MDA</viaogeo:isoAlpha3>
+    <viaogeo:wikidataItem>Q217</viaogeo:wikidataItem>
     <viaogeo:sourceSubregionName>Eastern Europe</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Europe</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#EasternEurope"/>
@@ -2700,7 +2911,8 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>RE</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>REU</viaogeo:isoAlpha3>
-    <viaogeo:sourceSubregionName>Eastern Africa</viaogeo:sourceSubregionName>
+    <viaogeo:wikidataItem>Q17070</viaogeo:wikidataItem>
+    <viaogeo:sourceSubregionName>East Africa</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Africa</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#EastAfrica"/>
   </rdf:Description>
@@ -2712,7 +2924,7 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>CH</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>CHE</viaogeo:isoAlpha3>
-    <viaogeo:sourceSubregionName>Western Europe</viaogeo:sourceSubregionName>
+    <viaogeo:wikidataItem>Q39</viaogeo:wikidataItem>
     <viaogeo:sourceRegionName>Europe</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#WesternEurope"/>
   </rdf:Description>
@@ -2731,6 +2943,7 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>AL</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>ALB</viaogeo:isoAlpha3>
+    <viaogeo:wikidataItem>Q222</viaogeo:wikidataItem>
     <viaogeo:sourceSubregionName>Southern Europe</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Europe</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#SouthernEurope"/>
@@ -2749,8 +2962,9 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>VE</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>VEN</viaogeo:isoAlpha3>
+    <viaogeo:wikidataItem>Q717</viaogeo:wikidataItem>
     <viaogeo:sourceSubregionName>South America</viaogeo:sourceSubregionName>
-    <viaogeo:sourceRegionName>Americas</viaogeo:sourceRegionName>
+    <viaogeo:sourceRegionName>South America</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#SouthAmerica"/>
   </rdf:Description>
   <rdf:Description rdf:about="https://veerla-ramrao.ai/ontology/geography#HeardIslandAndMcDonaldIslands">
@@ -2760,6 +2974,8 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>HM</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>HMD</viaogeo:isoAlpha3>
+    <viaogeo:wikidataItem>Q131198</viaogeo:wikidataItem>
+    <viaogeo:sourceRegionName>Antarctica</viaogeo:sourceRegionName>
   </rdf:Description>
   <rdf:Description rdf:about="https://veerla-ramrao.ai/ontology/geography#NorthernEurope">
     <rdf:type rdf:resource="http://www.w3.org/2002/07/owl#Class"/>
@@ -2776,7 +2992,7 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>IO</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>IOT</viaogeo:isoAlpha3>
-    <viaogeo:sourceSubregionName>Eastern Africa</viaogeo:sourceSubregionName>
+    <viaogeo:wikidataItem>Q43448</viaogeo:wikidataItem>
     <viaogeo:sourceRegionName>Africa</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#EastAfrica"/>
   </rdf:Description>
@@ -2793,8 +3009,9 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>GE</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>GEO</viaogeo:isoAlpha3>
-    <viaogeo:sourceSubregionName>Western Asia</viaogeo:sourceSubregionName>
-    <viaogeo:sourceRegionName>Asia</viaogeo:sourceRegionName>
+    <viaogeo:wikidataItem>Q230</viaogeo:wikidataItem>
+    <viaogeo:sourceSubregionName>West Asia</viaogeo:sourceSubregionName>
+    <viaogeo:sourceRegionName>Europe</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#MiddleEast"/>
   </rdf:Description>
   <rdf:Description rdf:about="https://veerla-ramrao.ai/ontology/geography#Africa">
@@ -2810,6 +3027,7 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>NO</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>NOR</viaogeo:isoAlpha3>
+    <viaogeo:wikidataItem>Q20</viaogeo:wikidataItem>
     <viaogeo:sourceSubregionName>Northern Europe</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Europe</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#NorthernEurope"/>
@@ -2822,7 +3040,8 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>SH</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>SHN</viaogeo:isoAlpha3>
-    <viaogeo:sourceSubregionName>Western Africa</viaogeo:sourceSubregionName>
+    <viaogeo:wikidataItem>Q192184</viaogeo:wikidataItem>
+    <viaogeo:sourceSubregionName>West Africa</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Africa</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#WestAfrica"/>
   </rdf:Description>
@@ -2834,7 +3053,8 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>SG</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>SGP</viaogeo:isoAlpha3>
-    <viaogeo:sourceSubregionName>South-Eastern Asia</viaogeo:sourceSubregionName>
+    <viaogeo:wikidataItem>Q334</viaogeo:wikidataItem>
+    <viaogeo:sourceSubregionName>Southeast Asia</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Asia</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#SoutheastAsia"/>
   </rdf:Description>
@@ -2846,6 +3066,7 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>JE</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>JEY</viaogeo:isoAlpha3>
+    <viaogeo:wikidataItem>Q785</viaogeo:wikidataItem>
     <viaogeo:sourceSubregionName>Northern Europe</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Europe</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#NorthernEurope"/>
@@ -2858,6 +3079,7 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>IM</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>IMN</viaogeo:isoAlpha3>
+    <viaogeo:wikidataItem>Q9676</viaogeo:wikidataItem>
     <viaogeo:sourceSubregionName>Northern Europe</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Europe</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#NorthernEurope"/>
@@ -2870,7 +3092,8 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>ZM</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>ZMB</viaogeo:isoAlpha3>
-    <viaogeo:sourceSubregionName>Eastern Africa</viaogeo:sourceSubregionName>
+    <viaogeo:wikidataItem>Q953</viaogeo:wikidataItem>
+    <viaogeo:sourceSubregionName>East Africa</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Africa</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#EastAfrica"/>
   </rdf:Description>
@@ -2894,7 +3117,8 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>SL</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>SLE</viaogeo:isoAlpha3>
-    <viaogeo:sourceSubregionName>Western Africa</viaogeo:sourceSubregionName>
+    <viaogeo:wikidataItem>Q1044</viaogeo:wikidataItem>
+    <viaogeo:sourceSubregionName>West Africa</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Africa</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#WestAfrica"/>
   </rdf:Description>
@@ -2906,8 +3130,9 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>AI</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>AIA</viaogeo:isoAlpha3>
+    <viaogeo:wikidataItem>Q25228</viaogeo:wikidataItem>
     <viaogeo:sourceSubregionName>Caribbean</viaogeo:sourceSubregionName>
-    <viaogeo:sourceRegionName>Americas</viaogeo:sourceRegionName>
+    <viaogeo:sourceRegionName>North America</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#Caribbean"/>
   </rdf:Description>
   <rdf:Description rdf:about="https://veerla-ramrao.ai/ontology/geography#SouthernEurope">
@@ -2931,8 +3156,9 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>CU</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>CUB</viaogeo:isoAlpha3>
+    <viaogeo:wikidataItem>Q241</viaogeo:wikidataItem>
     <viaogeo:sourceSubregionName>Caribbean</viaogeo:sourceSubregionName>
-    <viaogeo:sourceRegionName>Americas</viaogeo:sourceRegionName>
+    <viaogeo:sourceRegionName>North America</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#Caribbean"/>
   </rdf:Description>
   <rdf:Description rdf:about="https://veerla-ramrao.ai/ontology/geography#hasPart">
@@ -2949,8 +3175,9 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>AS</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>ASM</viaogeo:isoAlpha3>
+    <viaogeo:wikidataItem>Q16641</viaogeo:wikidataItem>
     <viaogeo:sourceSubregionName>Polynesia</viaogeo:sourceSubregionName>
-    <viaogeo:sourceRegionName>Oceania</viaogeo:sourceRegionName>
+    <viaogeo:sourceRegionName>Insular Oceania</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#Polynesia"/>
   </rdf:Description>
   <rdf:Description rdf:about="https://veerla-ramrao.ai/ontology/geography#Peru">
@@ -2961,8 +3188,9 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>PE</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>PER</viaogeo:isoAlpha3>
+    <viaogeo:wikidataItem>Q419</viaogeo:wikidataItem>
     <viaogeo:sourceSubregionName>South America</viaogeo:sourceSubregionName>
-    <viaogeo:sourceRegionName>Americas</viaogeo:sourceRegionName>
+    <viaogeo:sourceRegionName>South America</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#SouthAmerica"/>
   </rdf:Description>
   <rdf:Description rdf:about="https://veerla-ramrao.ai/ontology/geography#SaudiArabia">
@@ -2973,7 +3201,8 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>SA</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>SAU</viaogeo:isoAlpha3>
-    <viaogeo:sourceSubregionName>Western Asia</viaogeo:sourceSubregionName>
+    <viaogeo:wikidataItem>Q851</viaogeo:wikidataItem>
+    <viaogeo:sourceSubregionName>West Asia</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Asia</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#MiddleEast"/>
   </rdf:Description>
@@ -2985,6 +3214,7 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>RO</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>ROU</viaogeo:isoAlpha3>
+    <viaogeo:wikidataItem>Q218</viaogeo:wikidataItem>
     <viaogeo:sourceSubregionName>Eastern Europe</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Europe</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#EasternEurope"/>
@@ -2997,6 +3227,7 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>PL</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>POL</viaogeo:isoAlpha3>
+    <viaogeo:wikidataItem>Q36</viaogeo:wikidataItem>
     <viaogeo:sourceSubregionName>Eastern Europe</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Europe</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#EasternEurope"/>
@@ -3009,6 +3240,7 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>MC</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>MCO</viaogeo:isoAlpha3>
+    <viaogeo:wikidataItem>Q235</viaogeo:wikidataItem>
     <viaogeo:sourceSubregionName>Western Europe</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Europe</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#WesternEurope"/>
@@ -3021,7 +3253,8 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>SC</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>SYC</viaogeo:isoAlpha3>
-    <viaogeo:sourceSubregionName>Eastern Africa</viaogeo:sourceSubregionName>
+    <viaogeo:wikidataItem>Q1042</viaogeo:wikidataItem>
+    <viaogeo:sourceSubregionName>East Africa</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Africa</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#EastAfrica"/>
   </rdf:Description>
@@ -3038,8 +3271,9 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>JM</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>JAM</viaogeo:isoAlpha3>
+    <viaogeo:wikidataItem>Q766</viaogeo:wikidataItem>
     <viaogeo:sourceSubregionName>Caribbean</viaogeo:sourceSubregionName>
-    <viaogeo:sourceRegionName>Americas</viaogeo:sourceRegionName>
+    <viaogeo:sourceRegionName>North America</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#Caribbean"/>
   </rdf:Description>
   <rdf:Description rdf:about="https://veerla-ramrao.ai/ontology/geography#Country">
@@ -3056,6 +3290,7 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>BE</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>BEL</viaogeo:isoAlpha3>
+    <viaogeo:wikidataItem>Q31</viaogeo:wikidataItem>
     <viaogeo:sourceSubregionName>Western Europe</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Europe</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#WesternEurope"/>
@@ -3082,6 +3317,7 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>ES</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>ESP</viaogeo:isoAlpha3>
+    <viaogeo:wikidataItem>Q29</viaogeo:wikidataItem>
     <viaogeo:sourceSubregionName>Southern Europe</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Europe</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#SouthernEurope"/>
@@ -3128,7 +3364,8 @@
     <rdfs:comment>Country/country-like geography class. Document-parsed mentions of this geography can be instantiated as members of this class.</rdfs:comment>
     <viaogeo:isoAlpha2>TZ</viaogeo:isoAlpha2>
     <viaogeo:isoAlpha3>TZA</viaogeo:isoAlpha3>
-    <viaogeo:sourceSubregionName>Eastern Africa</viaogeo:sourceSubregionName>
+    <viaogeo:wikidataItem>Q924</viaogeo:wikidataItem>
+    <viaogeo:sourceSubregionName>East Africa</viaogeo:sourceSubregionName>
     <viaogeo:sourceRegionName>Africa</viaogeo:sourceRegionName>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#EastAfrica"/>
   </rdf:Description>
@@ -3165,5 +3402,9 @@
     <rdfs:subClassOf rdf:resource="https://veerla-ramrao.ai/ontology/geography#Africa"/>
     <viaogeo:partOfClass rdf:resource="https://veerla-ramrao.ai/ontology/geography#Africa"/>
     <rdfs:label>West Africa</rdfs:label>
+  </rdf:Description>
+  <rdf:Description rdf:about="https://veerla-ramrao.ai/ontology/geography#wikidataItem">
+    <rdf:type rdf:resource="http://www.w3.org/2002/07/owl#AnnotationProperty"/>
+    <rdfs:label>Wikidata item</rdfs:label>
   </rdf:Description>
 </rdf:RDF>

@@ -252,3 +252,16 @@ class _Ledger:
 
 
 _ledger = _Ledger()
+
+
+async def models_used() -> dict[str, list[str]]:
+    """Model -> the tasks it was asked for in this run, from the ledger: every
+    request sent, also one without a complete reply, but not one the provider
+    refused. Empty outside a run."""
+    if not (run := os.environ.get("YEGI_BUDGET_RUN")):
+        return {}
+    out: dict[str, list[str]] = {}
+    for r in await _ledger.ask("SELECT DISTINCT model, task FROM control.charges WHERE run_id = :r "
+                               "AND state <> 'released' ORDER BY model, task", {"r": run}):
+        out.setdefault(r["model"], []).append(r["task"])
+    return out

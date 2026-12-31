@@ -103,6 +103,18 @@ tasks:
     max_tokens: 16384
     response_format: json_object
 
+  # Prebuilt ontology builds only (`ingest start --build-prebuilt`): a short general
+  # definition for each kept class, from its name and its parent's name alone (never
+  # a passage of the documents, so nothing is copied). Shipped text: a synthesis model.
+  class_definition_writer:
+    provider: openai
+    model: gpt-6.1-terra
+    reasoning_effort: none
+    timeout: 600
+    temperature: 0.0
+    max_tokens: 8192
+    response_format: json_object
+
   # RECOMMENDATION: use gpt-4.1 for summarization, not gpt-4o-mini. Mini ignores
   # the "preserve entities/lists/numbers, keep 20-50%" instructions and
   # over-compresses to ~5% of the source, which starves downstream entity/
@@ -708,7 +720,7 @@ tasks:
   # Source-ontology duplicates (prune-expand / expand-only / build): pairs of
   # EXISTING classes from different ontologies with the same name or close
   # embeddings -> equivalent (owl:equivalentClass + primary) / subclass
-  # (rdfs:subClassOf) / overlap / different. Decisions are disk-cached per pair.
+  # (rdfs:subClassOf) / siblings / related / unrelated. Decisions are disk-cached per pair.
   # Same model as class_synonym_judge; on by default (--no-source-class-relations
   # skips the pass). ~10-300 pairs per merge -> cents.
   source_class_relation_judge:

@@ -802,7 +802,7 @@ def _salvage_class_proposal(text: str, chunk: TextChunk) -> dict[str, Any] | Non
 #
 # Even with the prompt's "HARD RULE" telling the LLM to emit specific named
 # entities as INSTANCES rather than CLASSES, occasional leaks happen at
-# gpt-4.1 — proper-noun company names ("BYD Company Ltd."), country names
+# gpt-4.1 — proper-noun company names ("NVX Company Ltd."), country names
 # ("Myanmar"), and document titles ("Sovereign Risk Tracker") show up
 # under MATCH NOT FOUND. The post-filter catches those by label signature
 # and demotes them to MATCH NOT FOUND INSTANCES so downstream entity
@@ -1687,12 +1687,88 @@ def _split_dedup_batch(batch: dict[str, Any]) -> list[dict[str, Any]]:
     return [left, right]
 
 
+_OMITTED_BATCH = 20      # left-out classes per request of the second look
+_OMITTED_NEIGHBOURS = 4  # accepted classes shown for each of them
+
+
+async def _merge_omitted(router: LLMRouter, proposed: dict[str, Any], merged: dict[str, Any],
+                         existing: set[str], sem: asyncio.Semaphore) -> dict[str, str]:
+    """{left-out class label: label of the class it is a duplicate of}, for the
+    classes the dedup reply did not return. Never raises: without an answer the
+    classes are simply restored, as before."""
+    import numpy as np
+
+    from backend.app.services.embeddings import Embedder
+    from backend.app.services.prompts import match_dedup_omitted
+    from backend.app.services.semantic_grouping import _embed_compact
+
+    kind = "MATCH NOT FOUND"
+    kept = [e for e in merged.get(kind) or [] if isinstance(e, dict) and e.get("LABEL")]
+    seen = {_dedup_merge_key(kind, e) for e in kept} | existing
+    left: list[dict[str, Any]] = []
+    for e in proposed.get(kind) or []:
+        if isinstance(e, dict) and (k := _dedup_merge_key(kind, e)) and k not in seen:
+            seen.add(k)
+            left.append(e)
+    if not left or len(left) + len(kept) < 2:
+        return {}
+    try:
+        left = await order_by_semantic_cluster(left, render=lambda e: _cluster_text(kind, e))
+        vec = np.asarray(await _embed_compact(Embedder(), [_cluster_text(kind, e) for e in [*left, *kept]]))
+        vec = vec / np.maximum(np.linalg.norm(vec, axis=1, keepdims=True), 1e-9)
+    except Exception as exc:
+        print(f"[stage3] second look at {len(left)} left-out class(es) skipped ({type(exc).__name__}: {exc})")
+        return {}
+    known = vec[len(left):]
+    found: dict[str, str] = {}
+
+    async def ask(start: int) -> None:
+        batch = left[start:start + _OMITTED_BATCH]
+        near: list[dict[str, Any]] = []
+        if kept:
+            best = np.argsort(-(vec[start:start + len(batch)] @ known.T), axis=1)[:, :_OMITTED_NEIGHBOURS]
+            near = [kept[i] for i in dict.fromkeys(int(i) for row in best for i in row)]
+        system, user = match_dedup_omitted(batch, near)
+        try:
+            async with sem:
+                out = await router.chat("match_dedup", system=system, user=user)
+            merges = (extract_json_from_output(out.text) or {}).get("merges") or []
+        except Exception as exc:
+            print(f"[stage3] second look: a batch of {len(batch)} failed ({type(exc).__name__}: {exc}); kept as they are")
+            return
+        ids = {f"P{n}": e for n, e in enumerate(batch, 1)} | {f"K{n}": e for n, e in enumerate(near, 1)}
+        for m in merges if isinstance(merges, list) else []:
+            if not isinstance(m, dict):
+                continue
+            a, b = str(m.get("id")), str(m.get("into"))
+            if a.startswith("P") and a in ids and b in ids and a != b:
+                found[str(ids[a]["LABEL"])] = str(ids[b]["LABEL"])
+
+    await asyncio.gather(*(ask(i) for i in range(0, len(left), _OMITTED_BATCH)))
+    out: dict[str, str] = {}
+    for a in found:  # follow P -> P -> K; a loop keeps its first member
+        b, path = found[a], {a}
+        while b in found and b not in path:
+            path.add(b)
+            b = found[b]
+        if b in path:
+            b = min(path)
+        if b != a:
+            out[a] = b
+    print(f"[stage3] second look: {len(left)} class(es) left out by the dedup replies, {len(out)} merged into "
+          f"another class, {len(left) - len(out)} kept")
+    return out
+
+
 async def _dedup(
     router: LLMRouter,
     merged_results: dict[str, Any],
     concurrency: int | None = None,
+    renames: dict[str, str] | None = None,
 ) -> dict[str, Any]:
-    """Stage 3: collapse duplicate MATCH NOT FOUND across chunks.
+    """Stage 3: collapse duplicate MATCH NOT FOUND across chunks. `renames`, when
+    given, receives {proposed label: the label it was merged into} for the
+    merges the second look names (`_merge_omitted`).
 
     Batched: the whole merged set in one request crossed gpt-4.1's context
     limit at ~90-100 documents. Raises DedupFailedError if any batch fails,
@@ -1830,6 +1906,12 @@ async def _dedup(
     # can ever be typed as, which is what drove a 25% extraction abstention
     # rate downstream. Duplicates are visible and mergeable later; missing
     # classes are silent.
+    # Classes get a second look first: small batches, each left-out class beside
+    # the ones most like it, and only a merge the model names removes one.
+    into = await _merge_omitted(router, merged_results, merged, {c.lower() for c in existing_concepts}, sem)
+    if renames is not None:
+        renames.update(into)
+    gone = {_dedup_merge_key("MATCH NOT FOUND", {"LABEL": a}): b for a, b in into.items()}
     restored: dict[str, int] = {}
     for key in _DEDUP_KEYS:
         have = {
@@ -1842,6 +1924,8 @@ async def _dedup(
                 continue
             ident = _dedup_merge_key(key, entry)
             if not ident or ident in have:
+                continue
+            if key == "MATCH NOT FOUND" and ident in gone:
                 continue
             # Rule 1 still applies: never resurrect an already-existing class.
             if key == "MATCH NOT FOUND" and ident in {
@@ -1858,6 +1942,16 @@ async def _dedup(
             f"the dedup model dropped without merging them ({_detail}). A large "
             f"number here means Stage 3 is discarding rather than deduplicating."
         )
+
+    if gone:  # what named a merged class names the class it went into
+        for key, fields in (("MATCH NOT FOUND", ("PARENT_LABEL",)), ("MATCH NOT FOUND RELATIONS", ("DOMAIN", "RANGE")),
+                            ("MATCH NOT FOUND INSTANCES", ("TYPE_LABEL",))):
+            merged[key] = [{**e, **{f: gone[k] for f in fields
+                                    if (k := _dedup_merge_key("MATCH NOT FOUND", {"LABEL": e.get(f)})) in gone}}
+                           if isinstance(e, dict) else e for e in merged.get(key) or []]
+        for e in merged["MATCH NOT FOUND"]:  # never its own parent
+            if isinstance(e, dict) and e.get("PARENT_LABEL") and e["PARENT_LABEL"] == e.get("LABEL"):
+                e["PARENT_LABEL"] = "NONE"
 
     # ---- ORPHANED INSTANCE TYPES: an instance typed to a class that does
     # not exist ----
@@ -2198,11 +2292,11 @@ def _is_suspicious(
     if weak:
         return True
     # Eponymous: this label was ALSO minted as an individual. Measured on a
-    # utility 10-K, 29 of 393 new classes were like this -- `PacifiCorp`,
+    # utility 10-K, 29 of 393 new classes were like this -- `Cascorp`,
     # `MidAmericanEnergy`, `SierraPacific`, and the states `Utah`, `Oregon`,
     # `California`. Extraction then typed each one to its own eponymous class,
     # so `AESO` the class had exactly one member: AESO. A shape rule cannot
-    # see this (nothing about "PacifiCorp" looks wrong in isolation) -- only
+    # see this (nothing about "Cascorp" looks wrong in isolation) -- only
     # the coincidence with the instance list can.
     if instance_labels:
         if re.sub(r"[^a-z0-9]", "", label.lower()) in instance_labels:
@@ -3768,7 +3862,14 @@ async def _run_llm_stages(
                 deduped = await _pairwise_stage3(router, merged, loaded_ontology, audit_path)
     if deduped is None:                      # echo dedup: every other preset, or the fallback
         with timer.stage("stage3-dedup"):
-            deduped = await _dedup(router, merged, dedup_concurrency)
+            renames: dict[str, str] = {}
+            deduped = await _dedup(router, merged, dedup_concurrency, renames)
+            if renames:  # a prebuilt build counts a class's companies over these (prebuilt/support.py)
+                from backend.app.core.files import atomic_write_json
+                from backend.app.services.ontology_build_store import fold_key
+
+                atomic_write_json(audit_path.parent / "proposal_renames.json",
+                                  {fold_key(a): b for a, b in sorted(renames.items()) if fold_key(a) != fold_key(b)})
     _apply_adverse_event_taxonomy(deduped, router, loaded_ontology, "after dedup")
     # Canonical-label coercion: replace free-text "Person" / "Organization"
     # / "Role" / "Post" PARENT_LABELs and TYPE_LABELs with the actual FOAF/
@@ -4025,6 +4126,12 @@ async def _pairwise_stage3(router: Any, merged: dict[str, Any] | None, loaded_on
     out_classes = [{"LABEL": r["label"], "DESCRIPTION": r.get("description") or "",
                     "PARENT_LABEL": fix(parent_of(r))} for r in kept]
     del kept
+    from backend.app.core.files import atomic_write_json
+
+    # Which proposed spelling ended where: a prebuilt-ontology build counts the
+    # companies behind a class over every proposal merged into it (prebuilt/support.py).
+    atomic_write_json(audit_path.parent / "proposal_renames.json",
+                       {k: fix(v) for k, v in sorted(rename.items())})
 
     # Relations, instances and matches, folded as they stream in: memory is
     # the deduplicated output, not the input.
@@ -4443,6 +4550,9 @@ async def _run(
             json.dumps(scr_report, indent=2), encoding="utf-8"
         )
         _append_audit(audit_path, -1, "source_class_relations", None, scr_report["counts"])
+        from backend.app.services import supervised
+
+        supervised.report(source_class_relations=scr_report["counts"])  # the run page shows what the cap dropped
         if source_class_relations_report:
             print(
                 f"\n[{operation}] REPORT ONLY -- no ontology was built.\n"
