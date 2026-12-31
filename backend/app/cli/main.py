@@ -556,7 +556,7 @@ def _add_source_class_relation_flags(p: argparse.ArgumentParser) -> None:
             "DIFFERENT source ontologies that look alike (same name, or close "
             "embeddings) are judged by an LLM: equivalent -> owl:equivalentClass "
             "with one PRIMARY (veerla-ramrao.ai > core ontology > domain); "
-            "narrower -> rdfs:subClassOf; overlapping/different -> left alone."
+            "narrower -> rdfs:subClassOf; siblings, related or unrelated -> left alone."
         ),
     )
     p.add_argument(

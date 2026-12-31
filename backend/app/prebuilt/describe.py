@@ -17,10 +17,10 @@ TASK = "class_definition_writer"
 BATCH = 40
 
 SYSTEM = (
-    "You write short, general definitions for classes of a financial-reporting ontology. "
+    "You write short, general definitions for classes of an ontology. "
     "For each class you get only its name and its parent class's name. Write one or two plain sentences "
     "that say what the class is, in general terms, in your own words. Do not name any company, person, "
-    "product, place or year. Do not quote accounting standards or taxonomies. Write in English. "
+    "product, place or year. Do not quote published standards or taxonomies. Write in English. "
     'Answer with one JSON object: {"results": [{"id": "<the id given>", "description": "<text>"}, ...]} '
     "with one entry per class, in the order given."
 )
@@ -62,12 +62,11 @@ async def write(router: Any, items: list[dict[str, str]], avoid: dict[str, str] 
 
 
 SYNONYMS = (
-    "You are given the classes of a financial-reporting ontology, each with its parent class. Find the groups "
-    "of classes that are the SAME concept under different names, so that a filing could use either name for "
-    "exactly the same thing (audit firm / accounting firm). Do not group a class with a narrower or broader "
-    "one (lease / short-term lease), an asset with a liability, an amount with the event or process that "
-    "causes it, a balance with an expense, or two items a financial statement reports separately. When in "
-    "doubt, leave them apart. Most classes have no synonym. "
+    "You are given classes of an ontology, each with its parent class. Find the groups "
+    "of classes that are the SAME concept under different names, so that a document could use either name for "
+    "exactly the same thing. Do not group a class with a narrower or broader one, two kinds of one parent, the "
+    "two sides of one exchange, a quantity with the event or process that causes it, or two things that are "
+    "listed or reported separately. When in doubt, leave them apart. Most classes have no synonym. "
     'Answer with one JSON object: {"groups": [[<number>, <number>], ...]}, and {"groups": []} when there are none.'
 )
 

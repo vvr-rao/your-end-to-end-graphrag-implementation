@@ -17,9 +17,10 @@ This pass, run once on the loaded ontology before Stage 1:
   2. DECLARED -- pairs the sources already link with owl:equivalentClass are
      equivalent without asking anyone.
   3. JUDGE -- the rest go to the `source_class_relation_judge` task, which
-     answers equivalent / a_subclass_of_b / b_subclass_of_a / overlap /
-     different. Decisions are disk-cached per pair (+ model), so re-runs on
-     the same merge cost nothing.
+     answers equivalent / a_subclass_of_b / b_subclass_of_a / siblings (two
+     kinds of one named parent) / related (connected, not a kind of) /
+     unrelated. Decisions are disk-cached per pair (+ model + the rule asked),
+     so re-runs on the same merge cost nothing.
   4. APPLY --
        equivalent -> reciprocal owl:equivalentClass; every group member gets
                      `primary_class_iri`. Primary order: IRI under
@@ -28,7 +29,8 @@ This pass, run once on the loaded ontology before Stage 1:
                      subclasses + attached properties, then IRI alphabetical.
        subclass   -> rdfs:subClassOf narrower -> broader, refused when it
                      would create a cycle or contradict owl:disjointWith.
-       overlap / different -> nothing (both kept, unlinked).
+       siblings / related / unrelated -> nothing (both kept, unlinked; the
+                     reason and a sibling pair's common parent are reported).
 
 Nothing is deleted: both classes stay, so the merge remains lossless. Stage 2
 menus, the label index, prune, entity extraction and retrieval consult
@@ -36,6 +38,7 @@ menus, the label index, prune, entity extraction and retrieval consult
 """
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import re
@@ -63,7 +66,7 @@ DEFAULT_CORE_PRIORITY: tuple[str, ...] = (
 )
 
 SKOS_DEFINITION = "http://www.w3.org/2004/02/skos/core#definition"
-RELATIONS = ("equivalent", "a_subclass_of_b", "b_subclass_of_a", "overlap", "different")
+RELATIONS = ("equivalent", "a_subclass_of_b", "b_subclass_of_a", "siblings", "related", "unrelated")
 
 
 # ---------------------------------------------------------------- helpers
@@ -396,19 +399,23 @@ def _judge_prompt(prompt_set: str | None):
 
 
 def _pair_payload(classes: dict[str, Any], a: str, b: str, core_priority: tuple[str, ...]) -> dict[str, Any]:
+    from backend.app.services.structured.class_names import alt_labels
+
     def side(iri: str) -> dict[str, Any]:
         rec = classes[iri]
         parents = [class_label(p, classes.get(p) or {}) for p in superclass_iris(rec) if p != OWL_THING][:4]
         files = [str(x) for x in (rec.get("sources") or [])][:2]
-        return {"label": class_label(iri, rec), "iri": iri, "desc": class_description(rec),
+        also = alt_labels(rec.get("annotations"))[:10]
+        return {"label": class_label(iri, rec), "iri": iri, "desc": class_description(rec), **({"also": also} if also else {}),
                 "parents": parents, "source": ", ".join(files) or namespace_of(iri, rec)}
     return {"a": side(a), "b": side(b)}
 
 
-def _decision_cache_path(model: str, payload: dict[str, Any]) -> Path:
+def _decision_cache_path(model: str, rule: str, payload: dict[str, Any]) -> Path:
+    """`rule`: the prompt asked. A changed rule asks again instead of reusing old verdicts."""
     from backend.app.core.config import cache_root
 
-    h = hashlib.sha256((model + "\n" + json.dumps(payload, sort_keys=True)).encode("utf-8")).hexdigest()[:32]
+    h = hashlib.sha256((model + "\n" + rule + "\n" + json.dumps(payload, sort_keys=True)).encode("utf-8")).hexdigest()[:32]
     return cache_root() / "source_class_relations" / "decisions" / f"{h}.json"
 
 
@@ -424,18 +431,20 @@ def _parse_json(text: str) -> dict[str, Any]:
 
 async def judge_pairs(router: Any, spec: dict[str, Any], classes: dict[str, Any],
                       pairs: list[tuple[str, str]], core_priority: tuple[str, ...],
-                      log: Callable[[str], None] = print) -> dict[tuple[str, str], dict[str, Any]]:
-    """{(a, b): {"relation", "reason", "cached"}} for every pair answered."""
+                      log: Callable[[str], None] = print,
+                      concurrency: int = 1) -> dict[tuple[str, str], dict[str, Any]]:
+    """{(a, b): {"relation", "reason", "common_parent" (siblings), "cached"}} for every pair answered."""
     build = _judge_prompt(spec.get("prompt_set"))
     if build is None:
         log(f"[source-classes] judge skipped: no {TASK} prompt for prompt_set={spec.get('prompt_set')!r}")
         return {}
     model = str(spec.get("model", ""))
+    rule = build([])[0]
     out: dict[tuple[str, str], dict[str, Any]] = {}
     todo: list[tuple[tuple[str, str], dict[str, Any], Path]] = []
     for a, b in pairs:
         payload = _pair_payload(classes, a, b, core_priority)
-        path = _decision_cache_path(model, payload)
+        path = _decision_cache_path(model, rule, payload)
         if path.exists():
             try:
                 rec = json.loads(path.read_text(encoding="utf-8"))
@@ -448,17 +457,20 @@ async def judge_pairs(router: Any, spec: dict[str, Any], classes: dict[str, Any]
     if out:
         log(f"[source-classes] judge cache: {len(out)} pair(s) reused")
     batch = max(1, int(spec.get("pairs_per_call", 40)))
-    for start in range(0, len(todo), batch):
-        chunk = todo[start:start + batch]
-        ask = [{"id": k, **payload} for k, (_, payload, _) in enumerate(chunk)]
-        system, user = build(ask)
+    from backend.app.services import rate_gate
+
+    sem = asyncio.Semaphore(rate_gate.at_once(max(1, concurrency)))  # each model's gate decides
+
+    async def ask(chunk: list[tuple[tuple[str, str], dict[str, Any], Path]]) -> None:
+        system, user = build([{"id": k, **payload} for k, (_, payload, _) in enumerate(chunk)])
         try:
-            res = await router.chat(TASK, system=system, user=user)
+            async with sem:
+                res = await router.chat(TASK, system=system, user=user)
             decisions = _parse_json(res.text).get("decisions") or []
         except Exception as exc:
             log(f"[source-classes] judge call failed ({type(exc).__name__}: {exc}); "
                 f"{len(chunk)} pair(s) left unrelated")
-            continue
+            return
         for d in decisions:
             try:
                 key, _, path = chunk[int(d["id"])]
@@ -468,12 +480,16 @@ async def judge_pairs(router: Any, spec: dict[str, Any], classes: dict[str, Any]
             if rel not in RELATIONS:
                 continue
             rec = {"relation": rel, "reason": str(d.get("reason", ""))[:200]}
+            if rel == "siblings" and d.get("common_parent"):
+                rec["common_parent"] = str(d["common_parent"])[:120]
             out[key] = {**rec, "cached": False}
             try:
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_text(json.dumps(rec), encoding="utf-8")
             except OSError:
                 pass
+
+    await asyncio.gather(*(ask(todo[i:i + batch]) for i in range(0, len(todo), batch)))
     return out
 
 
@@ -519,7 +535,14 @@ def apply_relations(ontology: dict[str, Any], *, equivalent: list[tuple[str, str
         members = [m for m in members if m in classes]
         if len(members) < 2:
             continue
-        primary = min(members, key=lambda i: primary_sort_key(i, classes[i], core_priority, usage))
+        # A main class the sources name themselves decides between classes of one tier.
+        named = {primary_of(classes, m) for m in members if is_secondary(m, classes[m])} & set(members)
+
+        def order(i: str) -> tuple:
+            dep, tier, *rest = primary_sort_key(i, classes[i], core_priority, usage)  # noqa: B023
+            return (dep, tier, i not in named, *rest)  # noqa: B023
+
+        primary = min(members, key=order)
         for m in members:
             rec = classes[m]
             rec[PRIMARY_KEY] = primary
@@ -661,6 +684,7 @@ async def run_source_class_relations(
     report["judged"] = [
         {"a": a, "b": b, "a_label": class_label(a, classes[a]), "b_label": class_label(b, classes[b]),
          "relation": v["relation"], "reason": v.get("reason", ""), "cached": v.get("cached", False),
+         **({"common_parent": v["common_parent"]} if v.get("common_parent") else {}),
          **({"similarity": round(sim_of[(a, b)], 3)} if (a, b) in sim_of else {})}
         for (a, b), v in sorted(judged.items())
     ]

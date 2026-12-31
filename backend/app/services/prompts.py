@@ -5470,7 +5470,8 @@ def endpoint_class_review(items: list[dict[str, Any]], roots: list[dict[str, str
 def _source_relation_lines(pairs: list[dict]) -> str:
     def side(x: dict) -> str:
         parents = ", ".join(x.get("parents") or []) or "none"
-        return (f'"{x["label"]}" [from {x.get("source", "?")}; parents: {parents}] '
+        also = f'; also called: {", ".join(x["also"])}' if x.get("also") else ""
+        return (f'"{x["label"]}" [from {x.get("source", "?")}; parents: {parents}{also}] '
                 f'{(x.get("desc") or "")[:220]}')
     return "\n".join(f'{p["id"]}. A={side(p["a"])}\n   B={side(p["b"])}' for p in pairs)
 
@@ -5479,36 +5480,53 @@ def source_class_relation_judge(pairs: list[dict]) -> tuple[str, str]:
     """Relate pairs of EXISTING classes from different source ontologies.
 
     `pairs`: [{"id", "a": {label, iri, desc, parents, source}, "b": {...}}].
-    Returns JSON {"decisions": [{"id", "relation", "reason"}]} with relation in
-    equivalent | a_subclass_of_b | b_subclass_of_a | overlap | different.
+    Returns JSON {"decisions": [{"id", "relation", "common_parent", "reason"}]} with relation in
+    equivalent | a_subclass_of_b | b_subclass_of_a | siblings | related | unrelated.
+    The rule is general: no example or term of any one domain belongs in it.
     """
     system = (
-        "You compare pairs of classes that come from DIFFERENT published "
-        "ontologies and decide how the two concepts relate. Judge by meaning "
-        "(definition and parents), not by the name alone: two ontologies often "
-        "use the same word for different things. Return ONE JSON object and "
-        "nothing else.\n\n"
-        "Relations:\n"
-        "- equivalent: A and B denote the same set of things; every A is a B "
-        "and every B is an A (e.g. a person class defined as 'a human being' "
-        "in both; an organization class in two agent vocabularies).\n"
-        "- a_subclass_of_b: every A is a B but not every B is an A (A is "
-        "narrower).\n"
-        "- b_subclass_of_a: every B is an A but not every A is a B.\n"
-        "- overlap: some things are both A and B, but neither contains the "
-        "other.\n"
-        "- different: the same or similar word names unrelated concepts (e.g. "
-        "a source document artifact vs a creative work; a role in a process "
-        "vs a post in an organization; a system/infrastructure class vs a "
-        "real-world class).\n"
-        "When unsure between equivalent and anything else, do NOT answer "
+        "You compare pairs of ontology classes and decide how the two concepts "
+        "relate. Judge by meaning (definition, then parents), not by the name "
+        "alone: the same word can name different things, and different words the "
+        "same thing. Return ONE JSON object and nothing else.\n\n"
+        "Ask these questions in order and stop at the first yes:\n"
+        "1. Is every possible A also a B, AND every possible B also an A? -> "
+        "equivalent. Test both directions: look for one thing that is an A but "
+        "not a B, then for one that is a B but not an A. If you can name either, "
+        "it is not equivalent.\n"
+        "2. Is every possible A a B, while some B is not an A? -> a_subclass_of_b "
+        "(A is a kind of B).\n"
+        "3. Is every possible B an A, while some A is not a B? -> b_subclass_of_a "
+        "(B is a kind of A).\n"
+        "4. Are A and B two different kinds of one more general concept that is "
+        "specific enough to define both? -> siblings; name that concept in "
+        "common_parent. A concept as wide as thing, object, amount or activity "
+        "does not count.\n"
+        "5. Are they connected in another way? -> related: used, listed or "
+        "reported together; a part and its whole; a cause and its effect; an "
+        "activity and its result; a thing and a record, measure or property of "
+        "it; two sides of one exchange.\n"
+        "6. Otherwise -> unrelated.\n\n"
+        "Rules:\n"
+        "- 'A kind of' is not 'a part of', 'included in' or 'counted with'. A "
+        "definition that lists A beside B ('A and B') makes neither a kind of "
+        "the other.\n"
+        "- When one definition covers more cases than the other, they are not "
+        "equivalent, even if people use the names loosely for each other.\n"
+        "- 'Also called' lists other names the ontology gives that same class: "
+        "they show what it covers, together with its definition.\n"
+        "- When a definition is missing, use the name and parents, and be "
+        "stricter: answer equivalent only when the names can mean one thing.\n"
+        "- When unsure between equivalent and anything else, do NOT answer "
         "equivalent: a wrong equivalence merges two concepts for every "
-        "downstream user, a missed one only leaves two classes.\n\n"
-        "For each pair return id (as given), relation, and reason (at most 15 "
-        "words). Write the JSON on ONE line."
+        "downstream user, a missed one only leaves two classes. When unsure "
+        "between a kind of and related, answer related.\n\n"
+        "For each pair return id (as given), relation, common_parent (siblings "
+        "only, else null) and reason (at most 20 words; when it is not "
+        "equivalent, the case that tells them apart). Write the JSON on ONE line."
     )
     user = (
         f"PAIRS:\n{_source_relation_lines(pairs)}\n\n"
-        'Return JSON: {"decisions": [{"id": ..., "relation": ..., "reason": ...}]}'
+        'Return JSON: {"decisions": [{"id": ..., "relation": ..., "common_parent": ..., "reason": ...}]}'
     )
     return system, user

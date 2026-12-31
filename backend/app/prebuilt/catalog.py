@@ -64,6 +64,14 @@ class Prebuilt:
         rel = (self.manifest.get("base") or {}).get("statements")
         return yaml.safe_load(self.path(rel).read_text(encoding="utf-8")) if rel else {"concepts": []}
 
+    def additions_links(self) -> dict[str, Any]:
+        """Links of the approved additions, decided after their approval. They
+        belong to one approved file: after a new approval they no longer apply
+        (a build saves its own links in additions.owl)."""
+        rel = self.manifest.get("additions_links")
+        data = yaml.safe_load(self.path(rel).read_text(encoding="utf-8")) if rel else {}
+        return data if data and data.get("additions_sha256") == (self.approved or {}).get("sha256") else {}
+
     def corpus(self) -> dict[str, Any]:
         rel = (self.manifest.get("build") or {}).get("corpus")
         path = self.path(rel) if rel else None
@@ -125,7 +133,7 @@ def fingerprint(p: Prebuilt) -> str:
     """Changes when anything the base is built from changes."""
     h = hashlib.sha256()
     h.update((p.folder / "manifest.yaml").read_bytes())
-    for rel in filter(None, [(p.manifest.get("base") or {}).get("statements")]):
+    for rel in filter(None, [(p.manifest.get("base") or {}).get("statements"), p.manifest.get("additions_links")]):
         h.update(p.path(rel).read_bytes())
     return h.hexdigest()[:16]
 
@@ -194,6 +202,8 @@ def base_files(p: Prebuilt, cache: Path, *, additions: bool = True) -> list[Path
         raise PrebuiltError(f"The {p.title} cannot be used: {problem}.")
     if p.additions:
         files.append(p.additions)
+        if st.write_additions_links(p, out / f"{p.id}-additions-links.owl"):
+            files.append(out / f"{p.id}-additions-links.owl")
     return files
 
 

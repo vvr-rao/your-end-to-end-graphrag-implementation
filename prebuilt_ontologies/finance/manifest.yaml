@@ -54,6 +54,10 @@ core_links:
   - [https://spec.edmcouncil.org/fibo/ontology/FND/Accounting/AccountingEquity/RetainedEarnings, https://veerla-ramrao.ai/ontology/finance#RetainedEarnings]
 
 # Building the expansion from a corpus (ingest start --build-prebuilt finance).
+# Links between the approved classes and the base, judged after the approval: additions.owl
+# itself stays as approved. Each with its reason and where it came from.
+additions_links: prebuilt_ontologies/finance/links.yaml
+
 build:
   method: merge + expand-only (never prune-expand)
   # A class from the filings is kept only when filings of at least this many

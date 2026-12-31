@@ -71,7 +71,7 @@ time, SKOS, domain_concepts) is ALWAYS merged in as well.
    are judged (`source_class_relation_judge`): equivalent → `owl:equivalentClass`,
    both kept, one PRIMARY (veerla-ramrao.ai > core ontology in
    `ontology.core_ontology_priority` order > domain); narrower → `rdfs:subClassOf`;
-   overlapping/different → left alone. Extraction types entities only under
+   siblings / related / unrelated → left alone, with the reason. Extraction types entities only under
    primaries; retrieval's class walks cross equivalence. Writes
    `source_class_relations.json`; `--source-class-relations-report` previews and
    stops; `--no-source-class-relations` skips. Needs migration `0015_class_primary`.

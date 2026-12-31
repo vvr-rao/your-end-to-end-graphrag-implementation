@@ -537,7 +537,7 @@ def rebuild_measures(meta: dict, all_types: dict[str, dict[str, str]]) -> list[d
         if norm is not None:
             m = norm
         new = measure_item(m, meta)
-        for k in ("class_iri", "class_label", "aliases"):
+        for k in ("class_iri", "class_label", "class_link", "aliases"):
             if it.get(k) is not None:
                 new[k] = it.get(k)
         new["id"] = it.get("id") or new["id"]
@@ -1195,7 +1195,7 @@ async def test_item(meta: dict, section: str, item: dict, analysis: dict,
         norm, _err = normalize_measure(m2, meta, analysis)
         if norm is not None and list(norm.get("identity_columns") or []) == list(m2["identity_columns"]):
             trial = measure_item(norm, meta)
-            for k in ("id", "class_iri", "class_label", "aliases", "tags"):
+            for k in ("id", "class_iri", "class_label", "class_link", "aliases", "tags"):
                 if item.get(k) is not None:
                     trial[k] = item[k]
             r2 = await _test_item(meta, section, trial, analysis, types_by_table, partners=partners)
@@ -2328,7 +2328,7 @@ async def repair_measures(meta: dict, router, failed: list[tuple[dict, dict]], *
                 continue
             trial = measure_item(m, meta)
             trial["id"] = it["id"]
-            for k in ("class_iri", "class_label", "aliases"):
+            for k in ("class_iri", "class_label", "class_link", "aliases"):
                 if it.get(k) is not None:
                     trial[k] = it[k]
             r2 = await test_item(meta, "measures", trial, analysis, all_types, partners=partners)
@@ -2356,22 +2356,11 @@ async def repair_measures(meta: dict, router, failed: list[tuple[dict, dict]], *
 
 
 async def _measure_classes(session, meta: dict) -> None:
-    """A measure is tagged with the ontology class its label names (exact
-    label, case- and space-insensitive), when the ontology has one."""
-    for it in meta.get("measures") or []:
-        if it.get("class_iri"):
-            continue
-        keys = {re.sub(r"[^a-z0-9]", "", str(it.get(k) or "").lower())
-                for k in ("label",)} | {re.sub(r"[^a-z0-9]", "", it["measure"]["id"])}
-        keys.discard("")
-        if not keys:
-            continue
-        row = (await session.execute(sql_text(
-            "SELECT iri, label FROM graphrag.ontology_classes "
-            "WHERE regexp_replace(lower(label), '[^a-z0-9]', '', 'g') = ANY(CAST(:k AS text[])) LIMIT 1"),
-            {"k": sorted(keys)})).first()
-        if row:
-            it["class_iri"], it["class_label"] = row[0], row[1]
+    """Columns and measures are tagged with the ontology class their own name
+    says (its label or an alternative name), when the ontology has one."""
+    from backend.app.services.structured.concepts import class_registry, link_owners, registry_names
+
+    link_owners(meta, registry_names(await class_registry(session)))
 
 
 def _model(router) -> str:

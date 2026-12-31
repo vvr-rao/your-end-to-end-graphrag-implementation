@@ -2,7 +2,8 @@
 about: 'The core statement set of the prebuilt Finance ontology: financial-statement concepts every build includes.
   Chosen from the US GAAP and IFRS items most used in the SEC company facts of the 19 companies in the finance corpus
   (snapshot of 2026-11-12/28). `reported_by` = how many of those 19 report it. Names, alternative names and descriptions
-  are written for YEGI (CC BY 4.0); no taxonomy labels, definitions or element names are stored.'
+  are written for YEGI (CC BY 4.0); no taxonomy labels, definitions or element names are stored. Net interest expense
+  and some alternative names were added on 2026-12-31 from how income statements word these lines; it has no count.'
 companies_counted: 19
 concepts:
 - id: Revenue
@@ -78,6 +79,8 @@ concepts:
   - selling and administrative expenses
   - selling and distribution expenses
   - administrative expenses
+  - operating, selling, general and administrative expenses
+  - selling, general and administrative costs
   reported_by: 13
 - id: OperatingExpenses
   label: Operating expenses
@@ -121,6 +124,18 @@ concepts:
   - borrowing costs
   - interest and finance charges
   reported_by: 18
+- id: NetInterestExpense
+  label: Net interest expense
+  group: IncomeStatementItem
+  period_type: duration
+  unit_kind: monetary
+  balance: debit
+  description: Interest cost of a period less the interest income of the same period, shown as one amount.
+  alternative_names:
+  - interest, net
+  - interest expense, net
+  - net interest cost
+  - net finance costs
 - id: FinanceIncome
   label: Finance income
   group: IncomeStatementItem
@@ -182,6 +197,8 @@ concepts:
   description: The tax charged on an entity's profit for a period, current and deferred together.
   alternative_names:
   - provision for income taxes
+  - income tax provision
+  - tax provision
   - income taxes
   - tax expense
   - income tax expense (benefit)
@@ -203,6 +220,7 @@ concepts:
   - net income (loss)
   - net loss
   - profit after tax
+  - consolidated net income
   reported_by: 19
   core_class: NetIncome
 - id: NetIncomeAttributableToParent

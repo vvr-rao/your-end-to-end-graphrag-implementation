@@ -441,6 +441,14 @@ def parse_markdown(text: str) -> _Doc:
 _COLUMN_EDITABLE = ("role", "unit", "entity_kind", "description", "class_label", "class_iri")
 
 
+def _chosen_by_person(owner: dict, was: tuple[str | None, str | None]) -> None:
+    """A class changed (or removed) in the review stays: no name or model replaces it."""
+    from backend.app.services.structured.class_names import PERSON, link
+
+    if (owner.get("class_iri") or None, owner.get("class_label") or None) != (was[0] or None, was[1] or None):
+        owner["class_link"] = link(PERSON, owner.get("class_label"))
+
+
 def apply_markdown(meta: dict, text: str) -> dict:
     """Return a copy of ``meta`` with the Markdown's edits applied.
 
@@ -468,12 +476,20 @@ def apply_markdown(meta: dict, text: str) -> dict:
     out["description"] = doc.description
     out["grain"] = doc.grain
     for col, new in zip(out["columns"], doc.columns, strict=True):
+        was = (col.get("class_iri"), col.get("class_label"))
         for k in _COLUMN_EDITABLE:
             col[k] = new.get(k) or None
+        _chosen_by_person(col, was)
         col["description"] = new.get("description") or ""
     for sec in SECTIONS:
         if sec in doc.sections or sec in out:
+            before = {it.get("id"): it for it in out.get(sec) or []}
             out[sec] = doc.sections.get(sec, [])
+            for it in out[sec]:
+                old_it = before.get(it.get("id")) or {}
+                if old_it.get("class_link"):
+                    it["class_link"] = old_it["class_link"]
+                _chosen_by_person(it, (old_it.get("class_iri"), old_it.get("class_label")))
     if doc.usage_notes is not None:
         out["usage_notes"] = doc.usage_notes
     return out

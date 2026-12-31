@@ -30,11 +30,13 @@ from rdflib import OWL, RDF, RDFS, SKOS, Graph, Literal, Namespace, URIRef
 from rdflib.namespace import DCTERMS, XSD
 
 from backend.app.core.files import atomic_write_json
+from backend.app.helpers.ontology_parsing import GRAPHRAG_PRIMARY_CLASS
 from backend.app.prebuilt import copycheck, describe, statements, support
 from backend.app.prebuilt.catalog import ADDITIONS, FIN_NS, Prebuilt
 from backend.app.prebuilt.statements import FILINGS, _declare_annotations
 from backend.app.services import budget
 from backend.app.services.source_class_relations import ancestors
+from backend.app.services.structured.class_names import ALT_LABEL
 
 PROV = Namespace("http://www.w3.org/ns/prov#")
 FIN = Namespace(FIN_NS)
@@ -244,7 +246,30 @@ async def describe_kept(router: Any, out: Path, concurrency: int = 1, p: Prebuil
     done |= await describe.write(router, todo, concurrency=concurrency)
     atomic_write_json(out / "descriptions.json", done)
     atomic_write_json(out / "described_as.json", {i: basis[i] for i in done})
-    return {"kept": len(items), "described": sum(1 for x in items if x["id"] in done), "synonyms_merged": merged}
+    related = await relate_to_base(router, out, folder, verdicts, done, concurrency)
+    return {"kept": len(items), "described": sum(1 for x in items if x["id"] in done), "synonyms_merged": merged,
+            "linked_to_base": len(related["links"])}
+
+
+async def relate_to_base(router: Any, out: Path, folder: Path, verdicts: list[dict[str, Any]],
+                         descriptions: dict[str, str], concurrency: int = 1) -> dict[str, Any]:
+    """The kept classes, under their final names, parents and descriptions,
+    against the base (base_links.py). Writes base_links.json."""
+    from backend.app.prebuilt import base_links
+
+    classes = _classes(folder)
+    made = {v["iri"] for v in verdicts}
+    kept = [v for v in verdicts if v["kept"]]
+    view = {i: c for i, c in classes.items() if i not in made}
+    for v in kept:
+        c = classes.get(v["iri"]) or {}
+        view[v["iri"]] = {**c, "iri": v["iri"], "labels": [v["label"]],
+                          "compact_description": descriptions.get(v["iri"], ""),
+                          "annotations": {ALT_LABEL: v.get("alternative_names") or []},
+                          "superclasses": [{"iri": v["parent"]}] if v.get("parent") else []}
+    found = await base_links.relate(router, view, [v["iri"] for v in kept], concurrency=concurrency)
+    atomic_write_json(out / "base_links.json", found)
+    return found
 
 
 async def check(p: Prebuilt, router: Any, out: Path, documents: list[Path], concurrency: int = 1,
@@ -280,7 +305,14 @@ async def check(p: Prebuilt, router: Any, out: Path, documents: list[Path], conc
     support.reparent(objs, _classes(expanded))
     verdicts = [asdict(v) for v in objs]
     atomic_write_json(out / "verdicts.json", verdicts)
-    links = judged_links(gen, p.manifest.get("core_links") or [], _corrections(p).get("not_links") or [])
+    not_links = _corrections(p).get("not_links") or []
+    links = judged_links(gen, p.manifest.get("core_links") or [], not_links)
+    now = {v["iri"] for v in verdicts if v["kept"]}
+    gone = {v["iri"] for v in verdicts} - now
+    wrong = {frozenset(x) for x in not_links}
+    found = _read(out / "base_links.json") if (out / "base_links.json").is_file() else {}
+    links += [x for x in found.get("links") or []
+              if x["a"] not in gone and x["b"] not in gone and frozenset((x["a"], x["b"])) not in wrong]
     models = models_and_uses(await budget.models_used())  # after the last request of the build
     path = write_additions(p, out, verdicts, descriptions, labels, gen, documents, links, models)
     base = (set(labels) | {v["parent"] for v in verdicts if v["parent"]}) - {v["iri"] for v in verdicts}
@@ -292,8 +324,9 @@ async def check(p: Prebuilt, router: Any, out: Path, documents: list[Path], conc
 
 
 # Everything additions.owl may say about a class.
+MAIN_CLASS = URIRef(GRAPHRAG_PRIMARY_CLASS)
 _ALLOWED = {RDF.type, RDFS.label, RDFS.comment, RDFS.subClassOf, SKOS.altLabel, OWL.equivalentClass, FIN.origin,
-            FIN.supportingCompanies}
+            FIN.supportingCompanies, MAIN_CLASS}
 
 
 def _final_gate(idx: copycheck.Index, path: Path, kept: set[str], base: set[str], p: Prebuilt) -> None:
@@ -374,7 +407,7 @@ USES = {
     "concept_grouping": "grouping related concepts",
     "concept_head_judge": "choosing general parents",
     "endpoint_class_review": "reviewing classes made from relations",
-    "source_class_relation_judge": "linking classes of the base",
+    "source_class_relation_judge": "judging how two classes relate (the same, a kind of, or apart)",
     "class_definition_writer": "judging synonyms and writing descriptions",
     "embeddings": "embeddings",
     PROBE: "reading the rate limit before the build",
@@ -507,7 +540,10 @@ def write_additions(p: Prebuilt, out: Path, verdicts: list[dict[str, Any]], desc
         g.add((cls, FIN.origin, Literal(FILINGS)))
         g.add((cls, FIN.supportingCompanies, Literal(len(v["companies"]), datatype=XSD.integer)))
     for x in links:
-        g.add((URIRef(x["a"]), OWL.equivalentClass if x["relation"] == "equivalent" else RDFS.subClassOf, URIRef(x["b"])))
+        a, b = (URIRef(iris.get(x[k], x[k])) for k in ("a", "b"))
+        g.add((a, OWL.equivalentClass if x["relation"] == "equivalent" else RDFS.subClassOf, b))
+        if x["relation"] == "equivalent" and x["a"] in iris:
+            g.add((a, MAIN_CLASS, b))  # the class that was there first stays the main one
     # Every class it mentions is declared, or the merge drops the link or cannot
     # read the file at all (owlready2: "metaclass conflict").
     for prop in (RDFS.subClassOf, OWL.equivalentClass):

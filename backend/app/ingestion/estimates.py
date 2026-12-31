@@ -84,8 +84,9 @@ QUESTION = {"question_parse": Use(once=(2_000, 500)), "answer_simple_qa": Use(on
 QUESTION_TABLES = {"table_query_select": Use(once=(90_000, 1_500))}
 
 # A prebuilt ontology's build, per kept class: its line in the one synonym request,
-# and its description (measured: $0.05 for 187 classes, 40 per request).
-DESCRIBE = {"class_definition_writer": Use(once=(75, 65))}
+# and its description (measured: $0.05 for 187 classes, 40 per request),
+# and its judgement against its nearest base classes (measured: 2,945 pairs, $0.19 for 1,014 classes).
+DESCRIBE = {"class_definition_writer": Use(once=(75, 65)), "source_class_relation_judge": Use(once=(850, 200))}
 _CLASSES = 700  # of an ontology whose size is not known yet
 
 # The same text is more tokens for Claude, and its replies were longer.

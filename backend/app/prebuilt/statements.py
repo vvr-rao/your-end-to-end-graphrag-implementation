@@ -11,12 +11,14 @@ from __future__ import annotations
 
 import collections
 import zipfile
+from collections.abc import Iterable
 from pathlib import Path
 
 from rdflib import OWL, RDF, RDFS, SKOS, Graph, Literal, Namespace, URIRef
 from rdflib.namespace import DCTERMS, XSD
 
 from backend.app.core.config import REPO_ROOT
+from backend.app.helpers.ontology_parsing import GRAPHRAG_PRIMARY_CLASS
 from backend.app.prebuilt.catalog import FIN_NS, Prebuilt
 
 FIN = Namespace(FIN_NS)
@@ -131,11 +133,38 @@ def write_statements(p: Prebuilt, path: Path) -> None:
 def write_links(p: Prebuilt, path: Path) -> None:
     g = _graph()
     _header(g, f"{FIN_NS.rstrip('#')}/{p.id}-links", f"{p.title}: links to the core ontologies",
-            "owl:equivalentClass links between the prebuilt sources and YEGI's core ontologies.")
-    for a, b in p.manifest.get("core_links") or []:
-        g.add((URIRef(a), RDF.type, OWL.Class))
-        g.add((URIRef(a), OWL.equivalentClass, URIRef(b)))
+            "Links between the prebuilt sources, the classes added to them and YEGI's core ontologies: the same "
+            "class (owl:equivalentClass, with the main class of the two) or a kind of it (rdfs:subClassOf).")
+    _add_links(g, p.manifest.get("core_links") or [], [])
     g.serialize(destination=str(path), format="xml")
+
+
+def _add_links(g: Graph, same: Iterable[tuple[str, str]], kind_of: Iterable[tuple[str, str]]) -> None:
+    """`same`: (class, its main class). `kind_of`: (narrower, broader)."""
+    for pairs, prop in ((same, OWL.equivalentClass), (kind_of, RDFS.subClassOf)):
+        for a, b in pairs:
+            for c in (a, b):  # declared, or the merge drops the link
+                g.add((URIRef(c), RDF.type, OWL.Class))
+            g.add((URIRef(a), prop, URIRef(b)))
+            if prop == OWL.equivalentClass:
+                g.add((URIRef(a), URIRef(GRAPHRAG_PRIMARY_CLASS), URIRef(b)))
+
+
+def write_additions_links(p: Prebuilt, path: Path) -> bool:
+    """The links of the approved additions decided after their approval (data: the
+    manifest's `additions_links` file, with where each came from). Used only
+    together with additions.owl, which stays as approved. False when there are none."""
+    links = p.additions_links()
+    same = [(x["class"], x["main_class"]) for x in links.get("equivalent") or []]
+    kind = [(x["class"], x["broader"]) for x in links.get("a_kind_of") or []]
+    if not same and not kind:
+        return False
+    g = _graph()
+    _header(g, f"{FIN_NS.rstrip('#')}/{p.id}-additions-links", f"{p.title}: links of the added classes",
+            " ".join(str(links.get("about") or "").split()))
+    _add_links(g, same, kind)
+    g.serialize(destination=str(path), format="xml")
+    return True
 
 
 def origin_of(iri: str) -> str | None:

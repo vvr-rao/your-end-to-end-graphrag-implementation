@@ -720,7 +720,7 @@ tasks:
   # Source-ontology duplicates (prune-expand / expand-only / build): pairs of
   # EXISTING classes from different ontologies with the same name or close
   # embeddings -> equivalent (owl:equivalentClass + primary) / subclass
-  # (rdfs:subClassOf) / overlap / different. Decisions are disk-cached per pair.
+  # (rdfs:subClassOf) / siblings / related / unrelated. Decisions are disk-cached per pair.
   # Same model as class_synonym_judge; on by default (--no-source-class-relations
   # skips the pass). ~10-300 pairs per merge -> cents.
   source_class_relation_judge:

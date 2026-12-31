@@ -62,7 +62,7 @@ def test_cache_keys(monkeypatch: pytest.MonkeyPatch) -> None:
             "evaluated_summary": evaluated_summarizer._cache_key(text, m, 3, 12000, 1200),
             "single_pass_summary": pipeline_llm._doc_summary_cache_key(text, m),
             "classification_audit": pipeline_llm._classification_audit_cache_key(items, m),
-            "source_class_decision": scr._decision_cache_path(m, {"a": 1, "b": 2}).name,
+            "source_class_decision": scr._decision_cache_path(m, "rule", {"a": 1, "b": 2}).name,
             "wide_table_checkpoint": wide_profile._fingerprint(_Src, m, 40),
         }
     keys["corpus_profile"] = corpus_selection._profile_cache_key(text, "text-embedding-3-small", 8000)
