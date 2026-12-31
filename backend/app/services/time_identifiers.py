@@ -40,7 +40,7 @@ _RE_QUARTER = re.compile(
 _RE_YEAR = re.compile(r"\b(19[7-9]\d|20[0-3]\d)\b")
 
 # Fiscal-period forms that filings use and the patterns above miss. Measured
-# on the LGES 1Q-2025 audit report: "1Q 2025", "1Q25" and "For the three-month
+# on the KRES 1Q-2025 audit report: "1Q 2025", "1Q25" and "For the three-month
 # periods ended March 31, 2025" name the reporting quarter, and none of them
 # became a quarter (the last only became a day).
 _YY = r"(19[7-9]\d|20[0-3]\d|\d{2})"

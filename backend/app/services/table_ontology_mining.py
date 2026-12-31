@@ -31,67 +31,22 @@ import re
 from pathlib import Path
 from typing import Any
 
+from backend.app.prebuilt.catalog import table_mining
 from backend.app.services.llm_router import LLMRouter
 from backend.app.services.prompts import PROMPTS
 from backend.app.services import rate_gate
 
 
-# The 6 anchor bucket IRIs in domain_concepts.owl (added in Phase A).
-ANCHOR_BUCKETS: list[dict[str, str]] = [
-    {
-        "iri": "https://veerla-ramrao.ai/ontology/domain-concepts#FinancialTable",
-        "label": "FinancialTable",
-        "description": (
-            "A table of financial values extracted from a source document; "
-            "parent of newly-minted per-table-type subclasses."
-        ),
-    },
-    {
-        "iri": (
-            "https://veerla-ramrao.ai/ontology/domain-concepts#"
-            "FinancialObservation"
-        ),
-        "label": "FinancialObservation",
-        "description": "A factual reading from a row+column intersection.",
-    },
-    {
-        "iri": "https://veerla-ramrao.ai/ontology/domain-concepts#Metric",
-        "label": "Metric",
-        "description": (
-            "A derived numerical value (computed from measures); e.g. Net "
-            "Margin %, ROE."
-        ),
-    },
-    {
-        "iri": "https://veerla-ramrao.ai/ontology/domain-concepts#Dimension",
-        "label": "Dimension",
-        "description": (
-            "A categorical axis for slicing metrics/measures; e.g. "
-            "Segment, Geography."
-        ),
-    },
-    {
-        "iri": "https://veerla-ramrao.ai/ontology/domain-concepts#Measure",
-        "label": "Measure",
-        "description": (
-            "A raw measured quantity with units; e.g. RevenueUSDM, UnitsSold."
-        ),
-    },
-    {
-        "iri": "https://veerla-ramrao.ai/ontology/domain-concepts#TimePeriod",
-        "label": "TimePeriod",
-        "description": (
-            "A bounded reporting interval used as a slicing axis; e.g. FY2024."
-        ),
-    },
-]
+# The classes of the core ontology that a domain's tables go under, and what the
+# model is told about them: the domain's data (prebuilt_ontologies/<id>/).
+_DOMAIN = table_mining()
+ANCHOR_BUCKETS: list[dict[str, str]] = _DOMAIN["anchors"]
 
 ANCHOR_IRIS = frozenset(b["iri"] for b in ANCHOR_BUCKETS)
 _IRI_TO_LABEL = {b["iri"]: b["label"] for b in ANCHOR_BUCKETS}
 
-_TABLE_TYPE_BUCKET_IRI = (
-    "https://veerla-ramrao.ai/ontology/domain-concepts#FinancialTable"
-)
+_TABLE_CLASS: str = _DOMAIN["table_class"]
+_TABLE_TYPE_BUCKET_IRI = next(b["iri"] for b in ANCHOR_BUCKETS if b["label"] == _TABLE_CLASS)
 
 # Cache version: bump when this module's prompt / routing changes
 # materially.  Combined with the table's @id into the on-disk cache key.
@@ -372,6 +327,8 @@ async def _classify_one_table(
         columns,
         row_labels,
         ANCHOR_BUCKETS,
+        _DOMAIN["instructions"],
+        _DOMAIN["not_fitting"],
     )
     try:
         result = await router.chat("table_concept_grouping", system=system, user=user)
@@ -531,7 +488,7 @@ async def mine_table_concepts_async(
                 else:
                     raw_candidates.append({
                         "label": label,
-                        "description": definition or f"Subclass of FinancialTable for {label}.",
+                        "description": definition or f"Subclass of {_TABLE_CLASS} for {label}.",
                         "parent_iri": parent_iri,
                         "source_id": table_id,
                         "snippet": caption or label,
@@ -637,7 +594,7 @@ async def mine_table_concepts_async(
         f"[table-mining] done: {len(matches)} reused, {len(proposals)} new "
         f"proposed, {n_dropped_bad_parent} dropped (bad parent_iri), "
         f"{n_dropped_structural} dropped (total/subtotal row), "
-        f"{n_rejected_domain} rejected (non-financial domain), "
+        f"{n_rejected_domain} rejected (another domain), "
         f"from {len(tables)} tables"
     )
     if audit_callback is not None:

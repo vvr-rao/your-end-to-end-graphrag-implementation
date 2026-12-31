@@ -33,7 +33,7 @@ from backend.app.core.files import atomic_write_json
 from backend.app.helpers.ontology_parsing import GRAPHRAG_PRIMARY_CLASS
 from backend.app.prebuilt import copycheck, describe, statements, support
 from backend.app.prebuilt.catalog import ADDITIONS, FIN_NS, Prebuilt
-from backend.app.prebuilt.statements import FILINGS, _declare_annotations
+from backend.app.prebuilt.statements import _declare_annotations
 from backend.app.services import budget
 from backend.app.services.source_class_relations import ancestors
 from backend.app.services.structured.class_names import ALT_LABEL
@@ -447,14 +447,13 @@ def provenance(p: Prebuilt, gen: dict[str, Any], documents: list[Path],
     in_folders = {f["folder"] for f in folders}
     unlisted = sum(1 for d in documents if d.name not in {f["file"] for f in files} and not in_folders & set(d.parts))
     corpus = {**corpus, "folders": folders}
-    base = p.manifest.get("base") or {}
     expanded = Path(gen["expanded"])
     manifest = _read(expanded / "manifest.json") if (expanded / "manifest.json").is_file() else {}
     if not models and isinstance(manifest.get("models"), dict):  # built outside a run: no ledger
         models = sorted({str(m) for m in manifest["models"].values()})
     years = sorted({str(f.get("year")) for f in [*files, *(corpus.get("folders") or [])] if f.get("year")})
     return {
-        "base": [base.get("fibo", {}).get("release"), base.get("commons", {}).get("release"),
+        "base": [*(s.get("release") for s in p.sources().values()),
                  "YEGI core ontologies", "YEGI core statement set"],
         "corpora": {
             "sources": sorted({f["source"] for f in files}),
@@ -527,8 +526,8 @@ def write_additions(p: Prebuilt, out: Path, verdicts: list[dict[str, Any]], desc
         g.add((onto, DCTERMS.source, Literal(b)))
     g.add((onto, PROV.wasDerivedFrom, Literal(f"{c['filings']} {said['documents_read']} ({', '.join(c['sources'])})")))
     g.add((onto, DCTERMS.created, Literal(prov["date"], datatype=XSD.date)))
-    statements.license_additions(g, onto)
-    _declare_annotations(g)
+    statements.license_additions(g, p, onto)
+    _declare_annotations(g, p)
     iris = saved_iris(verdicts, set(labels) - {v["iri"] for v in verdicts})
     for v in verdicts:
         if not v["kept"]:
@@ -541,7 +540,7 @@ def write_additions(p: Prebuilt, out: Path, verdicts: list[dict[str, Any]], desc
             g.add((cls, SKOS.altLabel, Literal(alt, lang="en")))
         if v.get("parent"):
             g.add((cls, RDFS.subClassOf, URIRef(iris.get(v["parent"], v["parent"]))))
-        g.add((cls, FIN.origin, Literal(FILINGS)))
+        g.add((cls, FIN.origin, Literal(said["origin"])))
         g.add((cls, FIN.supportingCompanies, Literal(len(v["companies"]), datatype=XSD.integer)))
     for x in links:
         a, b = (URIRef(iris.get(x[k], x[k])) for k in ("a", "b"))

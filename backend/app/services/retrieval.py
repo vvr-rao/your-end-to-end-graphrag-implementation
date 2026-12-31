@@ -1192,8 +1192,8 @@ async def retrieve_and_answer(
     # tables that don't repeat the company name inside their cells get
     # missed -- the entity-anchored artifact path only catches tables
     # with direct entity edges (~10-15% of tables in practice). With
-    # this step, asking "BHP's 2025 revenue" pulls every table from the
-    # BHP 10-K into the candidate pool, where vector rerank then
+    # this step, asking "QRM's 2025 revenue" pulls every table from the
+    # QRM 10-K into the candidate pool, where vector rerank then
     # surfaces the actually-relevant revenue table by similarity to the
     # query probes. Bounded at 200 tables to keep Stage-9 vector-rerank
     # cheap; the limit only bites for queries that match very many
@@ -1845,10 +1845,10 @@ async def retrieve_and_answer(
         # Newcastle United" is what the model needs to be able to quote.
         # The claim first, then the quote clearly marked as SUPPORT for that
         # claim alone. Measured failure: the triple
-        # `Windfield Holdings --subsidiaryOf--> Albemarle Corporation` carried
-        # the honest quote "Windfield Holdings: Australian mining company,
-        # subsidiary of Albemarle; registered office ... Perth", and the answer
-        # reported Perth as ALBEMARLE's headquarters -- it is Charlotte, North
+        # `Marlow Holdings --subsidiaryOf--> Castorine Corporation` carried
+        # the honest quote "Marlow Holdings: Australian mining company,
+        # subsidiary of Castorine; registered office ... Perth", and the answer
+        # reported Perth as CASTORINE's headquarters -- it is Charlotte, North
         # Carolina, on the 10-K cover. A correct edge with an honest quote
         # produced a confidently wrong, cited answer, because the quote carries
         # detail about one endpoint only.
@@ -1886,7 +1886,7 @@ async def retrieve_and_answer(
             # a property stated in an item belongs to that item's entities --
             # which, for a relationship, reads as permission to attribute
             # anything in the quote to BOTH ends. That is exactly how Perth
-            # (Windfield's registered office) was reported as Albemarle's
+            # (Marlow's registered office) was reported as Castorine's
             # headquarters. The endpoints are already named in the sentence.
         })
     if verbose and rel_evidence:
@@ -2809,8 +2809,8 @@ def _trim_quote_to_claim(quote: str, subject: str, object_: str) -> str:
 
     A prompt rule was tried first and did NOT hold: told that the quote proves
     only the stated relationship, the model still reported Perth -- the
-    registered office of Windfield Holdings -- as the headquarters of
-    Albemarle Corporation, because both names and one address sat in the same
+    registered office of Marlow Holdings -- as the headquarters of
+    Castorine Corporation, because both names and one address sat in the same
     sentence. An instruction competes poorly with a fact in plain text beside
     the entity name, so the fix is to stop shipping the fact.
 
@@ -2836,8 +2836,8 @@ def _trim_quote_to_claim(quote: str, subject: str, object_: str) -> str:
     def _key_tokens(name: str, other: str) -> list[str]:
         """Tokens that identify `name` and do NOT also occur in `other`.
 
-        Without the exclusion, "Samsung Electronics Co., Ltd." and "Samsung
-        SDI Co., Ltd." both resolve to the first "Samsung" in the quote, the
+        Without the exclusion, "Halden Electronics Co., Ltd." and "Halden
+        SDI Co., Ltd." both resolve to the first "Halden" in the quote, the
         span collapses to nothing, and the claim is destroyed.
         """
         other_t = {t.lower() for t in re.split(r"[^\w]+", other or "")}
@@ -2865,7 +2865,7 @@ def _trim_quote_to_claim(quote: str, subject: str, object_: str) -> str:
     end = last + (m.start() if m else len(tail))
     while start > 0 and q[start - 1].isalnum():
         start -= 1
-    # The distinctive token may sit mid-name ("Electronics" inside "Samsung
+    # The distinctive token may sit mid-name ("Electronics" inside "Halden
     # Electronics Co., Ltd."), which would open the quote on a fragment. Walk
     # back over immediately preceding words that belong to either endpoint's
     # name so the quote starts on a whole name.

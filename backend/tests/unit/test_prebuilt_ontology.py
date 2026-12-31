@@ -46,7 +46,7 @@ def test_the_finance_sources_are_the_pinned_ones(finance):
 
 
 def test_the_fibo_selection_leaves_out_code_lists_and_examples(finance):
-    files = catalog.fibo_files(finance)
+    files = catalog.archive_files(finance, finance.sources()["fibo"])
     assert 100 < len(files) < 140
     assert not [f for f in files if re.search(r"Individuals|ISO4217|Example|Metadata|About", f.rsplit("/", 1)[-1])]
     assert {f.split("/")[f.split("/").index(m)] for f in files for m in ("FND", "BE", "FBC", "SEC", "IND", "LOAN")
@@ -115,8 +115,8 @@ def test_statement_concepts_reuse_the_core_classes(finance):
 
 def test_the_licence_is_said_the_same_way_everywhere(tmp_path, finance):
     """The owner's statement, verbatim (line breaks aside)."""
-    text = " ".join(catalog.ADDITIONS_LICENCE.split())
-    assert " ".join(str(finance.manifest["licence_statement"]).split()) == text
+    text = finance.licence_statement
+    assert "CC BY 4.0" in text and "Veerla Venkata Ram Rao, YEGI Finance Ontology" in text
     for path in (REPO_ROOT / "NOTICE", REPO_ROOT / "README.md"):
         flat = " ".join(path.read_text(encoding="utf-8").split())
         assert text in flat, path.name
@@ -125,7 +125,7 @@ def test_the_licence_is_said_the_same_way_everywhere(tmp_path, finance):
     for f in ("s.owl", "l.owl"):
         g = Graph().parse(tmp_path / f)
         onto = next(g.subjects(RDF.type, OWL.Ontology))
-        assert str(g.value(onto, DCTERMS.rights)) == catalog.ADDITIONS_LICENCE
+        assert str(g.value(onto, DCTERMS.rights)) == finance.licence_statement
         assert str(g.value(onto, DCTERMS.creator)) == catalog.AUTHOR
 
 
@@ -700,13 +700,13 @@ def test_the_build_steps_write_additions_with_their_provenance(tmp_path, finance
     onto = next(g.subjects(RDF.type, OWL.Ontology))
     assert g.value(onto, DCTERMS.license) == URIRef(catalog.CC_BY)
     assert str(g.value(onto, DCTERMS.creator)) == str(g.value(onto, DCTERMS.rightsHolder)) == catalog.AUTHOR
-    assert str(g.value(onto, DCTERMS.rights)) == catalog.ADDITIONS_LICENCE
+    assert str(g.value(onto, DCTERMS.rights)) == finance.licence_statement
     assert "1 financial filings of 1 companies" in str(g.value(onto, DCTERMS.description))  # what it read
     assert "gpt-6.1-terra" in str(g.value(onto, DCTERMS.description))
     assert {str(s) for s in g.objects(onto, DCTERMS.source)} >= {"YEGI core ontologies"}
     assert g.value(onto, URIRef("http://www.w3.org/ns/prov#wasDerivedFrom")) is not None
     lease = URIRef(FIN + "LeaseArrangement")
-    assert str(g.value(lease, URIRef(FIN + "origin"))) == statements.FILINGS
+    assert str(g.value(lease, URIRef(FIN + "origin"))) == "from the filings"
     assert int(g.value(lease, URIRef(FIN + "supportingCompanies"))) == 3
     saved = (out / "additions.owl").read_text(encoding="utf-8")
     assert "Escondida" not in saved
@@ -1016,15 +1016,6 @@ def test_the_review_gets_a_duplicate_report(tmp_path, finance):
 
 
 # --- the words of a domain are data ---------------------------------------------------------
-
-def test_the_words_of_finance_are_not_in_the_code():
-    words = re.compile(r"financ|\bgaap\b|\bifrs\b|edgar|shareholder|stockholder|equity holder|net of tax|\busd\b|consolidated|"
-                       r"\(loss|dividend|\bthe filings", re.I)
-    for rel in ("prebuilt/support.py", "prebuilt/build.py", "services/structured/class_names.py"):
-        lines = (REPO_ROOT / "backend/app" / rel).read_text(encoding="utf-8").splitlines()
-        # finance#: the address every domain's annotations have (catalog.FIN_NS)
-        assert not [x for x in lines if words.search(x.replace("finance#", ""))], rel
-
 
 def test_another_domain_is_described_in_its_own_words(finance, monkeypatch):
     monkeypatch.delitem(finance.manifest["build"], "wording")

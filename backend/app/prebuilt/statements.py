@@ -1,11 +1,11 @@
 """The core statement set, the links to the core ontologies and the class origins,
 written as small OWL files that the merge reads with the rest of the base.
 
-Statement concepts are grouped under income-statement, balance-sheet and
-cash-flow item classes and carry their period type, unit kind, balance and
-alternative names (skos:altLabel). A concept the core ontologies already have
-(domain-concepts Revenue, NetIncome, ...) is annotated, not copied; when several
-concepts point at the same core class, they become its subclasses.
+What the statements of a domain are is data (the manifest's `base.statements` file):
+its `groups` (the first is the one above the others), the `annotations` its classes
+carry, and its concepts with their period type, unit kind, balance and alternative
+names (skos:altLabel). A concept the core ontologies already have is annotated, not
+copied; when several concepts point at the same core class, they become its subclasses.
 """
 from __future__ import annotations
 
@@ -28,32 +28,9 @@ FIN = Namespace(FIN_NS)
 DC = Namespace("https://veerla-ramrao.ai/ontology/domain-concepts#")
 MEASURE = DC.Measure
 
-# Origins (fin:origin), shown in Protégé and kept in the database's class annotations.
-CORE, FIBO, COMMONS, FILINGS, STATEMENT_SET = (
-    "core", "FIBO", "Commons", "from the filings", "core statement set")
-
-GROUPS = {
-    "FinancialStatementItem": ("Financial statement item",
-                               "An amount, count or ratio reported in an entity's financial statements."),
-    "IncomeStatementItem": ("Income statement item",
-                            "An item reported for a period in the income statement or statement of comprehensive "
-                            "income."),
-    "BalanceSheetItem": ("Balance sheet item",
-                         "An item reported at a point in time in the balance sheet (statement of financial "
-                         "position)."),
-    "CashFlowStatementItem": ("Cash flow statement item",
-                              "An item reported for a period in the statement of cash flows."),
-}
-
-ANNOTATIONS = {
-    "periodType": "Whether the item is measured over a period (duration) or at a point in time (instant).",
-    "unitKind": "What the item is measured in: monetary, shares, per share or ratio.",
-    "balance": "Whether the item normally increases on the debit or the credit side (none for cash flows, "
-               "shares and ratios).",
-    "origin": "Where the class comes from: core, FIBO, Commons, from the filings, or core statement set.",
-    "supportingCompanies": "How many different companies' filings proposed the class (classes from the filings).",
-    "reportedBy": "How many companies of the counted set report this statement item (core statement set).",
-}
+# Origins (fin:origin), shown in Protégé and kept in the database's class annotations. Those
+# of the sources and of the added classes are the manifest's (`base.*.origin`, `build.wording.origin`).
+CORE, STATEMENT_SET = "core", "core statement set"
 
 
 def _graph() -> Graph:
@@ -65,29 +42,29 @@ def _graph() -> Graph:
     return g
 
 
-def _declare_annotations(g: Graph) -> None:
-    for name, comment in ANNOTATIONS.items():
+def _declare_annotations(g: Graph, p: Prebuilt) -> None:
+    for name, comment in (p.statements().get("annotations") or {}).items():
         g.add((FIN[name], RDF.type, OWL.AnnotationProperty))
         g.add((FIN[name], RDFS.comment, Literal(comment, lang="en")))
 
 
-def _header(g: Graph, iri: str, title: str, description: str) -> URIRef:
+def _header(g: Graph, p: Prebuilt, iri: str, title: str, description: str) -> URIRef:
     onto = URIRef(iri)
     g.add((onto, RDF.type, OWL.Ontology))
     g.add((onto, DCTERMS.title, Literal(title, lang="en")))
     g.add((onto, DCTERMS.description, Literal(description, lang="en")))
-    license_additions(g, onto)
+    license_additions(g, p, onto)
     return onto
 
 
-def license_additions(g: Graph, onto: URIRef) -> None:
-    """The owner's licence statement: CC BY 4.0; FIBO and Commons stay MIT."""
-    from backend.app.prebuilt.catalog import ADDITIONS_LICENCE, AUTHOR, CC_BY
+def license_additions(g: Graph, p: Prebuilt, onto: URIRef) -> None:
+    """The owner's licence statement (the manifest's words): CC BY 4.0; the sources keep their own."""
+    from backend.app.prebuilt.catalog import AUTHOR, CC_BY
 
     g.add((onto, DCTERMS.license, URIRef(CC_BY)))
     g.add((onto, DCTERMS.rightsHolder, Literal(AUTHOR)))
     g.add((onto, DCTERMS.creator, Literal(AUTHOR)))
-    g.add((onto, DCTERMS.rights, Literal(ADDITIONS_LICENCE, lang="en")))
+    g.add((onto, DCTERMS.rights, Literal(p.licence_statement, lang="en")))
 
 
 def statement_iris(p: Prebuilt) -> dict[str, str]:
@@ -106,18 +83,20 @@ def name_rules(p: Prebuilt) -> dict[str, Any]:
 
 def write_statements(p: Prebuilt, path: Path) -> None:
     g = _graph()
-    _header(g, f"{FIN_NS.rstrip('#')}/statements", f"{p.title}: core statement set",
+    _header(g, p, f"{FIN_NS.rstrip('#')}/statements", f"{p.title}: core statement set",
             (p.statements().get("about") or "").strip())
-    _declare_annotations(g)
-    for name, (label, comment) in GROUPS.items():
+    _declare_annotations(g, p)
+    groups = p.statements().get("groups") or {}
+    top = next(iter(groups), None)
+    for name, group in groups.items():
         g.add((FIN[name], RDF.type, OWL.Class))
-        g.add((FIN[name], RDFS.label, Literal(label, lang="en")))
-        g.add((FIN[name], RDFS.comment, Literal(comment, lang="en")))
-        g.add((FIN[name], RDFS.subClassOf, FIN.FinancialStatementItem if name != "FinancialStatementItem" else MEASURE))
+        g.add((FIN[name], RDFS.label, Literal(group["label"], lang="en")))
+        g.add((FIN[name], RDFS.comment, Literal(group["description"], lang="en")))
+        g.add((FIN[name], RDFS.subClassOf, FIN[top] if name != top else MEASURE))
         g.add((FIN[name], FIN.origin, Literal(STATEMENT_SET)))
-    if rules := name_rules(p):  # how column names are worded, for table loading
+    if top and (rules := name_rules(p)):  # how column names are worded, for table loading
         g.add((URIRef(NAME_RULES), RDF.type, OWL.AnnotationProperty))
-        g.add((FIN.FinancialStatementItem, URIRef(NAME_RULES), Literal(json.dumps(rules, ensure_ascii=False))))
+        g.add((FIN[top], URIRef(NAME_RULES), Literal(json.dumps(rules, ensure_ascii=False))))
     concepts = p.statements().get("concepts") or []
     iris = statement_iris(p)
     for c in concepts:
@@ -130,7 +109,7 @@ def write_statements(p: Prebuilt, path: Path) -> None:
             g.add((cls, RDFS.comment, Literal(c["description"], lang="en")))
             if c.get("core_class"):
                 g.add((cls, RDFS.subClassOf, DC[c["core_class"]]))
-        if c.get("broader"):  # a part of another statement concept, e.g. the parent's share of net income
+        if c.get("broader"):  # a part of another statement concept
             g.add((cls, RDFS.subClassOf, URIRef(iris[c["broader"]])))
         g.add((cls, FIN.origin, Literal(CORE if reuse else STATEMENT_SET)))
         for key, prop in (("period_type", FIN.periodType), ("unit_kind", FIN.unitKind), ("balance", FIN.balance)):
@@ -144,7 +123,7 @@ def write_statements(p: Prebuilt, path: Path) -> None:
 
 def write_links(p: Prebuilt, path: Path) -> None:
     g = _graph()
-    _header(g, f"{FIN_NS.rstrip('#')}/{p.id}-links", f"{p.title}: links to the core ontologies",
+    _header(g, p, f"{FIN_NS.rstrip('#')}/{p.id}-links", f"{p.title}: links to the core ontologies",
             "Links between the prebuilt sources, the classes added to them and YEGI's core ontologies: the same "
             "class (owl:equivalentClass, with the main class of the two) or a kind of it (rdfs:subClassOf).")
     _add_links(g, p.manifest.get("core_links") or [], [])
@@ -172,19 +151,16 @@ def write_additions_links(p: Prebuilt, path: Path) -> bool:
     if not same and not kind:
         return False
     g = _graph()
-    _header(g, f"{FIN_NS.rstrip('#')}/{p.id}-additions-links", f"{p.title}: links of the added classes",
+    _header(g, p, f"{FIN_NS.rstrip('#')}/{p.id}-additions-links", f"{p.title}: links of the added classes",
             " ".join(str(links.get("about") or "").split()))
     _add_links(g, same, kind)
     g.serialize(destination=str(path), format="xml")
     return True
 
 
-def origin_of(iri: str) -> str | None:
-    if "spec.edmcouncil.org/fibo" in iri:
-        return FIBO
-    if "omg.org/spec/Commons" in iri or "omg.org/spec/LCC" in iri:
-        return COMMONS
-    return None
+def origin_of(iri: str, p: Prebuilt) -> str | None:
+    """The source a class comes from, by the addresses the manifest gives each."""
+    return next((s["origin"] for s in p.sources().values() if any(a in iri for a in s.get("addresses") or [])), None)
 
 
 def _classes(data: bytes, fmt: str) -> set[str]:
@@ -194,19 +170,19 @@ def _classes(data: bytes, fmt: str) -> set[str]:
 
 
 def write_origins(p: Prebuilt, archive: Path, path: Path) -> int:
-    """fin:origin for every class of the sources (FIBO, Commons) and of the core
+    """fin:origin for every class of the sources and of the core
     ontologies (core). One file at a time, so memory stays small. Returns the
     number of classes of the base."""
     from backend.app.services.core_ontologies import CORE as CORE_FILES
 
     g = _graph()
-    _header(g, f"{FIN_NS.rstrip('#')}/{p.id}-origins", f"{p.title}: class origins",
+    _header(g, p, f"{FIN_NS.rstrip('#')}/{p.id}-origins", f"{p.title}: class origins",
             "Where each class of the prebuilt base comes from.")
-    _declare_annotations(g)
+    _declare_annotations(g, p)
     with zipfile.ZipFile(archive) as z:
         for name in z.namelist():
             for iri in _classes(z.read(name), "xml"):
-                if origin := origin_of(iri):  # declared, or the merge drops the annotation
+                if origin := origin_of(iri, p):  # declared, or the merge drops the annotation
                     g.add((URIRef(iri), RDF.type, OWL.Class))
                     g.add((URIRef(iri), FIN.origin, Literal(origin)))
     for rel in CORE_FILES:
@@ -217,7 +193,7 @@ def write_origins(p: Prebuilt, archive: Path, path: Path) -> int:
             g.add((URIRef(iri), FIN.origin, Literal(CORE)))
     g.serialize(destination=str(path), format="xml")
     classes = set(g.subjects(FIN.origin, None)) | {URIRef(i) for i in statement_iris(p).values()}
-    return len(classes) + len(GROUPS)
+    return len(classes) + len(p.statements().get("groups") or {})
 
 
 # --- alternative names, for table columns -------------------------------------

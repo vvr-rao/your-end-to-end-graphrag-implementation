@@ -134,11 +134,11 @@ document in (graph routes, the document arm only, or neither).
 One file per corpus: each question with the documents that answer it.
 
 ```json
-{"format": "graphrag-testset/1", "name": "fingen",
- "corpus": "source_documents/fin-gen-subset", "description": "...",
+{"format": "graphrag-testset/1", "name": "my-questions",
+ "corpus": "source_documents/my-documents", "description": "...",
  "questions": [{"id": "q001", "question": "...",
-   "gold_documents": ["2025_1Q_LGES_Audit_Report_FS_en.pdf"],
-   "supporting_documents": [], "tags": ["finance"]}]}
+   "gold_documents": ["2025_1Q_report_en.pdf"],
+   "supporting_documents": [], "tags": ["lookup"]}]}
 ```
 
 - Documents are named by file name, so a test set works on any database built

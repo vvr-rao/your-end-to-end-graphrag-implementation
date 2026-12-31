@@ -135,7 +135,7 @@ trade-off of each choice. Each answer becomes a flag of `ingest start`.
    - **Without (default):** faster and free; tables inside PDFs get read as
      run-on text and lose their row/column structure.
    - **With:** extracts structured tables from PDFs so their rows/columns
-     become retrievable. Paid (vision, a few cents per long filing).
+     become retrievable. Paid (vision, a few cents per long report).
 6. **Classes from those tables** (`--financial`, needs `--tables`):
    Ask for it **only when the corpus is financial** (filings, annual reports, statements).
 7. **A test set** (`--testset <file.json>`): questions to evaluate the finished

@@ -5,6 +5,28 @@ about: 'The core statement set of the prebuilt Finance ontology: financial-state
   are written for YEGI (CC BY 4.0); no taxonomy labels, definitions or element names are stored. Net interest expense
   and some alternative names were added on 2026-12-31 from how income statements word these lines; it has no count.'
 companies_counted: 19
+# The classes the concepts below are grouped under; the first is above the others.
+groups:
+  FinancialStatementItem:
+    label: Financial statement item
+    description: An amount, count or ratio reported in an entity's financial statements.
+  IncomeStatementItem:
+    label: Income statement item
+    description: An item reported for a period in the income statement or statement of comprehensive income.
+  BalanceSheetItem:
+    label: Balance sheet item
+    description: An item reported at a point in time in the balance sheet (statement of financial position).
+  CashFlowStatementItem:
+    label: Cash flow statement item
+    description: An item reported for a period in the statement of cash flows.
+# What the annotations of the classes say.
+annotations:
+  periodType: Whether the item is measured over a period (duration) or at a point in time (instant).
+  unitKind: 'What the item is measured in: monetary, shares, per share or ratio.'
+  balance: Whether the item normally increases on the debit or the credit side (none for cash flows, shares and ratios).
+  origin: 'Where the class comes from: core, FIBO, Commons, from the filings, or core statement set.'
+  supportingCompanies: How many different companies' filings proposed the class (classes from the filings).
+  reportedBy: How many companies of the counted set report this statement item (core statement set).
 # How this domain words table column names. leave_out: does not change which concept is meant.
 # one_wording: applied in order, each "for" phrase becomes "write". Moved here from code on 2026-12-31;
 # written for YEGI from how income statements word these lines. Words of any domain (total, in millions) stay in code.

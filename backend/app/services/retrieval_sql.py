@@ -66,7 +66,7 @@ WITH RECURSIVE bfs(node_id, node_type, hop, score) AS (
           OR (gr.target_node_id = b.node_id AND gr.target_node_type = b.node_type))
      WHERE b.hop < CAST(:max_hops AS int)
        -- Terminal nodes are reached but never expanded (concept entities:
-       -- "revenue" links every company that reports one).
+       -- a common measure links every company that reports it).
        AND NOT (b.node_id = ANY(CAST(:terminal_ids AS uuid[])))
 ) CYCLE node_id, node_type SET is_cycle USING path
 SELECT node_id, node_type, max(score) AS best_score, min(hop) AS min_hop
@@ -315,10 +315,10 @@ async def fetch_chunks_by_seed_cooccurrence(
     """Chunks asserting about >= `min_seeds` DISTINCT seeds, best-first.
 
     The question's own entities meeting on one chunk is the evidence that the
-    chunk answers it -- and it needs no edge between them. "Revenue for LG
-    Electronics" seeds LG Electronics and the related-party-revenue concept;
+    chunk answers it -- and it needs no edge between them. "Revenue for KR
+    Electronics" seeds KR Electronics and the related-party-revenue concept;
     no extraction ever links the two (the walk found 0 relation-matched
-    edges), but the LGES related-party note asserts about both.
+    edges), but the KRES related-party note asserts about both.
 
     Score = number of distinct seed entities on the chunk, + 1 when the chunk
     is dated to a period the question asked about (`time_ids`, already
@@ -482,10 +482,10 @@ async def fetch_table_artifacts_for_chunks(
     artifact_type='StructuredTable' AND graph_relationships ties the
     table to the document via 'viao:derivedFromDocument'.
 
-    Why this exists: when a user asks "what was BHP's 2025 revenue?",
-    we reach BHP-related chunks via the chunk->entity edges, but the
-    actual revenue table in the BHP 10-K won't have a direct
-    table->entity edge (table cells contain numbers, not "BHP" text).
+    Why this exists: when a user asks "what was QRM's 2025 revenue?",
+    we reach QRM-related chunks via the chunk->entity edges, but the
+    actual revenue table in the QRM 10-K won't have a direct
+    table->entity edge (table cells contain numbers, not "QRM" text).
     Pulling tables document-mediated -- "for every doc whose chunks we
     found, include its tables" -- closes that gap.
 
@@ -931,9 +931,9 @@ async def concept_seed_entities(
 ) -> list[uuid.UUID]:
     """Concept entities for the question's class terms, alongside named seeds.
 
-    "What was the revenue for LG Electronics?" names LG Electronics and the
+    "What was the revenue for KR Electronics?" names KR Electronics and the
     concept "revenue". The named tier used to win outright and drop the
-    concept, so a chunk about LG Electronics' revenue ranked no higher than
+    concept, so a chunk about KR Electronics' revenue ranked no higher than
     any other chunk mentioning the company. The terms resolve to classes
     exactly as the class tier does (`resolve_class_closure`); their CONCEPT
     members -- under the concept roots only, never Person/Organization -- are
@@ -1182,13 +1182,13 @@ async def fetch_chunks_for_documents(
                        -- BY RELEVANCE, not by position in the file. Ranking
                        -- the per-document window by `chunk_index` meant a
                        -- document could only ever contribute its FIRST
-                       -- `per_doc` chunks: measured on a 476-chunk BHP annual
+                       -- `per_doc` chunks: measured on a 476-chunk QRM annual
                        -- report, 426 chunks (89%) were unreachable by any
                        -- path, and the survivors were the front matter. Asked
                        -- for its FY2025 carbon price assumptions (chunk ~300)
-                       -- and its shareholder register (chunk ~450), retrieval
+                       -- and its register of owners (chunk ~450), retrieval
                        -- declined -- the text was in the corpus and could not
-                       -- be reached. A 10-K's first 50 chunks are the cover
+                       -- be reached. Its first 50 chunks were the cover
                        -- and the table of contents.
                        ORDER BY c.embedding <-> CAST(:probe AS vector),
                                 c.chunk_index

@@ -64,7 +64,7 @@ def _is_capitalized(word: str) -> bool:
 
 
 def _part_of_a_longer_name(question: str, start: int, end: int) -> bool:
-    """`Forbes Asia`, `LG Energy Solution Japan`, `Japan Exchange Group`: a
+    """`Forbes Asia`, `KR Energy Solution Japan`, `Japan Exchange Group`: a
     capitalized neighbour means the place is inside some other name. The first
     word of the question is capitalized anyway, so it does not count."""
     before = question[:start].rstrip()

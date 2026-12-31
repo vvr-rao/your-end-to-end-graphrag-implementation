@@ -20,6 +20,8 @@ base:
     sha256: ea9307ef3d3e8d08e883161325d827ab64fbca260b53ddc0ac79af4a70783cb5
     release: FIBO production 2026Q1 (EDM Council / OMG)
     licence: MIT
+    origin: FIBO                       # said on each of its classes (fin:origin)
+    addresses: [spec.edmcouncil.org/fibo]
     include: [FND, BE, FBC, SEC, IND, LOAN]
     # Code lists from standards bodies (ISO 4217, ISO 10383, ISO 10962, ...) and
     # example individuals: their own terms are unclear, or they are not generic.
@@ -30,6 +32,8 @@ base:
     sha256: 0c7c5134031d07c95cf7a038a401575699c198ff1d7c182cc375e86b3b2562d1
     release: OMG Commons Ontology Library (modules FIBO 2026Q1 imports, fetched 2026-12-29)
     licence: MIT
+    origin: Commons
+    addresses: [omg.org/spec/Commons, omg.org/spec/LCC]
   statements: prebuilt_ontologies/finance/statements.yaml
 
 # Links from FIBO / Commons / LCC classes to the core ontologies (owl:equivalentClass).
@@ -57,6 +61,9 @@ core_links:
 # Links between the approved classes and the base, judged after the approval: additions.owl
 # itself stays as approved. Each with its reason and where it came from.
 additions_links: prebuilt_ontologies/finance/links.yaml
+
+# Classes from the tables inside financial documents (--tables with --financial).
+table_mining: prebuilt_ontologies/finance/table_mining.yaml
 
 build:
   method: merge + expand-only (never prune-expand)
@@ -109,6 +116,7 @@ build:
     sector: financial sector
     kept_concept: finance, business or disclosure concept
     documents: filings
+    origin: from the filings           # said on each class the build adds (fin:origin)
     documents_read: financial filings
     # When every document comes from this one source (`source` in corpus.yaml).
     documents_from: {EDGAR: public SEC EDGAR filings}
@@ -201,8 +209,7 @@ licences:
   - name: YEGI's additions (new classes, the core statement set, descriptions, other names, links to the core ontologies)
     licence: CC BY 4.0, attribution required
     copyright: (c) Veerla Venkata Ram Rao
-# The owner's words, verbatim in the ontology files, NOTICE, New run and the README
-# (backend/app/prebuilt/catalog.py ADDITIONS_LICENCE).
+# The owner's words, verbatim in the ontology files, NOTICE, New run and the README.
 licence_statement: >-
   YEGI Finance Ontology (c) 2026 Veerla Venkata Ram Rao. YEGI's additions and core ontologies are
   licensed under CC BY 4.0: you may share and adapt them, including commercially, with attribution

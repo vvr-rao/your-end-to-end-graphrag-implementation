@@ -1126,7 +1126,7 @@ test("GUIDED offers the prebuilt Finance ontology, says what it was built on, an
   await page.goto("/ingest/new");
   await page.getByRole("radio", { name: "GUIDED" }).click();
   await page.getByText("The prebuilt Finance ontology").click();
-  await expect(page.getByText(/Classes added from 24 filings of 20 companies/)).toBeVisible();
+  await expect(page.getByText(/Classes added from 24 documents of 20 companies/)).toBeVisible();
   await expect(page.getByText(/YEGI Finance Ontology \(c\) 2026 Veerla Venkata Ram Rao.*Built from public SEC EDGAR filings; contains no text from them/)).toBeVisible();
   await expect(page.getByText(/Recommended: use it as it is/)).toBeVisible();
   const how = page.getByLabel("What happens to the ontology");

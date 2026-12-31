@@ -46,4 +46,9 @@ The words of a domain are data. `build.wording` in the manifest says how the
 review's reasons and the ontology's description call its concepts and documents.
 `column_names` in the statements file says which words of a table column's name do
 not matter (`leave_out`) and which wordings mean the same (`one_wording`); both
-travel inside the ontology, so they apply only where it is used.
+travel inside the ontology, so they apply only where it is used. Its `groups` and `annotations`
+are the classes its concepts go under and what their annotations mean. Each source in
+`base` says how its classes are recognised (`addresses`) and called (`origin`).
+`table_mining` (optional) names the file that tells a model what the domain's tables are.
+`backend/tests/unit/test_domain_words.py` fails when a finance word or a company of the
+corpus comes back into code, prompts, the web app, scripts or skills.

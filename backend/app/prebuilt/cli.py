@@ -35,7 +35,7 @@ def add_parser(sub: argparse._SubParsersAction) -> None:
         if name in ("generalize", "check"):
             q.add_argument("--documents", type=Path, required=True)
             q.add_argument("--check-sources", type=Path, default=None,
-                           help="The SEC concepts and the name files (default: a check-sources folder in or above "
+                           help="The definitions and the name files (default: a check-sources folder in or above "
                                 "--documents).")
         q.set_defaults(func=func)
     a = s.add_parser("approve", help="After the review: copy additions.owl into the domain and fix its hash.")

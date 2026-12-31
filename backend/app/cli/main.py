@@ -439,7 +439,7 @@ def _add_llm_flags(p: argparse.ArgumentParser) -> None:
         "--no-concept-heads", action="store_true",
         help=(
             "Skip Stage 3c, which gives qualified concept classes a generic "
-            "parent (SemiconductorRevenue -> Revenue). On by default whenever "
+            "parent (ShoulderInjury -> Injury). On by default whenever "
             "models.yaml defines the concept_head_judge task."
         ),
     )
@@ -1515,7 +1515,7 @@ def build_parser() -> argparse.ArgumentParser:
             "Do NOT add the superclass chain of each menu entry to the "
             "candidate menu. Closure is on by default because a pure top-K "
             "menu fills every slot with hyper-specific classes: measured on a "
-            "utility 10-K the menu offered 'AESO' and 'MISO' but not "
+            "utility report the menu offered 'AESO' and 'MISO' but not "
             "'Organization', and 276 of ~340 entity mentions were abstained "
             "for want of a general class. Use this only to reproduce "
             "pre-closure behaviour."

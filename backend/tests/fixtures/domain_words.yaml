@@ -1,0 +1,144 @@
+# Where a finance word may stay in code, prompts, the web app, scripts and skills, why, and how
+# often (tests/unit/test_domain_words.py). Everything else about a domain is data, in
+# prebuilt_ontologies/<id>/. `place`: the top-level function or class, or "module"; "file" outside Python.
+.claude/skills/app-help/SKILL.md:
+  why: "Names what a user can choose: the finance domain, FIBO, and the financial-tables feature with its core classes."
+  places:
+    file: {"fibo": 1, "finance": 1, "financial": 3, "financialobservation": 1, "financialtable": 1}
+.claude/skills/run-ingestion/SKILL.md:
+  why: "Names what a user can choose: the prebuilt Finance ontology (--prebuilt finance) and the --financial switch."
+  places:
+    file: {"filings": 1, "finance": 4, "financial": 5}
+backend/Dockerfile:
+  why: "The path of the finance sources it copies into the image."
+  places:
+    file: {"fibo": 1, "finance_ontologies": 2}
+backend/app/cli/main.py:
+  why: "The switch of the financial-tables feature (--financial / --table-mining) and its description; what it knows about such tables is data."
+  places:
+    _add_prune_expand_flags: {"financial": 2, "revenue": 1}
+    build_parser: {"financial": 2, "revenue": 1}
+backend/app/helpers/ontology_pruning.py:
+  why: "Names of two classes of the core ontology (domain_concepts.owl)."
+  places:
+    module: {"financialobservation": 1, "financialtable": 1}
+backend/app/ingestion/api.py:
+  why: "The switch of the financial-tables feature (--financial / --table-mining) and its description; what it knows about such tables is data. Also the example id of `prebuilt`."
+  places:
+    RunOptions: {"finance": 1, "financial": 1}
+    _start_args: {"financial": 2}
+backend/app/ingestion/cli.py:
+  why: "The switch of the financial-tables feature (--financial / --table-mining) and its description; what it knows about such tables is data. Also the example id of --prebuilt."
+  places:
+    _start: {"financial": 2}
+    _start_args: {"finance": 1, "financial": 2}
+backend/app/ingestion/rules.py:
+  why: "The switch of the financial-tables feature (--financial / --table-mining) and its description; what it knows about such tables is data."
+  places:
+    Facts: {"financial": 1}
+    decide: {"financial": 2}
+backend/app/prebuilt/build.py:
+  why: "Field names of corpus.yaml and provenance.json (`filing`, `filings`)."
+  places:
+    provenance: {"filing": 4, "filings": 1}
+    write_additions: {"filing": 1, "filings": 3}
+backend/app/prebuilt/catalog.py:
+  why: "The address of the annotations every domain's classes carry (finance#): it is in published files."
+  places:
+    module: {"finance": 1}
+backend/app/prebuilt/support.py:
+  why: "Field name of corpus.yaml (`filing`)."
+  places:
+    Source: {"filing": 1}
+    source_of: {"filing": 2}
+backend/app/services/concept_areas.py:
+  why: "Words with several meanings, in any domain (margin, yield, equity ...), never used to retype."
+  places:
+    module: {"earnings": 1, "equity": 1}
+backend/app/services/concept_heads.py:
+  why: "General prompt: finance is one of several domains in its examples (the owner's decision, 2026-12-31)."
+  places:
+    module: {"accounting": 1, "financial": 3, "loan": 1, "revenue": 1}
+backend/app/services/db_entity_extract.py:
+  why: "One of the general words that end an organization's name, beside trial, study, division ..."
+  places:
+    module: {"bank": 1}
+backend/app/services/pipeline_llm.py:
+  why: "' bank ' marks an organization's name, beside university, federation ...; 'accounting' is what a run spent."
+  places:
+    _run: {"accounting": 1}
+    module: {"bank": 2}
+backend/app/services/prompts.py:
+  why: "General prompt: finance is one of several domains in its examples (the owner's decision, 2026-12-31)."
+  places:
+    alias_judge: {"sec": 1}
+    artifact_chunk_extract_with_entities: {"bank": 1}
+    artifact_document_summary: {"sec": 1}
+    chunk_classification: {"fibo": 2}
+    class_identification_and_expansion: {"accounting": 1, "bank": 1, "finance": 1, "financialofficer": 1, "ifrs": 1, "sec": 1}
+    classification_audit: {"financial": 1, "financing": 1, "revenue": 1}
+    concept_extract: {"loan": 1, "revenue": 5}
+    concept_grouping: {"finance": 1, "net margin": 1, "revenue": 4}
+    concept_head_judge: {"debt": 1, "earnings": 1, "revenue": 2}
+    concept_kind_judge: {"20-f": 1, "filing": 1, "liability": 1, "net income": 1}
+    document_subject: {"financial": 3}
+    document_summarize: {"sec": 1}
+    document_type_consolidate: {"filing": 1, "financial": 2}
+    document_type_label: {"10-k": 1, "20-f": 1, "filing": 4, "financial": 6}
+    endpoint_class_review: {"debt": 1, "financial": 1}
+    entity_extract: {"bank": 1, "filing": 2, "financial": 1, "loan": 1}
+    entity_validate: {"accounting": 1, "filing": 1, "financial": 2}
+    eval_definition_judge: {"revenue": 1}
+    eval_typing_judge: {"revenue": 1}
+    evaluated_summary_chunk: {"fiscal": 1}
+    module: {"banking": 1, "ebitda": 1, "filing": 1, "filings": 1, "financial": 2, "financing": 1, "fiscal": 2, "ifrs": 1, "revenue": 2}
+    summary_evaluate: {"fiscal": 1}
+    summary_question_gen: {"fiscal": 1}
+    table_extract_page_vision: {"financial": 1}
+backend/app/services/prompts_deepseek.py:
+  why: "General prompt: finance is one of several domains in its examples (the owner's decision, 2026-12-31)."
+  places:
+    deepseek_class_proposal: {"accounting": 1, "bank": 1, "finance": 1, "financialofficer": 1, "ifrs": 1, "sec": 1}
+    deepseek_class_synonym_judge: {"bank": 2, "debt": 1, "equity": 1}
+    deepseek_concept_head_judge: {"debt": 1, "earnings": 1, "revenue": 2}
+    deepseek_concept_kind_judge: {"20-f": 1, "filing": 1, "liability": 1, "net income": 1}
+    module: {"10-k": 1}
+backend/app/services/prompts_qwen.py:
+  why: "General prompt: finance is one of several domains in its examples (the owner's decision, 2026-12-31)."
+  places:
+    module: {"10-k": 1}
+    qwen_class_pair_judge: {"debt": 1, "equity": 1}
+    qwen_class_proposal: {"accounting": 1, "bank": 1, "finance": 1, "financialofficer": 1, "ifrs": 1, "sec": 1}
+backend/app/services/time_identifiers.py:
+  why: "A date form (FY2025)."
+  places:
+    _extract_dates: {"fiscal": 1}
+    module: {"fiscal": 1}
+frontend/src/api/ingestTypes.ts:
+  why: "Field names of the server's replies."
+  places:
+    file: {"filing": 1, "filings": 1, "financial": 1}
+frontend/src/pages/ingest/NewRunPage.tsx:
+  why: "The switch of the financial-tables feature (--financial / --table-mining) and its description; what it knows about such tables is data. Also field names of the server's replies."
+  places:
+    file: {"filing": 1, "filings": 1, "financial": 5}
+frontend/src/pages/ingest/guidance.ts:
+  why: "The switch of the financial-tables feature (--financial / --table-mining) and its description; what it knows about such tables is data. Also one of several examples of documents with tables."
+  places:
+    file: {"filings": 2, "financial": 9}
+scripts/bench/calibrate_embedding.py:
+  why: "One of many off-topic questions."
+  places:
+    module: {"bank": 1}
+scripts/bench/concept_coverage.py:
+  why: "Name of a class of the core ontology."
+  places:
+    module: {"financialobservation": 1}
+scripts/deepinfra_sizing.py:
+  why: "Filler text that mixes domains."
+  places:
+    run_probe: {"filings": 1, "revenue": 1}
+scripts/merge_ontology.py:
+  why: "One of the domains whose ontology can be fetched."
+  places:
+    main: {"finance": 1}

@@ -21,16 +21,10 @@ ROOT = REPO_ROOT / "prebuilt_ontologies"
 ADDITIONS = "additions.owl"
 # The licence of what YEGI adds to a prebuilt ontology: in every file it writes
 # (dcterms:license, dcterms:rightsHolder, dcterms:creator, dcterms:rights), the
-# manifest, NOTICE, New run and the README say exactly this.
+# manifest, NOTICE, New run and the README say exactly the same: the manifest's
+# `licence_statement`, the owner's words.
 AUTHOR = "Veerla Venkata Ram Rao"
 CC_BY = "https://creativecommons.org/licenses/by/4.0/"
-ADDITIONS_LICENCE = (  # the owner's words, used verbatim everywhere
-    "YEGI Finance Ontology (c) 2026 Veerla Venkata Ram Rao. YEGI's additions and core ontologies are "
-    "licensed under CC BY 4.0: you may share and adapt them, including commercially, with attribution to "
-    '"Veerla Venkata Ram Rao, YEGI Finance Ontology", a link to the licence, and an indication of '
-    "changes. Includes FIBO (c) EDM Council, Inc. and OMG Commons (c) Object Management Group, both under"
-    " the MIT licence; their notices are in THIRD_PARTY_NOTICES. Built from public SEC EDGAR filings; "
-    "contains no text from them.")
 FIN_NS = "https://veerla-ramrao.ai/ontology/finance#"  # annotation properties shared by every domain
 
 
@@ -42,7 +36,7 @@ WORDING: dict[str, Any] = {
     "concept": "concept of the domain", "parent": "domain parent", "own_name": "its own name says so",
     "reported": "a concept of the domain's taxonomies", "taxonomies": "the domain's taxonomies",
     "sector": "sector of the domain", "documents": "documents", "documents_read": "documents",
-    "documents_from": {}, "kept_concept": "concept of the domain"}
+    "documents_from": {}, "origin": "from the documents", "kept_concept": "concept of the domain"}
 
 
 @dataclass
@@ -77,6 +71,15 @@ class Prebuilt:
         concepts and documents: the manifest's `build.wording` over general words."""
         return {**WORDING, **((self.manifest.get("build") or {}).get("wording") or {})}
 
+    @property
+    def licence_statement(self) -> str:
+        return " ".join(str(self.manifest.get("licence_statement") or "").split())
+
+    def sources(self) -> dict[str, dict[str, Any]]:
+        """The published ontologies of the base: each an `archive` (a zip, of which the
+        `include` modules are read) or a `folder` of .rdf files."""
+        return {k: v for k, v in (self.manifest.get("base") or {}).items() if isinstance(v, dict)}
+
     def additions_links(self) -> dict[str, Any]:
         """Links of the approved additions, decided after their approval. They
         belong to one approved file: after a new approval they no longer apply
@@ -107,6 +110,16 @@ def load(domain: str, root: Path | None = None) -> Prebuilt:
     raise PrebuiltError(f"There is no prebuilt ontology {domain!r}. Available: {names}.")
 
 
+def table_mining() -> dict[str, Any]:
+    """What a domain's tables are to a model that takes classes from them, and the
+    classes theirs go under: the first prebuilt ontology that says so (its
+    manifest's `table_mining` file)."""
+    for p in available():
+        if rel := p.manifest.get("table_mining"):
+            return yaml.safe_load(p.path(rel).read_text(encoding="utf-8"))
+    raise PrebuiltError("No prebuilt ontology describes the tables to take classes from (manifest.yaml, table_mining).")
+
+
 def _sha256(path: Path) -> str:
     h = hashlib.sha256()
     with path.open("rb") as fh:
@@ -126,19 +139,20 @@ def folder_sha256(folder: Path, pattern: str = "*") -> str:
 
 def verify_sources(p: Prebuilt) -> list[str]:
     """Problems with the pinned sources; empty when every checksum matches."""
-    base, problems = p.manifest.get("base") or {}, []
-    if fibo := base.get("fibo"):
-        path = p.path(fibo["archive"])
-        if not path.is_file():
-            problems.append(f"{fibo['archive']} is missing")
-        elif _sha256(path) != fibo["sha256"]:
-            problems.append(f"{fibo['archive']} is not the pinned release (its checksum differs)")
-    if commons := base.get("commons"):
-        folder = p.path(commons["folder"])
-        if not folder.is_dir():
-            problems.append(f"{commons['folder']} is missing")
-        elif folder_sha256(folder, "*.rdf") != commons["sha256"]:
-            problems.append(f"{commons['folder']} is not the pinned copy (its checksum differs)")
+    problems = []
+    for s in p.sources().values():
+        if "archive" in s:
+            path = p.path(s["archive"])
+            if not path.is_file():
+                problems.append(f"{s['archive']} is missing")
+            elif _sha256(path) != s["sha256"]:
+                problems.append(f"{s['archive']} is not the pinned release (its checksum differs)")
+        else:
+            folder = p.path(s["folder"])
+            if not folder.is_dir():
+                problems.append(f"{s['folder']} is missing")
+            elif folder_sha256(folder, "*.rdf") != s["sha256"]:
+                problems.append(f"{s['folder']} is not the pinned copy (its checksum differs)")
     return problems
 
 
@@ -151,33 +165,30 @@ def fingerprint(p: Prebuilt) -> str:
     return h.hexdigest()[:16]
 
 
-def _fibo_member(name: str, fibo: dict[str, Any]) -> bool:
-    """Whether a file of the FIBO archive belongs to the selected modules."""
+def _member(name: str, source: dict[str, Any]) -> bool:
+    """Whether a file of a source's archive belongs to the selected modules."""
     if not name.endswith(".rdf"):
         return False
     parts = name.split("/")
     try:
-        i = next(k for k, part in enumerate(parts) if part in fibo["include"])
+        i = next(k for k, part in enumerate(parts) if part in source["include"])
     except StopIteration:
         return False
     rel = "/".join(parts[i:])
-    if any(rel.startswith(folder.rstrip("/") + "/") for folder in fibo.get("exclude_folders") or []):
+    if any(rel.startswith(folder.rstrip("/") + "/") for folder in source.get("exclude_folders") or []):
         return False
     stem = parts[-1]
-    return not any(word in stem for word in fibo.get("exclude_files") or [])
+    return not any(word in stem for word in source.get("exclude_files") or [])
 
 
-def fibo_files(p: Prebuilt) -> list[str]:
-    fibo = (p.manifest.get("base") or {}).get("fibo")
-    if not fibo:
-        return []
-    with zipfile.ZipFile(p.path(fibo["archive"])) as z:
-        return sorted(n for n in z.namelist() if _fibo_member(n, fibo))
+def archive_files(p: Prebuilt, source: dict[str, Any]) -> list[str]:
+    with zipfile.ZipFile(p.path(source["archive"])) as z:
+        return sorted(n for n in z.namelist() if _member(n, source))
 
 
 def base_files(p: Prebuilt, cache: Path, *, additions: bool = True) -> list[Path]:
-    """The files the merge reads: one archive with the selected FIBO modules and
-    the Commons library (so their imports resolve inside it, without the web),
+    """The files the merge reads: one archive with the selected modules of the
+    published sources (so their imports resolve inside it, without the web),
     the statement set, the core links and the class origins; then additions.owl
     when it exists. Built once per fingerprint."""
     from backend.app.prebuilt import statements as st
@@ -190,16 +201,16 @@ def base_files(p: Prebuilt, cache: Path, *, additions: bool = True) -> list[Path
         if out.exists():
             shutil.rmtree(out)
         out.mkdir(parents=True)
-        base = p.manifest.get("base") or {}
         archive = out / f"{p.id}-sources.zip"
         with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as dst:
-            if fibo := base.get("fibo"):
-                with zipfile.ZipFile(p.path(fibo["archive"])) as src:
-                    for name in fibo_files(p):
-                        dst.writestr(name, src.read(name))
-            if commons := base.get("commons"):
-                for f in sorted(p.path(commons["folder"]).glob("*.rdf")):
-                    dst.write(f, f"commons/{f.name}")
+            for key, s in p.sources().items():
+                if "archive" in s:
+                    with zipfile.ZipFile(p.path(s["archive"])) as src:
+                        for name in archive_files(p, s):
+                            dst.writestr(name, src.read(name))
+                else:
+                    for f in sorted(p.path(s["folder"]).glob("*.rdf")):
+                        dst.write(f, f"{key}/{f.name}")
         st.write_statements(p, out / f"{p.id}-statements.owl")
         st.write_links(p, out / f"{p.id}-links.owl")
         n = st.write_origins(p, archive, out / f"{p.id}-origins.owl")

@@ -291,8 +291,8 @@ export function NewRunPage() {
         {ontology === "core" && mode === "choose-for-me" && (prebuilts.data ?? []).some((p) => p.approved) && (
           <div className="ml-6 space-y-1 text-xs text-stone-600">
             <p>
-              When a sample of your documents is clearly financial filings or reports, CHOOSE FOR ME suggests the
-              prebuilt Finance ontology instead, and the plan says why.
+              When a sample of your documents clearly belongs to a domain that has a prebuilt ontology, CHOOSE FOR ME
+              suggests that one instead, and the plan says why.
             </p>
             <label className="flex items-center gap-2">
               <input type="checkbox" checked={noPrebuilt} onChange={(e) => setNoPrebuilt(e.target.checked)} />
@@ -657,9 +657,9 @@ function PrebuiltAbout({ p }: { p: import("../../api/ingestTypes").Prebuilt }) {
       {b && (
         <>
           <p>
-            Built on: {b.base.filter(Boolean).join("; ")}. Classes added from {b.corpora.filings} filings of{" "}
+            Built on: {b.base.filter(Boolean).join("; ")}. Classes added from {b.corpora.filings} documents of{" "}
             {b.corpora.companies} companies ({b.corpora.sources.join(", ")}; {b.corpora.filing_types.join(", ")};{" "}
-            {b.corpora.years.join(", ")}): {p.classes_added ?? "?"} classes, each proposed from the filings of at least
+            {b.corpora.years.join(", ")}): {p.classes_added ?? "?"} classes, each proposed from the documents of at least
             two companies.
           </p>
           <p>

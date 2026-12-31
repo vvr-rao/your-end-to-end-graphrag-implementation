@@ -383,7 +383,7 @@ async def _generalized(c: Context, report: dict[str, Any]) -> Check:
     kept = int(report.get("kept") or 0)
     return Check(kept > 0, f"{kept:,} of {report.get('created', 0):,} new classes kept as generic; "
                            f"{report.get('dropped', 0):,} dropped (see {prebuilt_folder(c)})" if kept
-                 else "no new class was proposed from the filings of two or more companies")
+                 else "no new class was proposed from the documents of two or more companies")
 
 
 async def _described(c: Context, report: dict[str, Any]) -> Check:

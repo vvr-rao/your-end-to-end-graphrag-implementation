@@ -802,7 +802,7 @@ def _salvage_class_proposal(text: str, chunk: TextChunk) -> dict[str, Any] | Non
 #
 # Even with the prompt's "HARD RULE" telling the LLM to emit specific named
 # entities as INSTANCES rather than CLASSES, occasional leaks happen at
-# gpt-4.1 — proper-noun company names ("BYD Company Ltd."), country names
+# gpt-4.1 — proper-noun company names ("NVX Company Ltd."), country names
 # ("Myanmar"), and document titles ("Sovereign Risk Tracker") show up
 # under MATCH NOT FOUND. The post-filter catches those by label signature
 # and demotes them to MATCH NOT FOUND INSTANCES so downstream entity
@@ -2292,11 +2292,11 @@ def _is_suspicious(
     if weak:
         return True
     # Eponymous: this label was ALSO minted as an individual. Measured on a
-    # utility 10-K, 29 of 393 new classes were like this -- `PacifiCorp`,
+    # utility 10-K, 29 of 393 new classes were like this -- `Cascorp`,
     # `MidAmericanEnergy`, `SierraPacific`, and the states `Utah`, `Oregon`,
     # `California`. Extraction then typed each one to its own eponymous class,
     # so `AESO` the class had exactly one member: AESO. A shape rule cannot
-    # see this (nothing about "PacifiCorp" looks wrong in isolation) -- only
+    # see this (nothing about "Cascorp" looks wrong in isolation) -- only
     # the coincidence with the instance list can.
     if instance_labels:
         if re.sub(r"[^a-z0-9]", "", label.lower()) in instance_labels:

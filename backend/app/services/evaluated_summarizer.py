@@ -132,8 +132,8 @@ def _line_split(text: str, max_tokens: int, enc) -> list[str]:
     than the cap is token-split.
 
     A plain token split cut every `max_tokens` tokens wherever it landed: on
-    the LGES statements one piece ended "Total Liabilities: 13,543" and the
-    next began ",750", so each piece misstated the figure, and "LGES Wroclaw"
+    the KRES statements one piece ended "Total Liabilities: 13,543" and the
+    next began ",750", so each piece misstated the figure, and "KRES Wroclaw"
     was separated from "(EBRD): 47,636". A line is the smallest unit a
     summary states a fact in, so it is never cut.
     """
@@ -208,7 +208,7 @@ _HEX_STEM_RE = re.compile(r"(?i)^[0-9a-f]{8,}(?:[-_][0-9a-f]+)*$")
 def _summary_subject(window_summaries: list[str], doc_path: Path) -> str | None:
     """Who and what the document is about, for the context line on every piece.
 
-    The summary's first line is the evaluated summarizer's title ("LG ENERGY
+    The summary's first line is the evaluated summarizer's title ("KR ENERGY
     SOLUTION, LTD. Interim Condensed Separate Financial Statements (Q1 2025)").
     When it is a section header or missing, fall back to the file name; a
     hash-like name ("24220c53...") says nothing, so then there is no line.
@@ -237,7 +237,7 @@ async def _document_subject(
     the first `_SUBJECT_OPENING_TOKENS` of the SOURCE (cover page, report
     header). Summaries from some models have no title line at all (every
     gpt-4.1-mini summary on the bench starts at CLAIMS), and file names say
-    "LGES" or nothing ("24220c53-....pdf").
+    "KRES" or nothing ("24220c53-....pdf").
 
     Optional and soft: no such task in models.yaml, or any failure, returns
     None and the caller falls back to `_summary_subject`.
@@ -271,8 +271,8 @@ def _split_with_context(
     """Split each window summary into stored pieces and start every piece with
     the document's context line.
 
-    Only a window's first piece carried the title, so the LGES revenue piece
-    named no company: entity extraction could not link it to LG Energy
+    Only a window's first piece carried the title, so the KRES revenue piece
+    named no company: entity extraction could not link it to KR Energy
     Solution, and its embedding said nothing about whose figures they were.
     The line is budgeted inside `max_tokens`.
     """
