@@ -6,6 +6,7 @@ import ast
 import importlib.util
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -265,8 +266,40 @@ def test_claude_code_and_scripts_are_refused(st, whole, monkeypatch, capfd):
     assert st.main([]) == 2
     assert whole.did == [] and not whole.env.exists()
     assert "Run this yourself" in capfd.readouterr().err
-    deny = json.loads((ROOT / ".claude" / "settings.json").read_text(encoding="utf-8"))["permissions"]["deny"]
-    assert "Bash(*setup.py*)" in deny
+
+
+def _denied(command: str) -> bool:
+    """As Claude Code reads the rules: each part of a compound command on its own,
+    `*` standing for any text."""
+    rules = json.loads((ROOT / ".claude" / "settings.json").read_text(encoding="utf-8"))["permissions"]["deny"]
+    patterns = [re.escape(r[5:-1]).replace(r"\*", ".*") for r in rules if r.startswith("Bash(")]
+    parts = [p.strip() for p in re.split(r"&&|\|\||[;|\n]", command)]
+    return any(re.fullmatch(p, part, flags=re.S) for p in patterns for part in parts)
+
+
+@pytest.mark.parametrize("command", [
+    "python3 scripts/setup.py", "python scripts/setup.py --chat-only", "python3.12 -u scripts/setup.py",
+    "python scripts\\setup.py", "py scripts\\setup.py", "/usr/bin/python3 scripts/setup.py", "uv run scripts/setup.py",
+    "uv run python scripts/setup.py", "python3 -m scripts.setup", "uv run python -m scripts.setup",
+    "./scripts/setup.py", "scripts/setup.py", "/Users/me/yegi/scripts/setup.py", "~/yegi/scripts/setup.py",
+    "bash scripts/setup.py", "bash -c 'python3 scripts/setup.py'", "sh scripts/setup.py", "env -u X python3 scripts/setup.py",
+    "EDITOR=true python3 scripts/setup.py", "nohup python3 scripts/setup.py", "cd scripts && python3 setup.py",
+    "cd scripts; ./setup.py", "docker run --rm -v .:/w -w /w python:3.12-slim python scripts/setup.py"])
+def test_claude_code_may_not_run_it(command):
+    assert _denied(command)
+
+
+@pytest.mark.parametrize("command", [
+    "git add scripts/setup.py", "git add README.md scripts/setup.py backend/app/main.py", "git diff scripts/setup.py",
+    "git commit -m 'Fix scripts/setup.py'", "cat scripts/setup.py", "sed -n 1,40p scripts/setup.py",
+    "grep -n python3 scripts/setup.py", "python -m pytest backend/tests/unit/test_setup_command.py"])
+def test_claude_code_may_read_and_stage_it(command):
+    assert not _denied(command)
+
+
+def test_claude_code_may_edit_it():
+    rules = json.loads((ROOT / ".claude" / "settings.json").read_text(encoding="utf-8"))["permissions"]["deny"]
+    assert not [r for r in rules if not r.startswith("Bash(") and "setup" in r]
 
 
 def test_it_runs_on_the_python_a_mac_comes_with():
