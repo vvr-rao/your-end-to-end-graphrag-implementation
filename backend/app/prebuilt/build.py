@@ -19,6 +19,7 @@ import hashlib
 import itertools
 import json
 import re
+import tomllib
 from collections.abc import Iterable
 from dataclasses import asdict
 from pathlib import Path
@@ -357,6 +358,13 @@ def _lists(out: Path, verdicts: list[dict[str, Any]], descriptions: dict[str, st
                    "b": labels.get(x["b"], x["b"]), "b_iri": x["b"]} for x in links]})
 
 
+def yegi_version() -> str:
+    """From pyproject.toml, which the images hold too (the app is not an
+    installed package there, so its metadata does not have it)."""
+    path = Path(__file__).resolve().parents[3] / "pyproject.toml"
+    return str(tomllib.loads(path.read_text(encoding="utf-8"))["project"]["version"])
+
+
 def provenance(p: Prebuilt, gen: dict[str, Any], documents: list[Path]) -> dict[str, Any]:
     """What the ontology was built on (the documents this build read, described
     by corpus.yaml): in the file, the manifest, GUIDED and the README."""
@@ -374,12 +382,6 @@ def provenance(p: Prebuilt, gen: dict[str, Any], documents: list[Path]) -> dict[
     models = sorted({str(m) for m in (manifest.get("models") or {}).values()}) if isinstance(
         manifest.get("models"), dict) else []
     years = sorted({str(f.get("year")) for f in [*files, *(corpus.get("folders") or [])] if f.get("year")})
-    try:
-        from importlib.metadata import version
-
-        yegi = version("your-end-to-end-graphrag-implementation")
-    except Exception:
-        yegi = "unknown"
     return {
         "base": [base.get("fibo", {}).get("release"), base.get("commons", {}).get("release"),
                  "YEGI core ontologies", "YEGI core statement set"],
@@ -397,7 +399,7 @@ def provenance(p: Prebuilt, gen: dict[str, Any], documents: list[Path]) -> dict[
         "method": f"{(p.manifest.get('build') or {}).get('method')}, "
                   + ("representative subset" if (expanded / "selection.json").is_file() else "every document"),
         "models": models,
-        "yegi_version": yegi,
+        "yegi_version": yegi_version(),
         "date": dt.date.today().isoformat(),
         "licences": [f"{x['name']}: {x['licence']}" for x in p.manifest.get("licences") or []],
     }

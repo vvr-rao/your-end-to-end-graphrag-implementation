@@ -775,6 +775,8 @@ def test_the_description_says_what_the_ontology_covers(finance, tmp_path):
     for x in ("corporate disclosure", "risk, cybersecurity, climate, human capital, legal", "not only accounting"):
         assert x in said
     assert "corporate disclosure" in finance.manifest["summary"]
+    version = re.search(r'^version = "(.+)"', (REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"), re.M).group(1)
+    assert f"YEGI {version}, " in said and "unknown" not in said
 
 
 def test_a_description_that_stays_copied_is_dropped(tmp_path, finance, monkeypatch):
